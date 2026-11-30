@@ -113,6 +113,20 @@
 
 **Action required** — check first; do only what applies:
 1. **Only if `python3 ~/aios/hooks/agents/list-agents.py --unclear` prints any line** (Windows: the interpreter SETUP §10's probe picks): show the operator the files and what each line says to do, and propose it per file: add `agent` to the `tags` of a file meant to be an agent; move a document under a `reference/` subfolder or mark it `agent: false`. Change nothing without their yes. A company-synced folder is fixed in its source repo, never in the vault.
+
+## 2026-11-27 — A session that renamed itself is known by one name everywhere
+
+`hash: `
+
+> **What you can now do.** Rename a session and have it greet, be audited and be restarted after an account swap under the name it has now, the same one the App and Glass already used.
+
+**A session's name is the last one in its transcript, for every reader** (part of The-AIOS/aios-app#226). A session can rename itself, and its transcript then holds its old name first and its new name last. Both surfaces resolve a session by the last one. Three framework readers did not: `hooks/context/whoami` let `CLAUDE_AGENT_NAME` win, a variable set at launch that a rename never updates; `hooks/claude-identity/_resume.py` did the same when restarting sessions after an account swap; and `hooks/context/context-load-audit.py` returned the first name. Now `whoami` reads the transcript first and falls back to the variable when there is no transcript or no name in it yet, and the Python hooks import one reader, `hooks/context/session_name.py`. `tests/session-name.test.sh` runs the same transcripts through `whoami` and that reader and fails when they disagree.
+
+**What changes for you.** Only a live session that renamed itself answers differently: `whoami` prints its current name where it printed the launch name. A session renamed to free text (not a `role-subject` name) therefore answers to that text and no longer matches an agent file by name; rename it back, or name the agent to wear. Sessions whose name never changed, routines and bridge sessions answer as before. `whoami` now reads the whole transcript at every session start: 0.14 s on a 30 MB transcript and 0.46 s on a 210 MB one, measured.
+
+**Not changed.** A session started by `spawn` runs inside a restart loop that knows the name it was started with. After an account swap the loop is still signalled under that name (it finds its files by it), and it starts the session again under that name, so a renamed session restarted in place comes back with its old name.
+
+**Action required** — none.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
