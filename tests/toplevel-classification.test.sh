@@ -32,7 +32,8 @@ no() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '
 # Adding a directory here is a deliberate statement that its contents are operator
 # runtime — code an operator's own sessions and commands invoke. If it is contributor
 # or CI tooling instead, it belongs under .github/ (already Tier 0), not here.
-SHIPS=".claude-plugin agents hooks mcps plugins skills templates"
+SHIPS=".claude-plugin agents docs hooks mcps plugins skills templates"
+# docs/ ships on purpose (#447): CLAUDE.md's stubs point sessions at docs/*.md, so a vault must have them.
 
 [ -f "$SPEC" ] || { printf '  FAIL  %s missing\n' "$SPEC"; exit 1; }
 
