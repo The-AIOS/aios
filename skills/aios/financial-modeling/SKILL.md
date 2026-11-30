@@ -7,7 +7,14 @@ description: Build, test-drive and keep alive a founder's bottom-up financial mo
 
 The model is a mathematical representation of how the business works: inputs the founder controls (spend per channel, reps, price, money raised) drive the outputs. One model, many sets of projections. Every model is wrong; the math must be right. The value is in the questions it forces, the test drive it allows, and the monthly update that replaces guesses with real numbers.
 
-Method credit: Troy Henikoff's financial-modeling class for Techstars founders. The rules below are his, distilled.
+It follows the Techstars financial-modeling method for founders: revenue first, levers instead of growth rates, the founder builds it and knows it. The rules below are that method, distilled.
+
+## Requirements
+
+- **`uv`**, already required by the framework. Every script here runs through `uv run --with openpyxl`, with `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache"` set as the commands below show.
+- **`openpyxl`**, one Python library. It writes `.xlsx` workbooks with live formulas, named inputs, sheet protection and charts, which the standard library cannot. `uv` fetches it on first use into the framework's own cache under `.aios-run/uv-cache` (gitignored); it is never installed system-wide, and nothing is fetched or run during `/aios:update`.
+
+There is no requirements file: this block is the declaration.
 
 ## The non-negotiables
 

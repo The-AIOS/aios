@@ -1232,7 +1232,7 @@ class Model:
             put("", t)
         put("")
         put("Simplifications", "Customers can be fractional (it is an average). Revenue is booked when a customer signs or orders, even if the service is delivered over the following months (cash is right; the P&L is early). No depreciation or equipment purchases. Loans are repaid in one payment. A SAFE is held at its post-money cap. Taxes use a simple loss carry-forward. Spend, activities and headcount step by year. Add complexity only when it would change a decision: each step adds error and monthly upkeep.", True)
-        put("Method", "Bottom-up venture model after Troy Henikoff's financial modeling class for Techstars founders. Built by the AIOS financial-modeler agent.")
+        put("Method", "Bottom-up venture model on the Techstars financial-modeling method for founders: revenue first, levers instead of growth rates, the founder builds it and knows it. Built by the AIOS financial-modeler agent.")
         put("Built", dt.date.today().isoformat())
 
     def _input_label(self, iid):

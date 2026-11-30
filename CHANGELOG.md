@@ -71,9 +71,9 @@
 
 **Calculated tabs in Google Sheets.** Google drops Excel's sheet protection on import, so each build also writes a short Apps Script you paste once; its "Model" menu locks the calculated tabs (warning only) after every upload.
 
-The method follows Troy Henikoff's financial-modeling class for Techstars founders: revenue first, levers instead of growth rates, the founder builds it and knows it.
+It follows the Techstars financial-modeling method for founders: revenue first, levers instead of growth rates, the founder builds it and knows it.
 
-**Action required:** none. Nothing runs on your machine during the update. The first model you build fetches one Python library (`openpyxl`) through `uv`.
+**Action required:** none. Nothing runs on your machine during the update. The first model you build fetches one Python library, `openpyxl` (it writes `.xlsx` workbooks with formulas and charts; the standard library cannot), through `uv` into the framework's own cache under `.aios-run/uv-cache`, never system-wide.
 
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
