@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # hooks/agents/team-plan.py (#274): a team plan is refused with a reason when an agent or tier is unknown,
-# there are zero or two chiefs of staff, the chief of staff does not wear the `cos` agent, or a member
-# reports to nobody; nothing is spawned without
+# there are zero or two chiefs of staff, or a member reports to nobody; a chief of staff wearing an agent
+# other than `cos` is a `warning:` line and exit 0 (a team planned before that hat keeps its lead), and the
+# warning never turns a refusal into a pass; nothing is spawned without
 # --approved; a valid approved plan writes one request per member (name, task, tier, group) into
 # the inbox; with no live surface it writes nothing and prints spawn lines instead.
 # Usage: bash tests/team-plan.test.sh [repo-root]. Written for bash 3.2.
@@ -34,10 +35,21 @@ plan c.md '| lead | bakery-lead | cos | frontier | standing | the team log | ope
 plan d.md "$CHIEF" '| chief of staff | bakery-two | cos | frontier | standing | the team log | operator | x |'; refused d.md "(2 found)" "two chiefs of staff"
 plan e.md "$CHIEF" '| research | bakery-market | market-researcher | scale | crew | | nobody | x |'; refused e.md "not another member" "reporting to nobody"
 plan f.md "$CHIEF"; refused f.md "at least two members" "a team of one in a plan"
-# The lead coordinates and does not build, so it wears `cos`: a building hat on that row is refused,
-# with the fix in the reason.
+# New plans give the lead `cos` (it coordinates and does not build). A plan that already exists with a
+# lead wearing another agent is WARNED about, never refused: `check` names the agent, says new plans use
+# `cos`, still prints the plan hash and exits 0, and the plan still launches, so the team keeps its lead.
 plan g.md '| chief of staff | bakery-lead | consultant | judgment | standing | the plan, the decision log | operator | Draft the 90-day plan from the charter. |' "$RES"
-refused g.md "the chief of staff wears the \`cos\` agent, not 'consultant'" "a chief of staff wearing a building hat"
+out=$(python3 "$H" check "$T/g.md"); rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q "^warning: bakery-lead: the chief of staff wears 'consultant'; new plans use \`cos\`" \
+  && printf '%s' "$out" | grep -qE '^plan: [0-9a-f]{12}' \
+  && ok "a lead already planned with another agent: a warning naming it, the plan hash, exit 0" || no "existing lead on another agent (rc=$rc): $out"
+printf '%s' "$out" | grep -q '^refused:' && no "the warning came with a refused: line: $out" || ok "the warning is not a refusal"
+out=$(python3 "$H" launch "$T/g.md" --approved "$(hash_of g.md)"); rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q "bakery-lead 'Wear the \`consultant\` agent" && ok "and that plan still launches" || no "a warned plan did not launch (rc=$rc): $out"
+# Controls: the warning never stands in for a refusal. Zero or two chiefs of staff stay refused, with
+# the lead on another agent too.
+plan h.md '| lead | bakery-lead | consultant | judgment | standing | the plan | operator | x |' "$RES"; refused h.md "exactly one row must be the chief of staff (0" "no chief of staff, lead on another agent"
+plan i.md "$CHIEF" '| chief of staff | bakery-two | consultant | judgment | standing | the plan | operator | x |'; refused i.md "(2 found)" "two chiefs of staff, one on another agent"
 # The rule is on the agent's NAME, so an operator's own agents/custom/cos.md satisfies it, alone or beside
 # the bundled one (which file is then worn is /aios:agent's rule, custom/ first, not tested here). With no
 # `cos` at all the reason names the missing agent.

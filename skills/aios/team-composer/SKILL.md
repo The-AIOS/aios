@@ -20,7 +20,7 @@ Name the **stage** with the `team-archetypes` skill (new / growing / scaling). I
 - **Agents:** only what exists. List them with `python3 ~/aios/hooks/agents/list-agents.py --json` and match the project's needs to each agent's description and the `keywords:` in its file. Never name an agent that is not on that list.
 - **Tiers:** by the kind of work, from `~/aios/hooks/pipeline/resolve-tier --list` (`MODEL-ROUTING.md` says what each is for). `frontier` for the chief of staff, which holds the whole team's state for as long as the team runs; judgment for anything decided; scale or fast for research crews and volume. `frontier` is the costliest rung (`MODEL-ROUTING.md` gives the spread between rungs), and a long-lived lead keeps spending: the operator can lower the lead's tier in the note's Team table before saying yes.
 - **Kind:** `standing` for a domain that will keep coming back (it is resumed by name and keeps its context), `crew` for one job that reports back and retires. Day one can be small: two or three members is a real team.
-- **Chief of staff:** exactly one member, usually standing, who reports to the operator, and whose agent is `cos` (`check` refuses any other; an operator's own `agents/custom/cos.md` is the one worn when it exists). It owns the team log and the common rules, never a deliverable. Everyone else reports to the chief of staff or to another member.
+- **Chief of staff:** exactly one member, usually standing, who reports to the operator, and whose agent is `cos` on every new plan (an operator's own `agents/custom/cos.md` is the one worn when it exists). A plan that already exists with a lead wearing another agent gets a `warning:` line from `check`, not a refusal: that team keeps its lead until this skill is run again on its note. It owns the team log and the common rules, never a deliverable. Everyone else reports to the chief of staff or to another member.
 - **Owns:** each standing member is the single writer of named artifacts (the plan, the decision log, the site). Two members never own the same thing. The plan and the documents belong to a member, not to the chief of staff.
 - **A checker,** when the team produces things that reach other people: one member checks outputs against the charter's source of truth before the operator sees them.
 - **Session names** are role-first, lowercase, at most three words (`bakery-lead`, `bakery-market`).
@@ -43,7 +43,7 @@ Replace the note's `## Team` section, or add one above the next `##` heading. **
 
 The chief of staff's first task is always that one: read its contract, open the log and the rules, hand out the work. Write the first task without the report-back: the launcher adds it (*report back with one inbox `send` to {reports to}*), so every handoff closes. Keep each task to one line, short enough to type.
 
-Then check it: `python3 ~/aios/hooks/agents/team-plan.py check "<note>"`. Fix every `refused:` line before showing the plan.
+Then check it: `python3 ~/aios/hooks/agents/team-plan.py check "<note>"`. Fix every `refused:` line before showing the plan. A `warning:` line (a lead already planned with another agent) does not block: show it to the operator as printed and offer to run this skill again on the note, which moves the lead to `cos`; a plan this skill writes never produces one.
 
 ## 4. Ask once, then launch
 

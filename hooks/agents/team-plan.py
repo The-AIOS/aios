@@ -3,8 +3,9 @@
 
 The team-composer skill writes the plan into the project note; this script is the part that must
 not be left to judgment: every agent exists, every tier is one the ladder knows, exactly one chief
-of staff and it wears the `cos` agent (it coordinates, it does not build), every task fits one typed
-line, and nothing is spawned before the operator said yes.
+of staff, every task fits one typed line, and nothing is spawned before the operator said yes. The
+chief of staff of every new plan wears the `cos` agent (it coordinates, it does not build); a plan
+that already exists with a lead wearing another agent gets a `warning:` line, never a refusal.
 
 The section it reads (the skill writes it; an operator may edit it):
 
@@ -17,7 +18,8 @@ The section it reads (the skill writes it; an operator may edit it):
     | chief of staff | bakery-lead | cos | frontier | standing | the team log | operator | ... |
 
 Usage:
-  team-plan.py check  <project-note.md>               exit 0 = valid, 1 = refused (reasons printed)
+  team-plan.py check  <project-note.md>               exit 0 = valid, 1 = refused (reasons printed;
+                                                      a `warning:` line never changes the exit code)
   team-plan.py launch <project-note.md> --approved    one spawn-inbox request per member, all in one
                                                       tab group named after the project; with no live
                                                       surface, prints one `spawn` line per member instead
@@ -42,8 +44,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # hooks/agents/ -> root
 COLUMNS = ["role", "session", "agent", "tier", "kind", "owns", "reports to", "first task"]
 KINDS = {"standing", "crew"}
-# The chief of staff's hat. Checked by NAME, never by path: a vault resolves a name to agents/custom/
-# before the bundle, so an operator's own agents/custom/cos.md is the one the lead wears.
+# The chief of staff's hat on every new plan. Checked by NAME, never by path: a vault resolves a name
+# to agents/custom/ before the bundle, so an operator's own agents/custom/cos.md is the one the lead
+# wears. Another agent on that row is a WARNING, not a refusal: a team planned before this hat existed
+# keeps its lead, and the team-composer skill run again on the note is what moves it to `cos`.
 LEAD_AGENT = "cos"
 SESSION = re.compile(r"^[a-z0-9]+(-[a-z0-9]+){0,2}$")   # lowercase kebab, at most three words
 MAX_TASK = 1000                                         # bytes a surface types in one line
@@ -107,7 +111,8 @@ def task_for(row):
     return "%s %s %s" % (head, row["first task"].rstrip(), tail)
 
 
-def check(note):
+def check(note, warnings=None):
+    """The refusals, as a list. `warnings`, when given, collects the lines that do not refuse."""
     if not os.path.isfile(note):
         return ["no such note: %s" % note]
     charter, rows, head = parse(note)
@@ -148,9 +153,11 @@ def check(note):
         if r in chiefs:
             if target.lower() != "operator":
                 errs.append("%s: the chief of staff reports to the operator" % who)
-            if r["agent"] != LEAD_AGENT:
-                errs.append("%s: the chief of staff wears the `%s` agent, not '%s': it coordinates and does not "
-                            "build, so give the plan and the documents to a member" % (who, LEAD_AGENT, r["agent"]))
+            if r["agent"] != LEAD_AGENT and warnings is not None:
+                warnings.append("%s: the chief of staff wears '%s'; new plans use `%s`, which coordinates and does "
+                                "not build. This plan keeps its lead; running the team-composer skill again on the "
+                                "note replaces the section, with the lead on `%s` and the plan and the documents "
+                                "on a member" % (who, r["agent"], LEAD_AGENT, LEAD_AGENT))
         elif target not in sessions or target == r["session"]:
             errs.append("%s: reports to '%s', which is not another member's session" % (who, target))
         if not r["first task"]:
@@ -261,9 +268,12 @@ def main(argv):
     global NOTE_REF
     NOTE_REF = os.path.realpath(note)           # the real path: valid wherever the vault lives
     if cmd == "check":
-        errs = check(note)
+        warns = []
+        errs = check(note, warns)
         for e in errs:
             print("refused: " + e)
+        for w in warns:
+            print("warning: " + w)
         if not errs:
             charter, rows, _h = parse(note)
             h = plan_hash(charter, rows)
