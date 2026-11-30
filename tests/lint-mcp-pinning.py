@@ -53,9 +53,9 @@ VENDORED_README = {"mcps/slack-mcp/README.md"}
 # `@latest`, `@next`, a caret/tilde range, or no version at all are all floating.
 NPX = re.compile(r"\bnpx\s+(?:-y\s+)?(?P<pkg>@?[\w.@/-]+)")
 UVX = re.compile(r"\buvx\s+(?:--\S+\s+)*(?P<pkg>[\w.-]+)")
-# EXACT, x.y.z (with an optional pre-release tag): @0.8 or @1.x is a range to npm, not a pin (#455).
-PINNED_NPX = re.compile(r"@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?![\w.])")
-PINNED_UVX = re.compile(r"==\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?![\w.])")
+# EXACT x.y.z release, digits only: @0.8 or @1.x is a range to npm, and a pre-release is not a release (#455).
+PINNED_NPX = re.compile(r"@\d+\.\d+\.\d+(?![\w.-])")
+PINNED_UVX = re.compile(r"==\s*\d+\.\d+\.\d+(?![\w.-])")
 
 # Modules that ship with Python — importing one owes no manifest entry.
 STDLIB = {

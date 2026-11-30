@@ -37,10 +37,10 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-# A pin is an exact version, x.y.z with an optional pre-release tag, and nothing else (#455). npm also
+# A pin is an exact release version, x.y.z in digits, and nothing else (#455): no pre-release either. npm also
 # reads 0.8, 1.x, ^1.2.3, a dist-tag, a URL or a git spec, and every one of those floats; the App reads
 # connector.json by the same rule (The-AIOS/aios-app#263).
-EXACT = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+EXACT = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def claude_json():

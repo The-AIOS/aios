@@ -131,14 +131,14 @@ for v in 0.8 1.x; do
   case "$(run)" in *"pin   user  was: $v"*) ok "a registration on @$v is floating, so it is moved to the pin" ;; *) no "@$v read as a pin: $(run)" ;; esac
 done
 F="$T/fw"; mkdir -p "$F/mcps/obsidian-mcp"
-for v in 0.8 1.x latest; do
+for v in 0.8 1.x latest 0.8.3-beta.1; do
   printf '{"id":"obsidian","register":{"command":"npx","args":["-y","%s@%s","{framework}/vault"]}}' "$PKG" "$v" > "$F/mcps/obsidian-mcp/connector.json"
   out=$(python3 "$H" obsidian --framework "$F" --vault "$HOME/aios" 2>&1); rc=$?
   [ "$rc" != 0 ] && case "$out" in *"pins no exact version"*) true ;; *) false ;; esac && ok "connector.json on @$v is refused as a pin" || no "connector.json @$v accepted: rc=$rc $out"
 done
 # The lint reads connector.json by the same rule.
 LT="$T/lintrepo"; mkdir -p "$LT/tests" "$LT/mcps/x-mcp"; cp "$ROOT/tests/lint-mcp-pinning.py" "$LT/tests/"
-for v in 0.8 1.x; do
+for v in 0.8 1.x 1.2.3-beta.1; do
   printf '{"id":"x","register":{"command":"npx","args":["-y","@acme/x-mcp@%s"]}}' "$v" > "$LT/mcps/x-mcp/connector.json"
   python3 "$LT/tests/lint-mcp-pinning.py" >"$T/lint.out" 2>&1 && no "the lint passed connector.json on @$v" || { grep -F "x-mcp/connector.json" "$T/lint.out" >/dev/null && ok "the lint refuses connector.json on @$v" || no "the lint failed, but not on the connector: $(tail -2 "$T/lint.out")"; }
 done
