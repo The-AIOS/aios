@@ -99,6 +99,34 @@ git init -q --bare "$T/public.git"; git -C "$V" remote add public "$T/public.git
 [ "$rc" != 0 ] && [ -z "$(git -C "$T/public.git" rev-list --all 2>/dev/null)" ] \
   && ok "a real git push to an undeclared remote is refused and it receives no commit" || no "real push: rc=$rc, it has $(git -C "$T/public.git" rev-list --all 2>/dev/null | wc -l | tr -d ' ') commit(s)"
 
+echo "── the rollout: aios-commit names a held push, and /aios:update Step 6.87 reads every remote shape ──"
+AC="$(pwd)/hooks/vault/aios-commit"
+W="$T/acv"; git init -q -b main "$W"; git init -q --bare "$T/acr.git"
+( cd "$W" && printf 'repo=x\n' > .aios-update && mkdir -p vault && echo n > vault/n.md && G add -A && G commit -qm i \
+  && git remote add origin "$T/acr.git" && git config branch.main.remote origin && git config branch.main.merge refs/heads/main \
+  && git config core.hooksPath "$(dirname "$HK")" ) >/dev/null 2>&1
+acommit(){ (cd "$W" && echo "$1" >> vault/n.md && env -u CLAUDECODE GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$AC" -m "$1" -- vault/n.md 2>&1); }
+out=$(acommit one)
+case "$out" in *"push held — this vault's backup remote is not declared yet"*"set up my vault backup"*) ok "aios-commit names an undeclared vault remote and the step (never 'cause not recognized')" ;; *) no "aios-commit did not name the held push" "$out" ;; esac
+[ -z "$(git -C "$T/acr.git" rev-list --all 2>/dev/null)" ] && ok "and nothing reached the remote" || no "vault history reached an undeclared remote"
+git -C "$W" config aios.vaultRemote "$T/acr.git"
+out=$(acommit two)
+case "$out" in *"pushed."*) ok "once declared, the next commit pushes, the held one with it" ;; *) no "declared push did not go" "$out" ;; esac
+# Step 6.87's block, as written, under bash and zsh: an SSH host alias resolves through ssh -G.
+STEP=$(awk '/^### 6\.87/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' plugins/aios/commands/update.md)
+F="$T/h687"; mkdir -p "$F/aios" "$F/.ssh" "$F/bin"; git -C "$F/aios" init -q
+printf 'Host github-vault\n  HostName ssh.github.com\n' > "$F/.ssh/config"
+printf '#!/bin/sh\necho "$@" >> "%s/gh.log"; echo true\n' "$F" > "$F/bin/gh"; chmod +x "$F/bin/gh"
+for u in git@github-vault:someone/my-vault.git ssh://git@github.com/someone/v.git https://github.com/someone/v git@gitlab.com:someone/v.git; do
+  git -C "$F/aios" remote remove origin 2>/dev/null; git -C "$F/aios" remote add origin "$u"
+  case "$u" in *gitlab*) want="private: unknown" ;; *) want="private: true" ;; esac
+  for sh in bash zsh; do
+    command -v $sh >/dev/null || continue
+    got=$(HOME="$F" PATH="$F/bin:$PATH" $sh -c "$STEP" 2>&1)
+    case "$got" in *"$want"*) ok "$sh · $u → $want" ;; *) no "$sh · $u gave '$got'" "expected '$want'" ;; esac
+  done
+done
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 [ "$FAIL" -eq 0 ]

@@ -1029,7 +1029,12 @@ if [ -z "$(g config --get aios.vaultRemote)" ] && [ -n "$(g remote)" ]; then
   b=$(g symbolic-ref --short -q HEAD)
   r=$(g config "branch.$b.pushRemote" || g config remote.pushDefault || { [ "$(g remote | wc -l | tr -d ' ')" -eq 1 ] && g remote; } || echo origin)
   u=$(g remote get-url --push "$r" 2>/dev/null)
-  slug=$(printf '%s' "$u" | sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' | sed 's#\.git$##; s#/$##')
+  # owner/repo from any https://, ssh:// or scp-style URL; an SSH host ALIAS (git@github-work:me/vault,
+  # the usual multi-account setup) is resolved with `ssh -G`, which reads ~/.ssh/config and connects to nothing.
+  host=$(printf '%s' "$u" | sed -nE 's#^https://([^/]+)/.*#\1#p; s#^ssh://([^@/]+@)?([^:/]+)[:/].*#\2#p; s#^[^@/:]+@([^:/]+):.*#\1#p')
+  rp=$(printf '%s' "$u" | sed -E 's#^(https://[^/]+/|ssh://[^/]+/|[^@/:]+@[^:/]+:)##; s#/+$##; s#\.git$##')   # never `path`: zsh ties it to $PATH
+  real="$host"; case "$u" in https://*) ;; *) command -v ssh >/dev/null 2>&1 && real=$(ssh -G "$host" 2>/dev/null | awk '/^hostname /{print $2; exit}'); [ -n "$real" ] || real="$host" ;; esac
+  slug=""; case "$real" in github.com|ssh.github.com) case "$rp" in */*/*|*" "*) ;; */*) slug="$rp" ;; esac ;; esac
   priv=""; [ -n "$slug" ] && command -v gh >/dev/null 2>&1 && priv=$(gh api "repos/$slug" -q .private 2>/dev/null)
   echo "vault-remote: undeclared ($r = $u; private: ${priv:-unknown})"
 fi
@@ -1039,7 +1044,7 @@ fi
 - **The URL is a The-AIOS framework repository** → never declare it. Say once: *"Your vault's push remote is the public AIOS framework repo, so nothing is pushed until it has a private one: say **set up my vault backup**."*
 - **`private: true`** → it is the operator's private repository on GitHub: declare it, `git -C "$HOME/aios" config aios.vaultRemote "<that URL>"`, and say one line: *"Your vault's backup remote is now declared (`<url>`); vault history goes there and nowhere else."*
 - **`private: false`** → never declare a public repository. Say once: *"Your vault's backup `<url>` is a public repository; pushes now wait until you make it private (its Settings → Change visibility) or say **set up my vault backup**."*
-- **`private: unknown`** (not GitHub, or `gh` cannot answer): **someone present** → ask once, plainly: *"Is `<url>` a private repository of yours? Your vault's history will be pushed there and nowhere else."* Declare it on a yes. **Nobody present** → change nothing; Step 7's push is refused by the hook and the commit waits on this machine, and the next run with the operator present asks.
+- **`private: unknown`** (not GitHub, or `gh` cannot answer, e.g. the repository belongs to a GitHub account other than the one `gh` is signed in as): **someone present** → ask once, plainly: *"Is `<url>` a private repository of yours? Your vault's history will be pushed there and nowhere else."* Declare it on a yes. **Nobody present** → change nothing; Step 7's push is refused by the hook and the commit waits on this machine, and the next run with the operator present asks.
 
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 
