@@ -1019,6 +1019,19 @@ Every AIOS hook is guarded so that a missing file is skipped instead of blocking
 
 The installer also prints `! link` when `~/aios` does not lead to the framework it runs from (every hook would be skipped). It cannot appear here, because this step runs the installer through `~/aios` itself; it is for a run by the install's own path (SETUP, the App), where the fix to offer is `ln -sn "<install path>" ~/aios`, on a yes, after checking nothing is at `~/aios`.
 
+### 6.88. Paired surfaces: does this release need a newer App or Glass? (#438)
+
+```bash
+python3 "$HOME/aios/hooks/pipeline/changelog-pairs.py" check   # on Windows, the interpreter SETUP §10's probe picks
+```
+
+A release's CHANGELOG entry can carry one `pairs:` line under its `hash:` line, naming the App and Glass versions it was released with (`` `pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19` ``). This reads the newest one that applies to what this run synced, and compares it with each surface's own announcement (`~/.aios/surfaces/<surface>.json`). It writes nothing.
+
+- **`pairs: none`**, or every line `ok` → say nothing.
+- **`… is older than the … this release pairs with: update it`** → one line in the summary, and the same in the Action required you relay: *"This release pairs with {surface} {version}; yours is {have}. Take its update when it is offered."* Never update a surface from here: the App and Glass update themselves.
+- **`… not running here; this release expects ≥ …`** → only if the operator uses that surface (they have said so, or its folder exists): one line naming the version. Otherwise say nothing.
+- An invalid `pairs:` line is read as absent, never guessed; the script logs it.
+
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 
 **Runs ONLY when this sync actually applied something.** If zero Tier-1 files changed and the reconcile was clean, skip this step entirely and say nothing. *"Already up to date — by the way, star us"* is asking to be paid for nothing, and it is the difference between a request and a nag.

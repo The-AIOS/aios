@@ -1,0 +1,67 @@
+{
+  "_about": "The pairs: grammar, shared by the framework (hooks/pipeline/changelog-pairs.py) and the AIOS App (The-AIOS/aios-app#259). Both repos test against this file; change it in one PR per repo, never one side alone. A line that is not valid is read as ABSENT, never as a guessed pairing. 'pairs' lists every surface the line names, known or not; a reader keeps the ones it knows (aios-app, aios-glass) and ignores the rest.",
+  "lines": [
+    {"line": "`pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19`", "valid": true, "pairs": {"aios-app": "0.18.1", "aios-glass": "0.5.19"}},
+    {"line": "`pairs: aios-app ≥ 0.18.1`", "valid": true, "pairs": {"aios-app": "0.18.1"}},
+    {"line": "`pairs: aios-glass ≥ 0.5.19 · aios-app ≥ 0.18.1`", "valid": true, "pairs": {"aios-app": "0.18.1", "aios-glass": "0.5.19"}},
+    {"line": "`pairs: aios-app ≥ 0.18.1 · aios-forum ≥ 1.0.0`", "valid": true, "pairs": {"aios-app": "0.18.1", "aios-forum": "1.0.0"}, "_note": "an unknown surface is valid syntax; a reader ignores it"},
+    {"line": "`pairs: aios-app >= 0.18.1`", "valid": false, "why": "'>=' instead of '≥'"},
+    {"line": "`pairs: aios-app ≥ 0.18.2-beta.1`", "valid": false, "why": "a pre-release version"},
+    {"line": "`pairs: aios-app ≥ 0.18`", "valid": false, "why": "not x.y.z"},
+    {"line": "`pairs: aios-app ≥ v0.18.1`", "valid": false, "why": "a v prefix"},
+    {"line": "`pairs: aios-app ≥ 0.18.1 · aios-app ≥ 0.18.2`", "valid": false, "why": "a surface named twice"},
+    {"line": "`pairs: aios-app  ≥ 0.18.1`", "valid": false, "why": "two spaces before ≥"},
+    {"line": "`pairs: aios-app ≥0.18.1`", "valid": false, "why": "no space after ≥"},
+    {"line": "`pairs: aios-app ≥ 0.18.1 ·aios-glass ≥ 0.5.19`", "valid": false, "why": "no space after ·"},
+    {"line": "`pairs: aios-app ≥ 0.18.1, aios-glass ≥ 0.5.19`", "valid": false, "why": "a comma instead of ' · '"},
+    {"line": "`pairs: AIOS-App ≥ 0.18.1`", "valid": false, "why": "an uppercase surface name"},
+    {"line": "pairs: aios-app ≥ 0.18.1", "valid": false, "why": "not in backticks"},
+    {"line": "`pairs:aios-app ≥ 0.18.1`", "valid": false, "why": "no space after 'pairs:'"},
+    {"line": "`pairs: `", "valid": false, "why": "no items"}
+  ],
+  "excerpts": [
+    {
+      "about": "the newest entry carries its own line",
+      "changelog": "## [Unreleased]\n\n`pairs: aios-app ≥ 9.9.9`\n\n## 2026-12-04 — B\n\n`hash: ` · [#1](x)\n`pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19`\n\nText.\n\n## 2026-12-01 — A\n\n`hash: a1 · b2`\n`pairs: aios-app ≥ 0.18.0`\n",
+      "entry": null,
+      "expected": {"aios-app": "0.18.1", "aios-glass": "0.5.19"},
+      "_note": "[Unreleased] is ignored"
+    },
+    {
+      "about": "an entry without the line carries the older one forward",
+      "changelog": "## 2026-12-08 — C\n\n`hash: c3`\n\nNo pairing.\n\n## 2026-12-04 — B\n\n`hash: b2`\n`pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19`\n",
+      "entry": "2026-12-08",
+      "expected": {"aios-app": "0.18.1", "aios-glass": "0.5.19"}
+    },
+    {
+      "about": "resolving at an older entry ignores newer ones",
+      "changelog": "## 2026-12-08 — C\n\n`hash: c3`\n`pairs: aios-app ≥ 0.18.2`\n\n## 2026-12-04 — B\n\n`hash: b2`\n`pairs: aios-app ≥ 0.18.1`\n",
+      "entry": "2026-12-04",
+      "expected": {"aios-app": "0.18.1"}
+    },
+    {
+      "about": "an invalid line is absent, so the older valid one applies, never a guess",
+      "changelog": "## 2026-12-08 — C\n\n`hash: c3`\n`pairs: aios-app >= 0.18.2`\n\n## 2026-12-04 — B\n\n`hash: b2`\n`pairs: aios-app ≥ 0.18.1`\n",
+      "entry": "2026-12-08",
+      "expected": {"aios-app": "0.18.1"}
+    },
+    {
+      "about": "two pairs: lines in one entry make that entry's pairing absent",
+      "changelog": "## 2026-12-08 — C\n\n`hash: c3`\n`pairs: aios-app ≥ 0.18.2`\n`pairs: aios-glass ≥ 0.5.20`\n\n## 2026-12-04 — B\n\n`hash: b2`\n`pairs: aios-app ≥ 0.18.1`\n",
+      "entry": "2026-12-08",
+      "expected": {"aios-app": "0.18.1"}
+    },
+    {
+      "about": "no pairs: line anywhere: no requirement",
+      "changelog": "## 2026-12-08 — C\n\n`hash: c3`\n\n## 2026-12-04 — B\n\n`hash: b2`\n",
+      "entry": null,
+      "expected": {}
+    },
+    {
+      "about": "unknown surfaces are dropped from the requirement",
+      "changelog": "## 2026-12-04 — B\n\n`hash: b2`\n`pairs: aios-app ≥ 0.18.1 · aios-forum ≥ 1.0.0`\n",
+      "entry": null,
+      "expected": {"aios-app": "0.18.1"}
+    }
+  ]
+}

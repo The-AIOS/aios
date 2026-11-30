@@ -104,6 +104,10 @@ jobs:
           command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
+      - name: the pairs line parses by the grammar the App shares, and check names an older surface
+        # #438: one fixture both repos test against; an invalid line is absent, never guessed.
+        run: bash tests/changelog-pairs.test.sh
+
       - name: close-session idempotency gate stays falsifiable
         run: |
           set -e
