@@ -42,10 +42,15 @@ while keeping its OAuth environment (client, secret, credentials folder) exactly
 nobody signs in again. We pin because this server reads Gmail and Drive as you, and a release that
 nobody has looked at running it on every launch is the larger risk (#357).
 
-**What it costs, said plainly:** the bump is a person's job. **Nothing raises the pin on its own
-yet**, so if an upstream OAuth fix lands, operators run the old version until a maintainer bumps
-it; when OAuth breaks on the pinned version, bump it the same day. A follow-up (#470) makes `/aios:update`
-say when a pinned connector has a newer release, so a pin cannot go stale in silence.
+**What raises it: every framework release, from v0.8.22.** The release checks PyPI for
+`workspace-mcp` and npm for the Obsidian connector; if a newer release has run on a maintainer
+account, it raises the pin in `connector.json` and the guides and says so in its CHANGELOG entry.
+That is the bump discipline the lesson above asks for.
+
+**What it still costs, said plainly:** the check is a person's job, done at each release, so an
+upstream OAuth fix can wait up to one release before operators get it; when OAuth breaks on the
+pinned version, bump it the same day rather than waiting. A follow-up (#470) makes `/aios:update`
+say when a pinned connector has a newer release, which automates that check.
 
 ## If you want determinism anyway
 
