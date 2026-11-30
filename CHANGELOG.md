@@ -180,6 +180,19 @@ This changes no session by itself: a surface has to ask. No installer runs.
 Until the App and Glass ship that claim, no such file is ever written and the new line never appears.
 
 **Action required:** none. Nothing is installed and nothing new runs: the same script `/today` and `/close-day` already call prints one more kind of line.
+
+## 2026-11-30 — Agents can handle: one binding rule, and one rule for a struck line
+
+`hash: ` · [#408](https://github.com/The-AIOS/aios/issues/408) · [#414](https://github.com/The-AIOS/aios/pull/414)
+
+> **What you can now do.** Write a `- 🤖` line in your daily note and know exactly what the App and Glass bind from it, and strike a task and know whether it counts as done.
+
+**What binds.** In `## Agents can handle`, the agent is the wikilink after `agent:`, and a command is the backticked `/aios:…` with its argument inside the backticks (`` `/aios:ingest https://…` ``). A wikilink in the task text is only a link: a task that mentions a project note is no longer dispatched to that note.
+
+**What counts as done.** A task is done when it is checked (`[x]`), struck whole, or struck with ✅ on the line. A strike with live text beside it and no ✅ (`~~Call Bob Tue~~ → Thu`) is an edit or a reschedule: the task stays open, `/today` keeps carrying it, and the surfaces keep counting its mirror line. A task struck whole now stops carrying. `/today`, `/close-day` and `CLAUDE.md` state this one rule, and `tests/fixtures/agents-can-handle.cases.json` holds the cases every reader is tested against (the App reads it in its next release; Glass when the shared package lands).
+
+**Action required** — check first; do only what applies:
+1. **Only if today's note has a `- 🤖` line whose wikilink sits in the task text and not after `agent:`:** move the agent after `agent:` so the surfaces bind it, and say so in one line.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
