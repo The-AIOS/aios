@@ -46,7 +46,7 @@ cat > "$T/home/.claude/settings.json" <<EOF
  "statusLine": {"type": "command", "command": "python3 \"\${HOME}/aios/hooks/claude-identity/statusline.py\""}}
 EOF
 list(){ HOME="$T/home" CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" "$@" 2>"$T/err"; }
-has(){ printf '%s\n' "$1" | grep -qxF "$2"; }
+has(){ printf '%s\n' "$1" | grep -xF "$2" >/dev/null; }
 
 echo "── 1. the class comes from the live settings, in every spelling a command uses ──"
 L=$(list)
