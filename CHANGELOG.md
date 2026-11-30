@@ -193,6 +193,18 @@ Until the App and Glass ship that claim, no such file is ever written and the ne
 
 **Action required** — check first; do only what applies:
 1. **Only if today's note has a `- 🤖` line whose wikilink sits in the task text and not after `agent:`:** move the agent after `agent:` so the surfaces bind it, and say so in one line.
+
+## 2026-11-30 — Quota: `--availability` says the thresholds, the swap offer and the pause
+
+`hash: ` · [#426](https://github.com/The-AIOS/aios/pull/426)
+
+> **What you can now do.** See, from the App or Glass, at which usage your accounts rotate and when a swap is offered, from one place: the framework. And a pause marker that is not a date can no longer pause the autopilot for good.
+
+**One place for the numbers.** Every row of `claude-switch --availability` now carries `rotate_at` (the watcher's thresholds, overrides included), `swap_offer_at` (those thresholds minus three points, where the App and Glass offer the one-click swap) and `rotation_paused_until`. The watcher rotates exactly as before; the surfaces stop keeping numbers of their own.
+
+**The one behaviour change.** A `quota-watch.paused` marker holding `inf`, `nan` or the like used to pause rotation forever; a value that is not a finite number is now ignored like an unreadable marker, and `--availability` reports no pause.
+
+**Action required** — none: the fields are additive, and every reader ignores keys it does not know.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
