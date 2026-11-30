@@ -60,8 +60,9 @@ LOOP_VARS = ("CLAUDE_RESPAWN_CAPABLE", "CLAUDE_AGENT_NAME")
 
 
 def registry_dir():
-    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    return os.path.join(base, "sessions")
+    sys.path.insert(0, HERE)
+    from _fs import config_dir   # one rule for where Claude Code keeps its files (CLAUDE_CONFIG_DIR)
+    return os.path.join(config_dir(), "sessions")
 
 
 def read_registry(d):

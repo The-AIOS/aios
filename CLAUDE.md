@@ -124,7 +124,7 @@ If `USER.md` exists, read it. It contains:
 
 **Pin an explicit model (`--model <id>`).** For a model *outside* the tier ladder — a temporary or specialist model during an extension window — `spawn --model <id> {name} "{task}"`, with the id taken from [`MODEL-ROUTING.md`](./MODEL-ROUTING.md). `--model` overrides `--tier` and exports `CLAUDE_MODEL` **for that spawn's launcher only** — never a global `~/.zshrc` `export CLAUDE_MODEL`, which pins *every* future terminal the day the revert is missed.
 
-**Killing a spawned worker:** as an agent you request `{"action":"kill","name":"<kebab>"}` through the inbox (above) — `spawn-kill` is the **human** path and is gated for you like `spawn`. Typed by a human: `spawn-kill {name}` — atomic process-group kill (respawn loop + claude + descendants in one step), then closes the Terminal window (macOS). Not SIGTERM (the respawn loop catches it and re-launches) and not Cmd+W (Terminal's modal, and it risks orphaning claude to launchd).
+**Killing a spawned worker:** as an agent you request `{"action":"kill","name":"<kebab>"}` through the inbox (above) — `spawn-kill` is the **human** path and is gated for you like `spawn`. Typed by a human: `spawn-kill {name}` closes the session registered under exactly that name: SIGTERM to its process group (loop + claude + children), SIGKILL after 5 s, then the Terminal window (macOS). Not claude alone (the loop re-launches it), not Cmd+W (Terminal's modal, an orphaned claude).
 
 For full cross-platform behavior (IDE-integrated tabs, Windows Terminal handling, respawn loop, parallel-spawn lock), see [`SETUP.md`](./SETUP.md) → **Spawn wrapper** section. If `USER.md` has a `## Remote machines` section, also check it for remote spawn patterns (e.g. SSH to other machines).
 

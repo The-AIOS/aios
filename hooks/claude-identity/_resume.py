@@ -95,7 +95,7 @@ import time
 from glob import glob
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _fs import config_dir  # noqa: E402
 
 # Claude Code writes its session registry inside the config dir, so a session
