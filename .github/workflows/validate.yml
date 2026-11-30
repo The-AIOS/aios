@@ -2802,7 +2802,8 @@ jobs:
 
       - name: the same cases under PowerShell 7
         # Whether a write or Copy-Item keeps a symlinked profile a link differs between
-        # editions, so the cases run under both.
+        # editions, so the cases run under both, and this one runs even when 5.1 failed.
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           & .\tests\install-wrappers-rc.test.ps1
