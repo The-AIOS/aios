@@ -108,6 +108,30 @@ if (-not $V) { No 'test setup: the strip message moved; could not inject the fai
     if ($r.Out -match 'injected failure after the strip') { Ok '  and the error itself is shown' } else { No "  the error was not shown: $($r.Out)" }
 }
 
+Write-Host "-- 2b. a run stopped between the strip and the append (Ctrl+C) restores the profile --"
+# A stopped pipeline is what Ctrl+C raises: it skips `catch` and runs only `finally`. The run is
+# hosted in a runspace so the test can stop it the same way, once the strip has been written.
+$sig = Join-Path $T 'stopped.signal'
+$V = New-InstallerVariant 'stop-after-strip' $marker ($marker + "`r`n[System.IO.File]::WriteAllText('$sig', 'stripped'); Start-Sleep -Seconds 120")
+if (-not $V) { No 'test setup: the strip message moved; could not pause after it' } else {
+    $P = Join-Path $T 'stopped\profile.ps1'; Set-Text $P $OWN
+    $null = Invoke-Install $P
+    $before = Get-Bytes $P
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $rs.SessionStateProxy.SetVariable('PROFILE', $P)
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    [void]$ps.AddScript([System.IO.File]::ReadAllText($V))
+    $h = $ps.BeginInvoke()
+    $waited = 0
+    while (-not (Test-Path -LiteralPath $sig) -and $waited -lt 600) { Start-Sleep -Milliseconds 100; $waited++ }
+    $strippedSeen = (Test-Path -LiteralPath $sig) -and -not (Test-SameBytes $before (Get-Bytes $P))
+    try { $ps.Stop() } catch { }
+    $ps.Dispose(); $rs.Close()
+    if (-not $strippedSeen) { No "test setup: the run never reached the strip (waited $($waited / 10) s)" }
+    elseif (Test-SameBytes $before (Get-Bytes $P)) { Ok 'stopped after the strip: profile restored byte for byte' }
+    else { No 'stopped after the strip: the profile was LEFT STRIPPED' }
+}
+
 Write-Host "-- 3. a symlinked profile stays a symlink, and the file it points to is the one updated --"
 $LT = Join-Path $T 'link\dotfiles\profile.ps1'; Set-Text $LT $OWN
 $L = Join-Path $T 'link\profile.ps1'

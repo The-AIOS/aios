@@ -169,11 +169,16 @@ if ($state -ne 0) {
 # Trim trailing blank lines so the appended banner block starts cleanly.
 $content = $kept.ToString() -replace '(\r?\n)+$', "`n"
 
-# From the first write on, ANY error restores the backup: under $ErrorActionPreference = 'Stop'
-# a failure between the strip and the append used to stop the script with the profile stripped
-# and nothing restored, because the only restore was the verify's own else-branch (#449).
+# From the first write on, ANY way out but success restores the backup: under
+# $ErrorActionPreference = 'Stop' a failure between the strip and the append used to stop the
+# script with the profile stripped and nothing restored, because the only restore was the verify's
+# own else-branch (#449). An error reaches `catch`; Ctrl+C (a stopped pipeline) skips `catch` and
+# runs only `finally`, so `finally` restores whatever was not finished or already restored.
+$script:installDone = $false
+$script:profileRestored = $false
 function Restore-Profile {
     [System.IO.File]::WriteAllBytes($RC, [System.IO.File]::ReadAllBytes($BACKUP))
+    $script:profileRestored = $true
     Write-Host "    Restored $RC from $BACKUP" -ForegroundColor Yellow
 }
 try {
@@ -906,6 +911,7 @@ if ($PARSE_OK -eq 1 -and $RESPAWN_FN_OK -eq 1 -and $SPAWN_FN_OK -eq 1 -and $RESP
     Write-Host "      . `$PROFILE"
     Write-Host "  - New PowerShell windows pick up the new wrappers automatically."
     Write-Host "  - Backup at $BACKUP if you need to roll back."
+    $script:installDone = $true
     exit 0
 } else {
     Write-Host "[warn] Verification failed. Restoring backup and exiting." -ForegroundColor Yellow
@@ -916,4 +922,6 @@ if ($PARSE_OK -eq 1 -and $RESPAWN_FN_OK -eq 1 -and $SPAWN_FN_OK -eq 1 -and $RESP
     Write-Host "[fail] The install stopped partway: $($_.Exception.Message)" -ForegroundColor Red
     Restore-Profile
     exit 1
+} finally {
+    if (-not $script:installDone -and -not $script:profileRestored) { Restore-Profile }
 }
