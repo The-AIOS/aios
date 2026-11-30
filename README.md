@@ -38,9 +38,13 @@ Claude first offers the [AIOS App](https://github.com/The-AIOS/aios-app/releases
 
 ## What it is + who it's for
 
+> **What it is.** A nature-inspired learning system your AI works inside: your context, your rules, your rituals, built to understand how you think, work and want to succeed. It remembers and never stops learning about you and your business. Not a second brain. Yours, amplified.
+>
+> **What it does.** It turns AI from a chat you prompt into an agentic team of A-players you orchestrate: many sessions side by side, each loading the right context, working by one culture, taking initiative, and cryptographically contained within your rules.
+
 The AIOS turns AI into a team — a legal you, an accountant you, a marketing you, a software engineer you. You can run them all and be their orchestrator, or let one AI co-worker run the rest as your chief of staff who never sleeps and absorbs the coordination overhead with the best agentic culture.
 
-For anyone navigating AI-overwhelming days — senior executives, builders, founders, operators. AI alone multiplies confusion. The AIOS gives you the structure (prompt, context, intent, collaboration, second brain) where clarity emerges, then allows you to amplify yourself and your team with AI co-workers.
+For anyone navigating AI-overwhelming days — senior executives, builders, founders, operators. AI alone multiplies confusion. The AIOS gives you the structure (prompt, context, intent, collaboration) where clarity emerges, then allows you to amplify yourself and your team with AI co-workers.
 
 If you want to make the most of AI without losing what makes you irreplaceable — and without IP/PII risk — **this is for you**.
 
