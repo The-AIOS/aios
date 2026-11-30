@@ -31,7 +31,11 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 # The ratchet. Raise it DELIBERATELY, in the PR that needs the room, never to get green.
-CEILING=95138
+CEILING=93235
+# -1903 (v0.8.22, #447): § Documentation map, a catalogue of the root docs, moved to docs/documentation-map.md
+# behind a one-paragraph stub that keeps its two rules. CLAUDE.md is 92,235 B after v0.8.21; the ceiling is that
+# plus a stated 1,000 B margin, so a rule-sized edit fits and a section-sized one is a decision. Before this it
+# sat one byte under, and the next word of any PR failed here.
 # +296 (v0.8.20, #343, incl. renames/deletions/snapshots): § Session End and § Git commit the session's own paths; --vault would sweep
 # other sessions' unfinished files under this session's message. The reason has to sit beside the rule.
 # +32 (v0.8.20, #339): /aios:uninstall named in § Vault Commands, like every other command.
