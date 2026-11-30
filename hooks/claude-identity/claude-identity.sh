@@ -563,6 +563,9 @@ $(repair_hint "$email")"
   if ! $PY - "$CLAUDE_JSON" "$dir" <<'PYEOF'
 import json, os, sys, tempfile
 cj, d = sys.argv[1], sys.argv[2]
+# Through the link, never over it (#462): os.replace onto a symlink replaces the LINK with a regular
+# file, so a .claude.json kept in dotfiles stopped receiving changes. The temp file sits beside the target.
+cj = os.path.realpath(cj)
 with open(cj) as f:
     data = json.load(f)
 with open(os.path.join(d, "oauthAccount.json")) as f:
