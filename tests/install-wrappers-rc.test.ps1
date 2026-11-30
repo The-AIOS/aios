@@ -69,8 +69,8 @@ $P = Join-Path $T 'plain\profile.ps1'; Set-Text $P $OWN
 $r = Invoke-Install $P
 if ($r.Code -eq 0 -and (Count-Spawn $P) -eq 1 -and (Get-Text $P).Contains('# my own profile line')) { Ok 'first install: exit 0, one spawn, own lines kept' } else { No "first install: code $($r.Code)`n$($r.Out)" }
 $r = Invoke-Install $P
-$own = @((Get-Text $P) -split "`r?`n" | Where-Object { $_ -eq '# my own profile line' }).Count
-if ($r.Code -eq 0 -and (Count-Spawn $P) -eq 1 -and $own -eq 1) { Ok 're-install: exit 0, still one spawn, own lines once' } else { No "re-install: code $($r.Code), spawn $(Count-Spawn $P), own $own`n$($r.Out)" }
+$ownCount = @((Get-Text $P) -split "`r?`n" | Where-Object { $_ -eq '# my own profile line' }).Count
+if ($r.Code -eq 0 -and (Count-Spawn $P) -eq 1 -and $ownCount -eq 1) { Ok 're-install: exit 0, still one spawn, own lines once' } else { No "re-install: code $($r.Code), spawn $(Count-Spawn $P), own $ownCount`n$($r.Out)" }
 
 Write-Host "-- 1. a block that never ends is refused, and the profile is left exactly as it was --"
 $cases = @(
