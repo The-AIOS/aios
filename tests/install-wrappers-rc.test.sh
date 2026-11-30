@@ -65,7 +65,12 @@ install "$H" "$V"; rc=$?
 { [ "$rc" != 0 ] && cmp -s "$H/before" "$H/.zshrc"; } && ok "a failure after the strip: exit non-zero, rc restored byte for byte" || no "mid-run failure: rc=$rc, file $(cmp -s "$H/before" "$H/.zshrc" && echo restored || echo 'LEFT STRIPPED')"
 
 echo "── control: the verify-failure branch still restores ──"
-H=$(fresh verify-fail); install "$H"; cp "$H/.zshrc" "$H/before"
+H=$(fresh verify-fail); install "$H"
+# Seed an OLDER block: a re-install rewrites the AIOS block, so only a real restore brings this line
+# back. Without it, "restored" and "rewritten the same" are the same bytes and the check proves nothing.
+awk '{ print } /^# ==== claude-spawn-wrappers/ && !s { print "# seeded: a line from an older install"; s=1 }' "$H/.zshrc" > "$H/.zshrc.new" && cat "$H/.zshrc.new" > "$H/.zshrc"
+grep -q '^# seeded: a line from an older install' "$H/.zshrc" || no "test setup: could not seed an older block"
+cp "$H/.zshrc" "$H/before"
 V="$T/verify-fails.sh"
 sed 's/grep -q "spawn.lock.d" "$RC" \&\& SPAWN_OK=1/SPAWN_OK=0/' "$SRC" > "$V"
 grep -q '^SPAWN_OK=0$' "$V" || no "test setup: could not make the verify fail (its check moved?)"
