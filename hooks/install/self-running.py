@@ -35,6 +35,10 @@ import re
 import sys
 import time
 
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 HELD_NAME = os.path.join(".aios-run", "update-held.json")
 # Framework files only: what /aios:update can change. Tier-0 and operator-owned paths never count.
 NOT_FRAMEWORK = re.compile(r"^(tests|\.github|vault|\.claude|\.aios-run)/|(^|/)custom/")
