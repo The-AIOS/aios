@@ -392,7 +392,7 @@ The Obsidian MCP lets Claude read and write your vault notes directly.
 **Registered for you, once, by `/aios:cold-start-interview`'s Pre-step** — silently, with the resolved install path, and skipped if it is already there. The command is documented here for reference and for the rare manual repair; it is **not** a step to run during setup, and running it by hand with a different path is how the vault ends up bridged to a directory that does not exist:
 
 ```bash
-claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@latest ~/aios/vault
+claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 ~/aios/vault
 ```
 
 ### 2. Google Workspace MCP (optional but recommended)

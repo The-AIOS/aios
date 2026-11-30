@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""pin-connector.py: move a connector registration that floats (@latest, or no version) to the version
+the framework pins, keeping everything else about it exactly as the operator had it (#357).
+
+WHY. A connector's registration lives in Claude Code's own config (~/.claude.json, or a project's
+.mcp.json), written once by setup. No framework update ever touched it, so pinning a connector in
+canonical would never reach an existing install: it would keep running whatever npm published that
+morning. This reads the pin from the connector's own connector.json (its one home, which the App reads
+too) and re-registers only what floats.
+
+    pin-connector.py obsidian              check: one line per registration found, nothing changed
+    pin-connector.py obsidian --apply      re-register each floating one with the pinned version
+    pin-connector.py obsidian --from 0.8.1 also move a registration on that older version (a pin bump)
+
+Lines:  `pin   <scope> ...  was: latest`  (floating; --apply moves it)
+        `= keep <scope>  already <pkg>@<version>`
+        `! own  <scope>  <pkg>@<v>: a version you chose, left as it is`
+        `! other <scope>  not the <pkg> package: left as it is`
+        `none` when no registration of that name exists (nothing to do; setup registers it).
+
+Scopes, as Claude Code keeps them: user (the top-level mcpServers in ~/.claude.json), local (that
+file's projects[<path>].mcpServers, one per project) and project (<vault>/.mcp.json). The change goes
+through `claude mcp remove` and `claude mcp add` with the same scope, name, command, every other
+argument and every environment value; only the package argument changes. If the add fails, the
+original is added back. npm packages only: a uvx registration is reported as `! other`.
+Exit 0 on a check; on --apply, 0 when every pin landed and read back, 1 otherwise.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+FLOATING = re.compile(r"^(latest|next|\^.*|~.*|\*|x)?$")
+
+
+def claude_json():
+    """Where Claude Code keeps it: inside $CLAUDE_CONFIG_DIR when that file exists, else beside home."""
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+    if cfg and os.path.isfile(os.path.join(cfg, ".claude.json")):
+        return os.path.join(cfg, ".claude.json")
+    return os.path.join(os.path.expanduser("~"), ".claude.json")
+
+
+def load(p):
+    try:
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def the_pin(framework, cid):
+    """(package, version, connector.json's register block) or raises SystemExit with a plain reason."""
+    p = os.path.join(framework, "mcps", cid + "-mcp", "connector.json")
+    reg = (load(p).get("register") or {})
+    if reg.get("command") != "npx":
+        sys.exit("pin-connector: %s has no npx register block; nothing to pin" % p)
+    for a in reg.get("args") or []:
+        m = re.match(r"^(@?[^@\s]+)@(\d[\w.+-]*)$", str(a))
+        if m:
+            return m.group(1), m.group(2), reg
+    sys.exit("pin-connector: %s pins no version (its register args carry no pkg@x.y.z)" % p)
+
+
+def registrations(cid, vault):
+    """[(scope, project path or None, entry)] for every registration named cid."""
+    out = []
+    cj = load(claude_json())
+    if isinstance((cj.get("mcpServers") or {}).get(cid), dict):
+        out.append(("user", None, cj["mcpServers"][cid]))
+    for proj, conf in sorted((cj.get("projects") or {}).items()):
+        if isinstance(conf, dict) and isinstance((conf.get("mcpServers") or {}).get(cid), dict):
+            out.append(("local", proj, conf["mcpServers"][cid]))
+    mcp = load(os.path.join(vault, ".mcp.json"))
+    if isinstance((mcp.get("mcpServers") or {}).get(cid), dict):
+        out.append(("project", vault, mcp["mcpServers"][cid]))
+    return out
+
+
+def classify(entry, pkg, pin, also):
+    """('pin'|'keep'|'own'|'other', index of the package arg or -1, the version found)."""
+    if entry.get("type", "stdio") != "stdio" or os.path.basename(str(entry.get("command", ""))) not in ("npx", "npx.cmd"):
+        return "other", -1, ""
+    for i, a in enumerate(entry.get("args") or []):
+        a = str(a)
+        if a == pkg or a.startswith(pkg + "@"):
+            v = a[len(pkg) + 1:] if a.startswith(pkg + "@") else ""
+            if v == pin:
+                return "keep", i, v
+            if FLOATING.match(v) or v in also:
+                return "pin", i, v or "no version"
+            return "own", i, v
+    return "other", -1, ""
+
+
+def where(scope, proj):
+    return scope if scope == "user" else "%s (%s)" % (scope, proj)
+
+
+def claude_mcp(args, cwd):
+    try:
+        r = subprocess.run(["claude", "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        return r.returncode == 0, (r.stderr or r.stdout).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+
+
+def add_args(cid, scope, entry, args):
+    out = ["add", "-s", scope, cid]
+    for k, v in sorted((entry.get("env") or {}).items()):
+        out += ["-e", "%s=%s" % (k, v)]
+    return out + ["--", str(entry.get("command"))] + [str(a) for a in args]
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="Pin a floating connector registration.")
+    ap.add_argument("id")
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--from", dest="also", action="append", default=[])
+    ap.add_argument("--vault", default=os.path.join(os.path.expanduser("~"), "aios"))
+    ap.add_argument("--framework", default=os.path.dirname(os.path.dirname(HERE)))
+    a = ap.parse_args(argv)
+    vault = os.path.abspath(os.path.expanduser(a.vault))
+    pkg, pin, _ = the_pin(a.framework, a.id)
+    found = registrations(a.id, vault)
+    if not found:
+        print("none")
+        return 0
+    todo, bad = [], 0
+    for scope, proj, entry in found:
+        kind, i, v = classify(entry, pkg, pin, set(a.also))
+        if kind == "pin":
+            print("pin   %s  was: %s" % (where(scope, proj), v))
+            todo.append((scope, proj, entry, i, v))
+        elif kind == "keep":
+            print("= keep %s  already %s@%s" % (where(scope, proj), pkg, pin))
+        elif kind == "own":
+            print("! own  %s  %s@%s: a version you chose, left as it is (the framework pins %s)" % (where(scope, proj), pkg, v, pin))
+        else:
+            print("! other %s  not the %s package: left as it is" % (where(scope, proj), pkg))
+    if not a.apply or not todo:
+        return 0
+    for scope, proj, entry, i, v in todo:
+        cwd = proj if proj and os.path.isdir(proj) else None
+        if scope != "user" and not cwd:
+            print("! could not pin %s: its project folder no longer exists" % where(scope, proj))
+            bad += 1
+            continue
+        old_args = [str(x) for x in entry.get("args") or []]
+        new_args = list(old_args)
+        new_args[i] = "%s@%s" % (pkg, pin)
+        ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd)
+        if not ok:
+            print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg[:200]))
+            bad += 1
+            continue
+        ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd)
+        if not ok:
+            back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd)
+            print("! could not pin %s: claude mcp add failed (%s); %s" % (
+                where(scope, proj), msg[:200], "the original was added back" if back else
+                "AND THE ORIGINAL COULD NOT BE ADDED BACK: re-register it with: claude mcp " + " ".join(
+                    re.sub(r"=.*", "=<its value>", x) if k > 0 and add_args(a.id, scope, entry, old_args)[k - 1] == "-e" else x
+                    for k, x in enumerate(add_args(a.id, scope, entry, old_args)))))
+            bad += 1
+            continue
+        same = lambda p: os.path.realpath(p) if p else None   # Claude Code keys local scope by the physical path
+        after = {(s, same(p)): e for s, p, e in registrations(a.id, vault)}.get((scope, same(proj)))
+        if after and classify(after, pkg, pin, set())[0] == "keep" and \
+                [str(x) for k, x in enumerate(after.get("args") or []) if k != i] == [x for k, x in enumerate(old_args) if k != i]:
+            print("%s connector pinned to %s (was: %s) in %s. It now changes version only when an AIOS update says so."
+                  % (a.id.capitalize(), pin, v, where(scope, proj)))
+        else:
+            print("! %s: re-registered, but the read-back does not show %s@%s with the same arguments" % (where(scope, proj), pkg, pin))
+            bad += 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

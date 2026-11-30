@@ -28,8 +28,14 @@ responses: the first is finished, the second is a gap. An explicit `infrastructu
 Handled for you. Documented here for manual repair only:
 
 ```bash
-claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@latest {framework}/vault
+claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 {framework}/vault
 ```
+
+**The version is pinned** (#357): the connector reads and writes your whole vault, so it runs a version that was
+verified, not whatever npm published that morning. `connector.json` is the one home of the pin (the App reads it);
+`/aios:update` moves a registration still on `@latest`, or on no version, to it with `hooks/install/pin-connector.py`,
+keeping your vault path and scope. A pin is changed only by a PR that shows the package diff, the dependency changes
+and that the new version runs.
 
 `{framework}` is the **resolved** framework root. Never write a literal `~/aios` here — it is a symlink
 on some machines, so a hardcoded path documents something different from what works, and the mismatch is

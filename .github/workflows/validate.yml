@@ -104,6 +104,10 @@ jobs:
           command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
+      - name: a floating connector registration moves to the pinned version, keeping everything else
+        # #357: the pin reaches existing installs; @latest -> pinned, an operator's own version kept. bash + zsh.
+        run: bash tests/pin-connector.test.sh
+
       - name: close-session idempotency gate stays falsifiable
         run: |
           set -e

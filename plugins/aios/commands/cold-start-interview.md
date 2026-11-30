@@ -145,7 +145,7 @@ decide — so it is never a question and never appears in the Step 11 list:
 ```bash
 # Idempotent: skip if already registered. No tokens, no prompts, no output the operator must read.
 claude mcp list 2>/dev/null | grep -q '^obsidian:' \
-  || claude mcp add obsidian -- npx @mauricio.wolff/mcp-obsidian@latest "$INSTALL_PATH/vault" 2>/dev/null \
+  || claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 "$INSTALL_PATH/vault" 2>/dev/null \
   || true
 ```
 
