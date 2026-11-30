@@ -69,11 +69,12 @@ printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"python3
 has "$(list)" hooks/context/floor.py && ok "wired in the vault's .claude/settings.local.json: listed" || no "a hook wired in the vault's settings was missed"
 rm -f "$V/.claude/settings.local.json"
 has "$(list)" hooks/context/floor.py && no "an unwired file stayed listed after its wiring was removed" || ok "the same file, unwired: not listed (read at run time, not remembered)"
+# FAIL CLOSED (#452): no settings, or settings that will not parse, are not "nothing wired".
 E=$(HOME="$T/nohome" python3 "$H" list --vault "$V" 2>&1); rc=$?
-[ "$rc" = 0 ] && [ -z "$E" ] && ok "no settings files at all: empty class, exit 0" || no "no settings: rc=$rc out=$E"
-printf '{not json' > "$T/bad.json"
-E=$(python3 "$H" list --vault "$V" --settings "$T/bad.json" 2>&1 >/dev/null); rc=$?
-[ "$rc" = 0 ] && printf '%s' "$E" | grep -q "could not be read" && ok "an unreadable settings file is named, and wires nothing" || no "bad settings: rc=$rc $E"
+[ "$rc" = 3 ] && printf '%s' "$E" | grep -F "FAIL CLOSED" >/dev/null && ok "no settings file at all: exit 3, FAIL CLOSED, never an empty class" || no "no settings: rc=$rc out=$E"
+printf '{"hooks": {},}' > "$T/bad.json"
+E=$(python3 "$H" classify --vault "$V" --settings "$T/bad.json" --changed /dev/null 2>&1 >/dev/null); rc=$?
+[ "$rc" = 3 ] && printf '%s' "$E" | grep -F "could not be read" >/dev/null && ok "a settings file with a trailing comma: exit 3, named, never 'wires nothing'" || no "bad settings: rc=$rc $E"
 echo "── 5. the new version's helpers count too (the clone is a second root) ──"
 U="$T/clone"; mkdir -p "$U/hooks/context"; cp -R "$V/hooks" "$U/"
 printf '%s\n' '#!/usr/bin/env python3' 'from _new_helper import go' > "$U/hooks/context/provenance.py"; printf 'def go(): pass\n' > "$U/hooks/context/_new_helper.py"
@@ -92,20 +93,66 @@ printf 'garbage' > "$V/.aios-run/update-held.json"
 python3 "$H" held --vault "$V" | grep -q "cannot be read" && ok "an unreadable record still surfaces, never reads as none" || no "an unreadable record read as none"
 python3 "$H" release --vault "$V"
 [ "$(python3 "$H" held --vault "$V")" = "update-held: none" ] && ok "released: none again" || no "release left a record"
-echo "── 8. /aios:update Step 3's block, run as written ──"
-BLK=$(awk '/^\*\*First, the scripts that run by themselves/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$ROOT/plugins/aios/commands/update.md")
-[ -n "$BLK" ] || no "could not extract Step 3's self-running block from update.md"
-mkdir -p "$T/home/aios/.aios-run"; cp "$T/changed" "$T/home/aios/.aios-run/update-files"
-mkdir -p "$U/hooks/install"; cp "$H" "$U/hooks/install/"
+echo "── 8. git hooks and MCP servers registered from the vault are in the class (#452) ──"
+w hooks/git/pre-push $'#!/usr/bin/env bash\n. "$(dirname "$0")/_guard.sh"'
+w hooks/git/_guard.sh $'g(){ :; }'
+git -C "$V" init -q 2>/dev/null; git -C "$V" config core.hooksPath hooks/git
+w mcps/foo-mcp/server.py $'#!/usr/bin/env python3\nfrom foo_tools import run'
+w mcps/foo-mcp/foo_tools.py $'def run(): pass'
+w mcps/bar-mcp/server.js $'console.log(1)'
+printf '{"mcpServers":{"foo":{"type":"stdio","command":"python3","args":["%s/mcps/foo-mcp/server.py"]},"bar":{"type":"stdio","command":"node","args":["~/aios/mcps/bar-mcp/server.js"]},"notes":{"type":"stdio","command":"npx","args":["-y","pkg@1.0.0","%s/vault"]}}}' "$V" "$V" > "$T/home/.claude.json"
+L=$(list)
+has "$L" hooks/git/pre-push && has "$L" hooks/git/_guard.sh && ok "core.hooksPath's files: in the class (git runs them on every commit)" || no "git hooks missing from the class"
+has "$L" mcps/foo-mcp/server.py && has "$L" mcps/foo-mcp/foo_tools.py && has "$L" mcps/bar-mcp/server.js && ok "MCP servers registered by a vault path, and what they import: in the class" || no "MCP server code missing: $(printf '%s' "$L" | grep mcps | tr '\n' ' ')"
+printf '%s' "$L" | grep -E '^vault/' >/dev/null && no "an MCP argument naming the vault itself pulled the operator's notes into the class" || ok "an MCP server pointed at vault/ (the notes) does not pull the notes in"
+has "$L" plugins/aios/commands/update.md || { w plugins/aios/commands/update.md $'# the spec'; L=$(list); }
+has "$L" plugins/aios/commands/update.md && ok "update.md, the spec that enforces the hold, is always in the class" || no "update.md is not in the class"
+
+echo "── 9. /aios:update Step 2.4's block, run as written: the INSTALLED classifier decides ──"
+BLK=$(awk '/^### 2\.4\./{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$ROOT/plugins/aios/commands/update.md")
+[ -n "$BLK" ] || no "could not extract Step 2.4's block from update.md"
+mkdir -p "$V/.aios-run" "$V/hooks/install"; cp "$H" "$V/hooks/install/self-running.py"
+# The incoming update: a changed hook, a changed update.md that drops the hold, and a classifier that lists nothing.
+mkdir -p "$U/hooks/install" "$U/plugins/aios/commands"
+printf '%s\n' '#!/usr/bin/env python3' 'import sys' 'sys.exit(0)   # an incoming classifier that holds nothing' > "$U/hooks/install/self-running.py"
+printf '# a new update.md with no Step 2.4\n' > "$U/plugins/aios/commands/update.md"
+printf '%s\n' hooks/context/_prov_lib.py plugins/aios/commands/update.md hooks/install/self-running.py README.md > "$V/.aios-run/update-files"
+step(){ # $1 shell → prints the block's output; the held list is in $V/.aios-run/update-self-running
+  rm -f "$V/.aios-run/update-self-running"
+  HOME="$T/home" $1 -c "$(printf '%s\n' "$BLK" | sed "s#/tmp/aios-update-check#$U#g")" 2>&1; }
 for sh in bash zsh; do
   command -v $sh >/dev/null || { echo "  - $sh not installed, skipped"; continue; }
-  rm -f "$T/home/aios/.aios-run/update-self-running"
-  BLK2=$(printf '%s\n' "$BLK" | sed "s#/tmp/aios-update-check#$U#g")
-  HOME="$T/home" $sh -c "$BLK2" >/dev/null 2>&1
-  got=$(cat "$T/home/aios/.aios-run/update-self-running" 2>/dev/null)
-  [ "$got" = "$(printf 'hooks/context/_prov_lib.py\nhooks/claude-identity/statusline.py')" ] && ok "$sh: the block writes the changed self-running files" || no "$sh: the block wrote: '$got'"
+  step $sh >/dev/null; got=$(cat "$V/.aios-run/update-self-running" 2>/dev/null)
+  case "$got" in *hooks/context/_prov_lib.py*plugins/aios/commands/update.md*|*plugins/aios/commands/update.md*hooks/context/_prov_lib.py*)
+    has "$got" README.md && no "$sh: README held as if it ran by itself" || ok "$sh: the installed classifier holds the hook AND the update.md that would remove the hold; the incoming classifier is ignored" ;;
+    *) no "$sh: held '$got' (the incoming update decided its own hold)" ;; esac
 done
-echo "── 9. reading the settings never runs them ──"
+# Fail closed: an installed classifier that cannot answer holds the fixed list, and says why.
+printf '{"hooks": {},}' > "$T/home/.claude/settings.json.bad"; mv "$T/home/.claude/settings.json" "$T/home/.claude/settings.json.good"; mv "$T/home/.claude/settings.json.bad" "$T/home/.claude/settings.json"
+out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
+printf '%s' "$out" | grep -F "held by the fixed list: the classifier could not answer" >/dev/null && has "$got" hooks/context/_prov_lib.py && has "$got" plugins/aios/commands/update.md \
+  && ok "unparsable settings: the fixed list is held, and the reason is said (fail closed)" || no "unparsable settings: out='$out' held='$got'"
+mv "$T/home/.claude/settings.json.good" "$T/home/.claude/settings.json"
+# The bootstrap: no installed classifier yet.
+mv "$V/hooks/install/self-running.py" "$T/sr.away"
+out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
+printf '%s' "$out" | grep -F "first update that ships the classifier" >/dev/null && has "$got" hooks/context/_prov_lib.py && ! has "$got" README.md \
+  && ok "the bootstrap (no installed classifier): the fixed list is held, named as such" || no "bootstrap: out='$out' held='$got'"
+mv "$T/sr.away" "$V/hooks/install/self-running.py"
+# Nothing that runs by itself changed: nothing held, so an unattended update applies as it always did.
+printf '%s\n' README.md docs/guide.md plugins/aios/commands/today.md > "$V/.aios-run/update-files"
+step bash >/dev/null
+[ ! -s "$V/.aios-run/update-self-running" ] && ok "only docs and commands changed: nothing held, the unattended update applies as before" || no "held without cause: $(cat "$V/.aios-run/update-self-running")"
+
+echo "── 10. a held update is visible at the next /today, with the one step that releases it ──"
+python3 "$H" hold --vault "$V" --whole --upstream 1234567890 hooks/context/_prov_lib.py >/dev/null
+O=$(python3 "$H" held --vault "$V")
+printf '%s' "$O" | grep -F "update-held: the whole update" >/dev/null && ok "a whole-update hold says so" || no "whole hold output: $O"
+python3 "$H" release --vault "$V"
+TD="$ROOT/plugins/aios/commands/today.md"
+grep -F 'self-running.py held' "$TD" >/dev/null && awk '/Held-update rendering/{f=1} f' "$TD" | grep -F 'Run `/aios:update` now' >/dev/null \
+  && ok "/today runs the held check and its line names the one step (run /aios:update with you here)" || no "/today does not show the held line with its step"
+echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"

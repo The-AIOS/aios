@@ -53,20 +53,26 @@ def settings_files(vault, extra):
             os.path.join(vault, ".claude", "settings.local.json")]
 
 
+class FailClosed(Exception):
+    """The class cannot be known. The caller must hold everything it might contain, and say why."""
+
+
 def commands(paths):
-    """Every hook and status-line command in the given settings files."""
-    out = []
+    """Every hook and status-line command in the given settings files. FAIL CLOSED (#452): a settings
+    file that exists but cannot be read or parsed, or no settings file at all, raises FailClosed. It
+    used to 'wire nothing', so a trailing comma in settings.json made a changed hook look unwired."""
+    out, found = [], 0
     for p in paths:
         if not os.path.exists(p):
             continue
+        found += 1
         try:
             with open(p, encoding="utf-8") as fh:
                 s = json.load(fh)
         except (OSError, ValueError) as e:
-            print("self-running: %s could not be read (%s); it wires nothing here" % (p, e.__class__.__name__), file=sys.stderr)
-            continue
+            raise FailClosed("%s could not be read (%s)" % (p, e.__class__.__name__))
         if not isinstance(s, dict):
-            continue
+            raise FailClosed("%s is not a JSON object" % p)
         hooks = s.get("hooks")
         if isinstance(hooks, dict):
             for groups in hooks.values():
@@ -77,6 +83,90 @@ def commands(paths):
         sl = s.get("statusLine")
         if isinstance(sl, dict) and isinstance(sl.get("command"), str):
             out.append(sl["command"])
+    if not found:
+        raise FailClosed("no Claude Code settings file found (%s)" % ", ".join(paths))
+    return out
+
+
+# The spec that enforces the hold, and the classifier that decides it, are always in the class: an
+# update that changed either could rewrite the hold in the same run that should apply it (#452).
+ALWAYS = ("plugins/aios/commands/update.md", "hooks/install/self-running.py")
+CODE_EXT = (".py", ".sh", ".ps1", ".js", ".mjs", ".cjs", ".ts")
+
+
+def git_hook_seeds(vault, roots):
+    """Every file in the vault's core.hooksPath: git runs them on every commit, the update's own included."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", vault, "config", "--get", "core.hooksPath"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    hp = r.stdout.strip()
+    if not hp:
+        return set()
+    if os.path.isabs(hp):
+        rel = None
+        for v in (vault, os.path.realpath(vault)):
+            if hp.rstrip("/").startswith(v.rstrip("/") + "/"):
+                rel = hp.rstrip("/")[len(v.rstrip("/")) + 1:]
+        if rel is None:
+            return set()
+    else:
+        rel = hp.strip("/")
+    out = set()
+    for root in roots:
+        d = os.path.join(root, rel)
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                if os.path.isfile(os.path.join(d, f)):
+                    out.add(rel + "/" + f)
+    return out
+
+
+def claude_json():
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+    if cfg and os.path.isfile(os.path.join(cfg, ".claude.json")):
+        return os.path.join(cfg, ".claude.json")
+    return os.path.join(os.path.expanduser("~"), ".claude.json")
+
+
+def mcp_seeds(vault, roots):
+    """The framework files a registered MCP server runs: each path its command or args name under the
+    vault (a file, or every code file in a folder it names). Claude Code starts them every session."""
+    servers = []
+    for p in (claude_json(), os.path.join(vault, ".mcp.json")):
+        if not os.path.exists(p):
+            continue
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError) as e:
+            raise FailClosed("%s could not be read (%s)" % (p, e.__class__.__name__))
+        if not isinstance(d, dict):
+            continue
+        boxes = [d.get("mcpServers")] + [c.get("mcpServers") for c in (d.get("projects") or {}).values() if isinstance(c, dict)]
+        for box in boxes:
+            if isinstance(box, dict):
+                servers += [v for v in box.values() if isinstance(v, dict)]
+    out = set()
+    for sv in servers:
+        line = " ".join([str(sv.get("command", ""))] + [str(a) for a in (sv.get("args") or [])])
+        for rel in named_in_command(line, vault):
+            rel = rel.rstrip("/")
+            # "vault" alone is the operator's notes (the Obsidian bridge names it); a venv or node_modules
+            # is a dependency's interpreter, not framework code.
+            if not rel or NOT_FRAMEWORK.search(rel + "/") or re.search(r"(^|/)(\.venv|node_modules)(/|$)", rel):
+                continue
+            for root in roots:
+                full = os.path.join(root, rel)
+                if os.path.isfile(full):
+                    out.add(rel)
+                elif os.path.isdir(full):
+                    for dpath, dirs, files in os.walk(full):
+                        dirs[:] = [x for x in dirs if x not in ("node_modules", ".venv", "__pycache__") and not x.startswith(".")]
+                        for f in files:
+                            if f.endswith(CODE_EXT):
+                                out.add(os.path.relpath(os.path.join(dpath, f), root).replace(os.sep, "/"))
     return out
 
 
@@ -177,11 +267,13 @@ def hooks_modules(roots):
 
 
 def the_class(vault, roots, settings):
-    seeds = set()
+    seeds = set(p for p in ALWAYS if exists(p, roots))
     for c in commands(settings):
         for p in named_in_command(c, vault):
             if not NOT_FRAMEWORK.search(p) and exists(p, roots):
                 seeds.add(p)
+    seeds |= git_hook_seeds(vault, roots)
+    seeds |= mcp_seeds(vault, roots)
     mods = hooks_modules(roots)
     seen, todo = set(), sorted(seeds)
     while todo:
@@ -194,14 +286,14 @@ def the_class(vault, roots, settings):
         for q in loads(p, roots, vault, mods):
             if q not in seen and not NOT_FRAMEWORK.search(q):
                 todo.append(q)
-    return sorted(p for p in seen if is_code(p, roots))
+    return sorted(p for p in seen if is_code(p, roots) or p in ALWAYS)
 
 
 def is_code(rel, roots):
     """A script: .py/.sh/.ps1, or an extensionless file that starts with a shebang (hooks/context/whoami).
     Documents and service definitions a script merely names are not in the class."""
     ext = os.path.splitext(rel)[1]
-    if ext in (".py", ".sh", ".ps1"):
+    if ext in CODE_EXT:
         return True
     if ext:
         return False
@@ -221,6 +313,7 @@ def main(argv):
     ap.add_argument("--settings", action="append", default=[])
     ap.add_argument("--changed")
     ap.add_argument("--upstream", default="")
+    ap.add_argument("--whole", action="store_true")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -229,9 +322,14 @@ def main(argv):
     vault = os.path.abspath(os.path.expanduser(a.vault))
     roots = [os.path.abspath(os.path.expanduser(r)) for r in a.root] or [vault]
     if a.cmd in ("list", "classify"):
-        cls = the_class(vault, roots, settings_files(vault, a.settings))
+        try:
+            cls = the_class(vault, roots, settings_files(vault, a.settings))
+        except FailClosed as e:
+            print("self-running: FAIL CLOSED: %s; hold every changed file the class could contain" % e, file=sys.stderr)
+            return 3
         if a.cmd == "list":
-            print("\n".join(cls))
+            for p in cls:
+                print(p)
             return 0
         if not a.changed:
             print("classify needs --changed FILE", file=sys.stderr)
@@ -243,13 +341,15 @@ def main(argv):
             print("self-running: cannot read %s (%s)" % (a.changed, e.__class__.__name__), file=sys.stderr)
             return 2
         cs = set(cls)
-        print("\n".join(p for p in changed if p in cs))
+        for p in changed:   # one per line, and nothing at all when none: an empty file means "none"
+            if p in cs:
+                print(p)
         return 0
     if a.cmd == "hold":
         if not a.paths:
             print("hold needs at least one path", file=sys.stderr)
             return 2
-        rec = {"held": sorted(set(a.paths)), "upstream": a.upstream, "at": time.strftime("%Y-%m-%d %H:%M")}
+        rec = {"held": sorted(set(a.paths)), "upstream": a.upstream, "at": time.strftime("%Y-%m-%d %H:%M"), "whole": bool(a.whole)}
         p = held_path(vault)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = p + ".tmp"
@@ -270,6 +370,8 @@ def main(argv):
         except (OSError, ValueError, AttributeError):
             print("update-held: the record at %s cannot be read; run /aios:update to review" % HELD_NAME)
             return 0
+        if rec.get("whole") is True and files:
+            print("update-held: the whole update (held %s, upstream %s), because it changes what runs by itself" % (str(rec.get("at", "?")), str(rec.get("upstream", "?"))[:7]))
         for f in files:
             print("update-held: %s (held %s, upstream %s)" % (f.replace("\n", " "), str(rec.get("at", "?")), str(rec.get("upstream", "?"))[:7]))
         if not files:

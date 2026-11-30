@@ -151,7 +151,7 @@ After Tier 1 replace lands, execute any updated script that **produces operator-
 | **Installer / state-producer** | Idempotent scripts that write to `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`, etc. — running them is the whole point | **Auto-run** |
 | **Plugin sync target** | Markdown command files that need to land in `~/.claude/plugins/{marketplaces,cache}/...` to be active | **Auto-sync** (cp to both locations) |
 | **Dep-installer** | Scripts that install system packages or write to shared paths (e.g. `mcps/setup.sh` installs venvs + Node deps) | **Flag as manual step** — operator decides which MCPs need refresh; running blindly is expensive |
-| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`) plus the `hooks/` files those load. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before it is replaced** (Step 3's first block). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
+| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`), the vault's git hooks (`core.hooksPath`), the MCP servers registered by a path in the vault, this spec and the classifier itself, plus the `hooks/` files those load. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before anything is applied** (Step 2.4, decided by the installed classifier). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
 | **Library code** | Scripts invoked by other commands and NOT in the class above (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
 
 Concrete rules for what's currently in the framework (the operator-environment-state class):
@@ -520,9 +520,40 @@ git -C "$CLONE" diff --no-renames {stored_hash}..HEAD --name-only -- \
 
 If no Tier 1 files changed in the tracker-diff → **still run the completeness reconcile (§ Step 6.5)** before declaring "current." The tracker-diff (`stored..HEAD`) is an *optimization*, NOT the source of truth — if the stored hash over-claims (e.g. a prior manual edit, or a previous run that advanced the tracker without fully applying), genuinely-missing files are *ancestors* of stored and invisible to this diff. The reconcile is the tracker-independent backstop. Only advance the tracker after the reconcile is clean.
 
+### 2.4. What runs by itself: decided by the INSTALLED classifier, before anything is applied (#347, #452)
+
+This step comes **before** Step 2.5 on purpose. Step 2.5 switches this run to an incoming `update.md`, so a hold decided any later could be rewritten by the very update it should hold, and the same run would obey the rewrite. The trust root is what is already installed: the running `/aios:update` is the pre-update copy, so the classifier that decides is the vault's copy, never the clone's.
+
+```bash
+L="$HOME/aios/.aios-run/update-files"; SR="$HOME/aios/.aios-run/update-self-running"; WHY=""
+INSTALLED="$HOME/aios/hooks/install/self-running.py"
+# The fallback class, a FIXED list that does not come from the update: every changed file a session,
+# git or Claude Code could run by itself (hooks/, MCP server code, this spec). Used when the installed
+# classifier is missing (the bootstrap) or cannot answer (fail closed).
+fallback(){ grep -E '^(hooks/.*\.(py|sh|ps1)|hooks/[^.]*|mcps/[^/]+/.*\.(py|js|mjs|cjs|ts|sh)|plugins/aios/commands/update\.md)$' "$L" | grep -vE '(^|/)custom/|(^|/)(\.venv|node_modules)/' ; }
+if [ ! -f "$INSTALLED" ]; then
+  WHY="this is the first update that ships the classifier, so no installed copy can be trusted yet"
+  fallback > "$SR"
+elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root /tmp/aios-update-check > "$SR" 2> "$SR.err"; then
+  WHY="the classifier could not answer: $(tail -1 "$SR.err")"
+  fallback > "$SR"
+fi
+[ -n "$WHY" ] && echo "held by the fixed list: $WHY"
+cat "$SR"
+```
+
+(On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
+
+- **`$SR` is empty**: nothing that runs by itself changed. The update applies exactly as before, attended or not. If `self-running.py held` reports an earlier record, release it (`self-running.py release`).
+- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything. **No**: hold the set (below) and apply the rest under the spec already installed.
+- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9): silence is not consent. **Hold the whole update**: apply nothing, leave `hash=` where it is, record it with `python3 "$INSTALLED" hold --whole --upstream "$(git -C /tmp/aios-update-check rev-parse HEAD)" <the paths in $SR>`, skip to the report, and say: *"An update is waiting: it changes scripts that run by themselves, so it waits for you. Run `/aios:update` with you here."* The next `/today` shows the same line until it is decided.
+  **The bootstrap, said plainly:** on the one run with no installed classifier (`WHY` names it), the governing spec is the one installed before this feature, which already switched to this one in Step 2.5. Then hold only the fallback set, as for a **No**, and apply the rest, so the `/today` and `/close-day` that show a hold arrive. From the next update on, the installed classifier decides, and an unattended run holds the whole update.
+- **Holding a set** (a **No**, or the bootstrap): skip each path in `$SR` in Step 3 and in Step 6.5, record them with `hold` (without `--whole`), and report *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the files it loads at the version it was written against.
+- **If `update.md` is held, Step 2.5 is Case A**: this run continues under the spec already installed.
+
 ### 2.5. Self-update guard (bootstrap-safe, auto-re-invokes)
 
-**Before processing anything else, content-compare local `plugins/aios/commands/update.md` against the cloned upstream version.** This is the bootstrap-safety check: when `update.md` itself changes, the current run is executing OLD spec — we need the NEW spec to land + re-process everything, without operator action.
+**If Step 2.4 held `update.md`, this is Case A and nothing below runs.** Otherwise, **before processing anything else, content-compare local `plugins/aios/commands/update.md` against the cloned upstream version.** This is the bootstrap-safety check: when `update.md` itself changes, the current run is executing OLD spec — we need the NEW spec to land + re-process everything, without operator action.
 
 ```bash
 # Streaming-hash compare — same primitives + same reasoning as § Backup-on-divergence.
@@ -589,23 +620,7 @@ Report to operator at the end: *"`/aios:update` self-updated and continued under
 >
 > Never `for f in $(git diff --name-only …)` and never `for f in $UNQUOTED_LIST`. The same rule applies anywhere this command turns a path list into a loop.
 
-**First, the scripts that run by themselves — decided as one unit, before anything is copied (#347).** These run on the operator's next message, so they go through the execution-disclosure protocol in `CHANGELOG.md`'s header like an installer does:
-
-```bash
-L="$HOME/aios/.aios-run/update-files"; SR="$HOME/aios/.aios-run/update-self-running"
-# Read-only: lists, never runs. The clone's copy, because the first update that ships the helper has
-# none in the vault yet. Both roots, because a new version may load a helper the old one did not.
-python3 /tmp/aios-update-check/hooks/install/self-running.py classify --changed "$L" \
-  --root "$HOME/aios" --root /tmp/aios-update-check > "$SR" || : > "$SR"
-cat "$SR"
-```
-
-(On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
-
-- **`$SR` is empty** → nothing in the class changed; go on. If `self-running.py held` reports a record from an earlier run, release it (`self-running.py release`): its files are applied now or no longer differ.
-- **Someone is present** → **one question for the whole set**, per the protocol: name each file and when it runs (every message, session start, the status line), show each diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes** → apply them with everything else below. **No** → hold them, as below.
-- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9) → **hold them.** Silence is not consent.
-- **Holding:** skip every path in `$SR` in the loop below (they keep their current version), record them with `python3 "$HOME/aios/hooks/install/self-running.py" hold --upstream "$(git -C /tmp/aios-update-check rev-parse HEAD)" <the paths in $SR>` (the clone's copy if the vault has none), and say so in the report: *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the library files it loads at the version it was written against, so the vault is never half-updated.
+**Skip every path Step 2.4 held** (listed in `$HOME/aios/.aios-run/update-self-running` when it held them): they keep their current version.
 
 For each changed Tier 1 file (skipping held ones):
 
