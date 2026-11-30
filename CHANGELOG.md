@@ -154,6 +154,18 @@ Nothing else about the tier changes: what it is for and where it sits in the lad
 1. **The spawn wrapper is re-installed.** Modified, not new: `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`). It writes the same paths as before (the `spawn` function block in the operator's shell rc file; on Windows, the PowerShell profile). The change is the model id on the `frontier` rows and in comments and one printed tip; no new write path, network call or credential read. Show the diff, then run it as `/aios:update` does.
 2. **Open terminals keep the old function** until they reload their rc file (`source ~/.zshrc`, or a new terminal). Say so last.
 3. **Only if the operator pins the old id by hand** (a routine or script that passes `--model claude-fable-5-1`): the old id still answered when this change was checked. Mention it; change nothing.
+
+## 2026-11-27 — A surface can ask which model `judgment` starts
+
+`hash: `
+
+> **What you can now do.** Nothing new by hand. A surface that opens sessions itself can now start the same model for `judgment` that the terminal does.
+
+**`resolve-tier --launch-model <rung>`** (The-AIOS/aios-app#230). The plain `resolve-tier judgment` answers empty, which means "pass no `--model`". That is the same as the rung only where the `spawn` wrapper then fills the gap with its pinned id (`MODEL-ROUTING.md`: a pin, not an inherit). A surface that starts `claude` itself has no wrapper in the path, so the same request started the operator's saved model there and the pinned one in a terminal. The new form never answers empty: `judgment` prints the id the wrappers pin, every other rung prints the id it already had, an unknown rung exits 2 with the list. The plain form is unchanged, so a surface that predates this behaves as before. `tests/resolve-tier.test.sh` reads the pin out of both wrappers and fails if the script names another model.
+
+This changes no session by itself: a surface has to ask. No installer runs.
+
+**Action required** — none.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
