@@ -100,6 +100,19 @@
 **The live half of `tests/headless-allowlist.test.sh` runs only with `AIOS_LIVE_CHECKS=1`** (#421). That test proves the headless containment recipe by starting nine real `claude -p` sessions, and it did so on every machine with a `claude` binary, on the operator's own default model: a full suite run was nine sessions nobody had launched, at the top rung's price on a machine set to it. Without the variable the live half now skips, and the summary line says so (`… 1 skipped (live checks not run: set AIOS_LIVE_CHECKS=1)`), so a skipped check never reads as a passed one. With it, every call runs on the cheapest rung, read from `hooks/pipeline/resolve-tier fast`; if that gives no model, the live half fails before starting anything. `CONTRIBUTING.md` says when to run it. `tests/headless-live-opt-in.test.sh` holds both rules with a stand-in `claude`, so it starts no session either.
 
 **Action required** — none. `tests/` is not synced into a vault.
+
+## 2026-11-27 — An agent is a file that carries the `agent` tag, in every list
+
+`hash: ` · [#418](https://github.com/The-AIOS/aios/issues/418)
+
+> **What you can now do.** See the same agents everywhere: the team composer and the team plan now list exactly the agents the AIOS App and Glass show. And when an agent you wrote by hand is missing from them, `/aios:housekeeping` tells you which file and what to add.
+
+**One rule, the one the App and Glass already apply** (#418). A file under `agents/` is an agent when its frontmatter `tags` include `agent` and its file name does not start with `_`. The framework's own list (`hooks/agents/list-agents.py`, read by the `team-composer` skill and by `team-plan.py`) used a different rule, `name:` plus `description:`, so the two disagreed in both directions: a document kept beside a venture's agents with those two fields counted as an agent for the framework only, and an agent written without the tag was an agent for the framework and missing from both surfaces' pickers.
+
+**What changes for you.** A file with `name:` and `description:` and no `agent` tag is no longer listed as an agent by the framework. A team plan that names it is refused, and the refusal names the file and says to add `agent` to its `tags`. Agents made from the agent template already carry the tag, and so does every bundled agent. Wearing an agent by its file name (`/aios:agent {name}`, or a session named after it) is unchanged. A `reference/` folder and `agent: false` no longer decide what is an agent; they mark a file as a document on purpose, so the housekeeping check stays quiet about it.
+
+**Action required** — check first; do only what applies:
+1. **Only if `python3 ~/aios/hooks/agents/list-agents.py --unclear` prints any line** (Windows: the interpreter SETUP §10's probe picks): show the operator the files and what each line says to do, and propose it per file: add `agent` to the `tags` of a file meant to be an agent; move a document under a `reference/` subfolder or mark it `agent: false`. Change nothing without their yes. A company-synced folder is fixed in its source repo, never in the vault.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
