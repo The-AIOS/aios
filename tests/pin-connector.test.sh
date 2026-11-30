@@ -27,7 +27,7 @@ log = os.path.join(os.environ["HOME"], "claude-calls.log")
 open(log, "a").write(" ".join(sys.argv[1:]) + "\n")
 a = sys.argv[1:]
 if os.environ.get("FAKE_FAIL_ADD") and a[:2] == ["mcp", "add"] and not os.path.exists(os.environ["FAKE_FAIL_ADD"]):
-    open(os.environ["FAKE_FAIL_ADD"], "w").write("1"); sys.exit(1)
+    open(os.environ["FAKE_FAIL_ADD"], "w").write("1"); sys.stderr.write(os.environ.get("FAKE_STDERR", "")); sys.exit(1)
 cj = os.path.join(os.environ["HOME"], ".claude.json"); d = json.load(open(cj)) if os.path.exists(cj) else {}
 def box(scope):
     if scope == "user": return d.setdefault("mcpServers", {}), None
@@ -91,7 +91,7 @@ out=$(run --apply); [ "$(grep -c . "$HOME/claude-calls.log")" = 4 ] && ok "a sec
 echo "── 2. pinned by the operator to another version: left alone, reported ──"
 fixture '["-y","'$PKG'@0.7.0","/v"]' ''
 out=$(run --apply)
-case "$out" in *"! own  user  $PKG@0.7.0"*) ok "a version the operator chose is reported" ;; *) no "own version: $out" ;; esac
+case "$out" in *"! own  user  kept your own install of $PKG (0.7.0); the framework pins 0.8.2"*) ok "a version the operator chose is reported in one line" ;; *) no "own version: $out" ;; esac
 [ ! -e "$HOME/claude-calls.log" ] && [ "$(reg user)" = '["npx", "-y", "'$PKG'@0.7.0", "/v", "OBS_KEY=s3cret"]' ] && ok "and left exactly as it was" || no "an own version was changed"
 out=$(run --apply --from 0.7.0)
 [ "$(reg user)" = '["npx", "-y", "'$PKG'@0.8.2", "/v", "OBS_KEY=s3cret"]' ] && ok "--from 0.7.0 (a pin bump) moves that version too" || no "--from: $(reg user)"
@@ -108,6 +108,17 @@ out=$(FAKE_FAIL_ADD="$T/failed-once" run --apply); rc=$?
 [ "$rc" = 1 ] && [ "$(reg user)" = '["npx", "-y", "'$PKG'@latest", "/v", "OBS_KEY=s3cret"]' ] && ok "add failed: exit 1, the original registration restored" || no "after a failed add: rc=$rc $(reg user 2>&1)"
 case "$out" in *"the original was added back"*) ok "and it says so" ;; *) no "no restore message: $out" ;; esac
 case "$out" in *s3cret*) no "an environment value was printed" ;; *) ok "no environment value is ever printed" ;; esac
+# Token-shaped stand-ins are assembled at run time, so this file itself never carries one (secret-scan.sh).
+TOK="gh""p_abcdefghijklmnopqrstuvwxyz0123456789"; SK="sk-""ant-api03-AAAA"
+# claude's own error text is printed too: anything secret-shaped in it is redacted, and it is bounded.
+fixture '["-y","'$PKG'@latest","/v"]' ''
+pad=$(python3 -c 'print("x" * 400)')
+out=$(FAKE_FAIL_ADD="$T/failed-twice" FAKE_STDERR="Error: OBS_KEY=envsecret1 Authorization: Bearer $TOK password: hunter2pass url https://me:urlsecret9@example.com/x $SK $pad" run --apply)
+leak=""; for s in envsecret1 ghp_abcdef hunter2pass urlsecret9 sk-ant-api03; do case "$out" in *"$s"*) leak="$leak $s" ;; esac; done
+[ -z "$leak" ] && ok "a failed add's error text: tokens, passwords, URL credentials and env values redacted" || no "error text leaked:$leak — $out"
+n=$(printf '%s\n' "$out" | python3 -c 'import sys,re; m=re.search(r"add failed \((.*)\); the original", sys.stdin.read()); print(len(m.group(1)) if m else -1)')
+[ "$n" -ge 0 ] && [ "$n" -le 200 ] && ok "and it is at most 200 characters ($n)" || no "error text not bounded: $n"
+case "$out" in *"Error: OBS_KEY=<redacted>"*) ok "control: the error text is still there, only its secrets are gone" ;; *) no "the error text vanished: $out" ;; esac
 
 echo "── 5. the canonical files register the pin, never @latest ──"
 hits=$(grep -rln 'mcp-obsidian@latest' "$ROOT" --include='*.md' --include='*.json' --include='*.sh' 2>/dev/null | grep -v -e '/CHANGELOG.md$' -e '/tests/' || true)
@@ -152,6 +163,9 @@ for v in github:me/fork 'git+https://example.com/me/fork.git' file:../local-buil
   case "$out" in *"! own  user"*) ok "@$v: the operator's, reported and left alone" ;; *) no "@$v was not left alone: $out" ;; esac
   case "$(reg user)" in *"$PKG@$v"*) true ;; *) no "@$v was rewritten: $(reg user)" ;; esac
 done
+fixture '["-y","'$PKG'@git+https://x-access-token:'$TOK'@github.com/me/fork.git","/v"]' ''
+out=$(run --apply)
+case "$out" in *"! own  user  kept your own install of $PKG"*) case "$out" in *ghp_*|*x-access-token:*) no "a fork's URL credential was printed: $out" ;; *) ok "a fork whose URL carries a token: kept, and the token is not printed" ;; esac ;; *) no "token fork: $out" ;; esac
 for v in next '^0.8.0' '~0.8' 0.x; do
   fixture '["-y","'$PKG'@'$v'","/v"]' ''
   case "$(run)" in *"pin   user  was: $v"*) ok "@$v floats, so it is moved to the pin" ;; *) no "@$v not read as floating: $(run)" ;; esac

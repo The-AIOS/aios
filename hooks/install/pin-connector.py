@@ -14,7 +14,7 @@ too) and re-registers only what floats.
 
 Lines:  `pin   <scope> ...  was: latest`  (floating; --apply moves it)
         `= keep <scope>  already <pkg>@<version>`
-        `! own  <scope>  <pkg>@<v>: a version you chose, left as it is`
+        `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>`
         `! other <scope>  not the <pkg> package: left as it is`
         `none` when no registration of that name exists (nothing to do; setup registers it).
 
@@ -127,12 +127,34 @@ def where(scope, proj):
     return scope if scope == "user" else "%s (%s)" % (scope, proj)
 
 
+SECRETISH = [
+    (re.compile(r"//[^/\s:@]+:[^/\s@]+@"), "//<redacted>@"),                   # credentials inside a URL
+    (re.compile(r"(?i)\bbearer\s+\S+"), "Bearer <redacted>"),
+    (re.compile(r"(?i)\b(token|secret|password|passwd|api[-_]?key|authorization)(\s*[:=]\s*)(?!Bearer <redacted>)\S+"),
+     r"\1\2<redacted>"),
+    (re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=\S+"), r"\1=<redacted>"),          # an environment value
+    (re.compile(r"\b(?:sk-|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abprs]-|ya29\.|AIza|GOCSPX-)\S+"), "<redacted>"),
+    (re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}"), "<redacted>"),                   # any long opaque run
+]
+
+
+def redact(text, limit=200):
+    """Text from outside (a `claude mcp` error, a spec the operator wrote) made safe to print: one line,
+    anything that looks like a token, a password, a URL credential or an environment value replaced,
+    and at most `limit` characters."""
+    s = " ".join(str(text).split())
+    for rx, to in SECRETISH:
+        s = rx.sub(to, s)
+    return s if len(s) <= limit else s[:limit - 3] + "..."
+
+
 def claude_mcp(args, cwd):
+    """(ok, message): the message is redacted and bounded, because it is printed (#455)."""
     try:
         r = subprocess.run(["claude", "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
-        return r.returncode == 0, (r.stderr or r.stdout).strip()
+        return r.returncode == 0, redact((r.stderr or r.stdout).strip())
     except (OSError, subprocess.TimeoutExpired) as e:
-        return False, str(e)
+        return False, redact(e)
 
 
 def add_args(cid, scope, entry, args):
@@ -165,7 +187,7 @@ def main(argv):
         elif kind == "keep":
             print("= keep %s  already %s@%s" % (where(scope, proj), pkg, pin))
         elif kind == "own":
-            print("! own  %s  %s@%s: a version you chose, left as it is (the framework pins %s)" % (where(scope, proj), pkg, v, pin))
+            print("! own  %s  kept your own install of %s (%s); the framework pins %s" % (where(scope, proj), pkg, redact(v, 120), pin))
         else:
             print("! other %s  not the %s package: left as it is" % (where(scope, proj), pkg))
     if not a.apply or not todo:
@@ -181,14 +203,14 @@ def main(argv):
         new_args[i] = "%s@%s" % (pkg, pin)
         ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd)
         if not ok:
-            print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg[:200]))
+            print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg))
             bad += 1
             continue
         ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd)
         if not ok:
             back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd)
             print("! could not pin %s: claude mcp add failed (%s); %s" % (
-                where(scope, proj), msg[:200], "the original was added back" if back else
+                where(scope, proj), msg, "the original was added back" if back else
                 "AND THE ORIGINAL COULD NOT BE ADDED BACK: re-register it with: claude mcp " + " ".join(
                     re.sub(r"=.*", "=<its value>", x) if k > 0 and add_args(a.id, scope, entry, old_args)[k - 1] == "-e" else x
                     for k, x in enumerate(add_args(a.id, scope, entry, old_args)))))
