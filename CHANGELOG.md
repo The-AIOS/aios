@@ -59,204 +59,43 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-11-28 — A planned day ahead no longer hides today's tasks from the unfinished-work check
+## 2026-12-01 — One name per session, a spawn-kill that closes only what you name, and the same model whichever surface starts it
 
-`hash: ` · [#434](https://github.com/The-AIOS/aios/issues/434)
+`hash: ` · [#406](https://github.com/The-AIOS/aios/issues/406) · [#434](https://github.com/The-AIOS/aios/issues/434) · [#432](https://github.com/The-AIOS/aios/issues/432) · [#418](https://github.com/The-AIOS/aios/issues/418) · [#409](https://github.com/The-AIOS/aios/issues/409) · [#411](https://github.com/The-AIOS/aios/issues/411) · [#408](https://github.com/The-AIOS/aios/issues/408) · [#417](https://github.com/The-AIOS/aios/issues/417) · [#421](https://github.com/The-AIOS/aios/issues/421) · [#361](https://github.com/The-AIOS/aios/issues/361) · [#374](https://github.com/The-AIOS/aios/issues/374) · AIOS App 0.18.0 · AIOS Glass 0.5.18
 
-> **What you can now do.** Plan the coming days with `/7plan` and still have `/close-day` see the tasks in today's note.
+> **What you can now do.** Rename a session and have every part of the AIOS call it by its new name. Close a worker with `spawn-kill <name>` and know it closes that session only. Send a request with no tier and get your own default model on the App and on Glass alike. Write a `- 🤖` line and know exactly what the surfaces bind from it and when a struck task counts as done. Plan days ahead with `/7plan` and link notes by their path without `/close-day` losing track of today's tasks.
 
-**The unfinished-work check reads today's note, not a future one** (#434). `hooks/vault/unfinished-work.sh` looked for open tasks in the newest daily note by name, and `/7plan` writes notes for the days ahead, so it read a day that had not come. A note linked only from today's tasks was then reported as having none, and `/close-day` added a second task for it. It now reads the newest note dated up to today.
+**A session is known by one name, its newest** (part of The-AIOS/aios-app#226). A renamed session's transcript holds its old name first and its new name last. The App and Glass used the last; `whoami`, the restart after an account swap and the context audit used the launch name or the first. All of them now read the same last name through one reader, `hooks/context/session_name.py`, and `whoami` falls back to `CLAUDE_AGENT_NAME` only when the transcript has none yet. A session renamed to free text answers to that text and no longer matches an agent file by name. A session `spawn` started still restarts under its launch name, because its restart loop knows only that one.
 
-**Action required** — none.
+**`spawn-kill` closes the session you name, and no other** (#417). It looked for the first process whose command line contained the name, so `spawn-kill deploy` could close `deploy-eu`, and it missed sessions the App starts. It now finds the session by its exact name in the session registry: two live matches, it refuses and lists them; none, it says so and removes nothing; an unreadable registry, it does nothing. The same holds on Windows. It closes the session with its restart loop, takes down only the session's own process group (a session inside an editor or a script gets a polite stop to its own process), and removes its files only after it has ended.
 
-## 2026-11-27 — An open note linked by its path stops being reported as having no task
+**The same model whichever surface starts a request** (The-AIOS/aios-app#230). The rule on every surface: a spawn-inbox request with no tier and no model starts your saved default model, the one a plain `claude` starts, which is what the App already does; a request that names a tier still resolves through `hooks/pipeline/resolve-tier`, and one that names a model starts that model. `spawn --inherit-model <name>` (PowerShell: `-InheritModel`) is how a surface asks for it: no `--model` at all, `$CLAUDE_MODEL` ignored, refused beside `--tier` or `--model`. A `spawn` you type yourself still starts the pinned model. For surfaces that start `claude` themselves, `resolve-tier --launch-model <rung>` never answers empty: `judgment` prints the id the wrappers pin. And `--tier frontier` now starts the current top model, `claude-fable-5-2` (#411).
 
-`hash: ` · [#406](https://github.com/The-AIOS/aios/issues/406)
+**Agents can handle: one binding rule, one rule for a struck line** (#408). In `## Agents can handle`, the agent is the wikilink after `agent:` and a command is the backticked `/aios:…`, its argument inside the backticks. A wikilink in the task text is only a link. A task is done when it is checked, struck whole, or struck with ✅; a strike with live text beside it and no ✅ (`~~Call Bob Tue~~ → Thu`) is a reschedule and keeps carrying. `/today`, `/close-day` and `CLAUDE.md` state this one rule, and the App and Glass are tested against the same cases.
 
-> **What you can now do.** Link an open note from a task by its path (`[[reflections/books/one/_index|…]]`) and `/close-day` and `/today` see the task.
+**An agent is a file that carries the `agent` tag, in every list** (#418). The team composer and the team plan now list exactly the agents the App and Glass show: a file under `agents/` whose `tags` include `agent` and whose name does not start with `_`. A file with only `name:` and `description:` is no longer listed, and a team plan that names it says which file and what to add. `/aios:housekeeping` points out hand-written agents that miss the tag. Wearing an agent by its file name is unchanged.
 
-**A task that links a note by its path now counts** (#406). The unfinished-work check counted a link only when it named the note by its file name, so a task linking a folder note such as `_index.md` by its path (which Obsidian writes when two notes share a name) went unseen, and `/close-day` offered every evening to add a task that already existed. Any trailing part of the note's path now counts, matching whole folder names only.
+**Today's tasks stay visible to the unfinished-work check** (#434, #406). It read the newest daily note by name, so a note `/7plan` wrote for a coming day hid today's tasks; it now reads the newest note dated up to today. And a task that links a note by its path (`[[reflections/books/one/_index|…]]`, what Obsidian writes when two notes share a name) now counts, so `/close-day` stops offering a task that already exists.
 
-**Action required:** nothing. The check runs from the vault, so the next `/close-day` uses it.
+**With `CLAUDE_CONFIG_DIR` set, the status line names the right account** (#432). The status line, the swap banner, the cost tracker and the opt-in restart after a swap all read Claude Code's folder from one place, `hooks/claude-identity/_fs.py`. Without the variable every path is the file it was.
 
-## 2026-11-28 — With CLAUDE_CONFIG_DIR set, the status line names the right account and the swap banner shows
+**Quota rotation, from one place** (#426). Every row of `claude-switch --availability` carries `rotate_at`, `swap_offer_at` and `rotation_paused_until`, so the App and Glass show the watcher's own thresholds instead of keeping numbers of their own. A `quota-watch.paused` marker that is not a finite number (`inf`, `nan`) is now ignored like an unreadable one, instead of pausing rotation for good.
 
-`hash: ` · [#432](https://github.com/The-AIOS/aios/issues/432)
-
-> **What you can now do.** Run Claude Code with `CLAUDE_CONFIG_DIR` set (a second account logged into its own folder) and have the status line name that account, show the swap banner after a rotation, and have the opt-in restart find the session.
-
-**Everything under `hooks/claude-identity/` follows `CLAUDE_CONFIG_DIR` together** (#432, part of The-AIOS/aios-app#226). Most of it already did. The status line read the account from `~/.claude.json` and kept its cost tracker in `~/.claude`, the watcher wrote the "account swapped" marker to `~/.claude`, and the opt-in restart after a swap (`CLAUDE_AUTOSWAP_RESPAWN=1`) looked for sessions in `~/.claude/sessions`, whatever the variable said. With the variable set, the bar named the default login's account while the session ran on another. Where Claude Code keeps its files is now decided in one place, `hooks/claude-identity/_fs.py`, and every script asks it.
-
-**What changes for you.** Nothing, unless you set `CLAUDE_CONFIG_DIR`: every path is the same file it was. One exception: if an earlier run with `CLAUDE_CONFIG_DIR=~/.claude` left a `~/.claude/.claude.json`, account switches used to write that file, which Claude Code does not read with the variable unset; they now write `~/.claude.json`, the one it does. With it set, the swap marker and the cost tracker live in that folder. The banner also reads the old `~/.claude` spot and shows the newer of the two, so a manual swap from an AIOS Glass that still writes it there keeps its banner.
-
-**Action required** — none.
-
-## 2026-11-27 — The test suite starts no Claude session unless you ask
-
-`hash: `
-
-> **What you can now do.** Run the framework's whole `tests/` folder without it starting real Claude sessions on your default model.
-
-**The live half of `tests/headless-allowlist.test.sh` runs only with `AIOS_LIVE_CHECKS=1`** (#421). That test proves the headless containment recipe by starting nine real `claude -p` sessions, and it did so on every machine with a `claude` binary, on the operator's own default model: a full suite run was nine sessions nobody had launched, at the top rung's price on a machine set to it. Without the variable the live half now skips, and the summary line says so (`… 1 skipped (live checks not run: set AIOS_LIVE_CHECKS=1)`), so a skipped check never reads as a passed one. With it, every call runs on the cheapest rung, read from `hooks/pipeline/resolve-tier fast`; if that gives no model, the live half fails before starting anything. `CONTRIBUTING.md` says when to run it. `tests/headless-live-opt-in.test.sh` holds both rules with a stand-in `claude`, so it starts no session either.
-
-**Action required** — none. `tests/` is not synced into a vault.
-
-## 2026-11-27 — An agent is a file that carries the `agent` tag, in every list
-
-`hash: ` · [#418](https://github.com/The-AIOS/aios/issues/418)
-
-> **What you can now do.** See the same agents everywhere: the team composer and the team plan now list exactly the agents the AIOS App and Glass show. And when an agent you wrote by hand is missing from them, `/aios:housekeeping` tells you which file and what to add.
-
-**One rule, the one the App and Glass already apply** (#418). A file under `agents/` is an agent when its frontmatter `tags` include `agent` and its file name does not start with `_`. The framework's own list (`hooks/agents/list-agents.py`, read by the `team-composer` skill and by `team-plan.py`) used a different rule, `name:` plus `description:`, so the two disagreed in both directions: a document kept beside a venture's agents with those two fields counted as an agent for the framework only, and an agent written without the tag was an agent for the framework and missing from both surfaces' pickers.
-
-**What changes for you.** A file with `name:` and `description:` and no `agent` tag is no longer listed as an agent by the framework. A team plan that names it is refused, and the refusal names the file and says to add `agent` to its `tags`. Agents made from the agent template already carry the tag, and so does every bundled agent. Wearing an agent by its file name (`/aios:agent {name}`, or a session named after it) is unchanged. A `reference/` folder and `agent: false` no longer decide what is an agent; they mark a file as a document on purpose, so the housekeeping check stays quiet about it.
-
-**Action required** — check first; do only what applies:
-1. **Only if `python3 ~/aios/hooks/agents/list-agents.py --unclear` prints any line** (Windows: the interpreter SETUP §10's probe picks): show the operator the files and what each line says to do, and propose it per file: add `agent` to the `tags` of a file meant to be an agent; move a document under a `reference/` subfolder or mark it `agent: false`. Change nothing without their yes. A company-synced folder is fixed in its source repo, never in the vault.
-
-## 2026-11-27 — A session that renamed itself is known by one name everywhere
-
-`hash: `
-
-> **What you can now do.** Rename a session and have it greet, be audited and be restarted after an account swap under the name it has now, the same one the App and Glass already used.
-
-**A session's name is the last one in its transcript, for every reader** (part of The-AIOS/aios-app#226). A session can rename itself, and its transcript then holds its old name first and its new name last. Both surfaces resolve a session by the last one. Three framework readers did not: `hooks/context/whoami` let `CLAUDE_AGENT_NAME` win, a variable set at launch that a rename never updates; `hooks/claude-identity/_resume.py` did the same when restarting sessions after an account swap; and `hooks/context/context-load-audit.py` returned the first name. Now `whoami` reads the transcript first and falls back to the variable when there is no transcript or no name in it yet, and the Python hooks import one reader, `hooks/context/session_name.py`. `tests/session-name.test.sh` runs the same transcripts through `whoami` and that reader and fails when they disagree.
-
-**What changes for you.** Only a live session that renamed itself answers differently: `whoami` prints its current name where it printed the launch name. A session renamed to free text (not a `role-subject` name) therefore answers to that text and no longer matches an agent file by name; rename it back, or name the agent to wear. Sessions whose name never changed, routines and bridge sessions answer as before. `whoami` now reads the whole transcript at every session start: 0.14 s on a 30 MB transcript and 0.46 s on a 210 MB one, measured.
-
-**Not changed.** A session started by `spawn` runs inside a restart loop that knows the name it was started with. After an account swap the loop is still signalled under that name (it finds its files by it), and it starts the session again under that name, so a renamed session restarted in place comes back with its old name.
-
-**Action required** — none.
-
-## 2026-11-27 — The docs name the inbox contract your machine actually runs
-
-`hash: `
-
-> **What you can now do.** Nothing new to run. A session that checks the spawn-inbox stamp now knows which contract is current, and the framework notices when the App and Glass move to the next one.
-
-**The canonical docs named contract 3 and both surfaces stamp 4** (#409). `CLAUDE.md` § Spawning Sessions said where the four verbs arrived and nothing about the contract in force, so a session reading it could not tell that the optional fields of contract 4 (`from`, `effort`, `advisor`) existed, or which number guards them. Both documents now say both numbers: the verbs are contract 3, the current contract is 4. Both numbers are declared in one file, `skills/aios/orchestration-ladder/inbox-contract.json`, and the skill links the contract 4 spec, which no document linked before. That spec's header still said contract 3 stayed in force; it now says 4 is.
-
-**Two tests, kept apart.** `tests/inbox-contract-number.test.sh` needs no network: it fails when `CLAUDE.md` or the skill disagrees with either declared number. `tests/inbox-contract-stamp.test.sh` reads `INBOX_CONTRACT` from the default branch of the App and Glass repos and fails when the declaration is not the higher of the two. When a surface repo cannot be reached it reports the check as not run (exit 75, a warning in CI) and never as a pass. It knows where the stamp lives before and after both surfaces adopt the shared package `@the-aios/core`: the App's `packages/core`, and for Glass the exact version its `package.json` pins, read at that version's `core-v` tag in the App repo, the tag the publish workflow publishes it from. Every place that exists is read, and two stamps that disagree fail the check, so a file left behind after the move cannot pass for what a surface ships. A surface that answers but has the stamp in none of those places fails too, because then the test itself has gone stale.
-
-**Action required:** none. Docs and tests only; nothing is installed and nothing runs on your machine.
-
-## 2026-11-27 — The top tier starts the current model
-
-`hash: `
-
-> **What you can now do.** Ask for `--tier frontier` and get the current top model, not the one before it.
-
-**`frontier` named the previous model** (#411). `--tier frontier` and `--advisor frontier` resolved to `claude-fable-5-1` after `claude-fable-5-2` shipped, and nothing reported it. The id now moves in every place it is written: `hooks/pipeline/resolve-tier`, both spawn wrappers (the tier table and the advisor table), the ladder in `MODEL-ROUTING.md` and the tier table in the inbox contract. Both ids were checked with the recipe in `MODEL-ROUTING.md` § Verify an id before you trust it; a made-up id was the control. `tests/model-routing.test.sh` now fails when the doc's `frontier` row, the tier table and the advisor table stop naming the same model, the way it already did for `judgment`. No test can know a model shipped; what it catches is the half-update.
-
-Nothing else about the tier changes: what it is for and where it sits in the ladder are as `MODEL-ROUTING.md` describes them.
+**Smaller fixes.**
+- A bus request a surface took and dropped half-way through its claim now shows in `/today` and `/close-day` as a `bus-claim-abandoned:` line; they offer to put it back only when the claiming process is gone (The-AIOS/aios-app#229).
+- `CLAUDE.md` and the orchestration skill name the inbox contract in force (4) beside the one the verbs arrived in (3), declared once in `skills/aios/orchestration-ladder/inbox-contract.json` (#409).
+- On Windows, `aios-note-append` lost a session block at any `\U`, `\L` or `\T` in its temp path and reported success; the block now reaches the note, and an unreadable block stops the close with an error (#361). If you close sessions on Windows, check recent daily notes for blocks you expected; earlier losses are recoverable only from the session itself.
+- `aios-commit` keeps every `-m`, joined as paragraphs, as `git commit` does (#374).
+- The framework's test suite starts no real Claude session unless `AIOS_LIVE_CHECKS=1` is set, and then on the cheapest rung (#421).
 
 **Action required** — check each first; do only what applies:
-1. **The spawn wrapper is re-installed.** Modified, not new: `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`). It writes the same paths as before (the `spawn` function block in the operator's shell rc file; on Windows, the PowerShell profile). The change is the model id on the `frontier` rows and in comments and one printed tip; no new write path, network call or credential read. Show the diff, then run it as `/aios:update` does.
-2. **Open terminals keep the old function** until they reload their rc file (`source ~/.zshrc`, or a new terminal). Say so last.
-3. **Only if the operator pins the old id by hand** (a routine or script that passes `--model claude-fable-5-1`): the old id still answered when this change was checked. Mention it; change nothing.
+1. **The spawn wrapper is re-installed.** `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) changed: `spawn --inherit-model`, the narrower `spawn-kill`, and the `frontier` id. Show the diff, then run it as `/aios:update` does. It rewrites only the AIOS block of one shell file (`~/.zshrc` or `~/.bashrc`; Windows: the file `$PROFILE` names), backs it up first and rolls back if the result does not verify. Check with `grep -c -- '--inherit-model)' ~/.zshrc` (or `~/.bashrc`; PowerShell: `Select-String -SimpleMatch '$InheritModel' $PROFILE`): `0`, or no match, means the old wrapper is still installed.
+2. **Only if `python3 ~/aios/hooks/agents/list-agents.py --unclear` prints any line** (Windows: the interpreter SETUP §10's probe picks): show the operator each file and what its line says, and propose per file: add `agent` to the `tags` of a file meant to be an agent; move a document under a `reference/` subfolder or mark it `agent: false`. Change nothing without their yes. A company-synced folder is fixed in its source repo, never in the vault.
+3. **Only if today's note has a `- 🤖` line whose wikilink sits in the task text and not after `agent:`:** move the agent after `agent:` so the surfaces bind it, and say so in one line.
+4. **Only if the operator pins `--model claude-fable-5-1` by hand** in a routine or script: mention that `frontier` now names `claude-fable-5-2`; change nothing.
+5. **Only if the operator uses the AIOS App or AIOS Glass:** this release pairs with **App 0.18.0** and **Glass 0.5.18**, which read the new `--availability` fields, `resolve-tier --launch-model`, the shared Agents-can-handle rule and `spawn --inherit-model`. Tell them to take each update when it is offered. An older App or Glass keeps working; it just does not use these yet.
+6. **Last: open a new terminal** (or `source ~/.zshrc`; Windows: `. $PROFILE`), because an open shell keeps the old `spawn` and `spawn-kill`, **and start a new Claude session**, so the updated `/today`, `/close-day` and `/aios:housekeeping` load.
 
-## 2026-11-27 — A surface can ask which model `judgment` starts
-
-`hash: `
-
-> **What you can now do.** Nothing new by hand. A surface that opens sessions itself can now start the same model for `judgment` that the terminal does.
-
-**`resolve-tier --launch-model <rung>`** (The-AIOS/aios-app#230). The plain `resolve-tier judgment` answers empty, which means "pass no `--model`". That is the same as the rung only where the `spawn` wrapper then fills the gap with its pinned id (`MODEL-ROUTING.md`: a pin, not an inherit). A surface that starts `claude` itself has no wrapper in the path, so the same request started the operator's saved model there and the pinned one in a terminal. The new form never answers empty: `judgment` prints the id the wrappers pin, every other rung prints the id it already had, an unknown rung exits 2 with the list. The plain form is unchanged, so a surface that predates this behaves as before. `tests/resolve-tier.test.sh` reads the pin out of both wrappers and fails if the script names another model.
-
-This changes no session by itself: a surface has to ask. No installer runs.
-
-**Action required** — none.
-
-## 2026-11-27 — A bus request dropped half-way through its claim is reported
-
-`hash: `
-
-> **What you can now do.** Nothing new to run. `/today` and `/close-day` now tell you when a request sent over the bus was taken by a surface and then dropped before anyone started on it.
-
-**A third way a bus request can be lost, and the only one nothing reported** (The-AIOS/aios-app#229). A surface that claims through the shared claim (The-AIOS/aios-app#237) takes a request by renaming it to a private name, `<name>.json.claiming-<surface>-<pid>`, stamps it, and then publishes it as `.holding`. If the process stops between those steps, the file is neither a waiting request, nor a hold, nor a dead letter, so nothing listed it. A running surface on that version puts it back by itself; when none is running, the request was gone with nothing said. `hooks/pipeline/bus-dead-letters.py` now prints one `bus-claim-abandoned:` line for each such file older than 10 minutes, with the file, the name it goes back to, the age, the target, the action, which surface and pid took it, and whether that process is gone, still running, or could not be checked. Anything printed from a request (a field, its file name, the error from reading it) now stays on one line in all three kinds of report, so a line break inside a request's name cannot pass for a second report line.
-
-**The script only reports.** It never puts a claim back: a claimer that is only paused publishes the hold when it resumes, and a request put back meanwhile would run twice. `/today` and `/close-day` offer to put it back only when the line says `(gone)`, with a rename that refuses to overwrite, built from two fields the script prints for that purpose and only for a file name that is safe to put in a command; for `(still running)` or `(not checked)` they show it and recommend waiting. The pid is checked through `hooks/claude-identity/_fs.py`, the check that is safe on Windows.
-
-Until the App and Glass ship that claim, no such file is ever written and the new line never appears.
-
-**Action required:** none. Nothing is installed and nothing new runs: the same script `/today` and `/close-day` already call prints one more kind of line.
-
-## 2026-11-30 — Agents can handle: one binding rule, and one rule for a struck line
-
-`hash: ` · [#408](https://github.com/The-AIOS/aios/issues/408) · [#414](https://github.com/The-AIOS/aios/pull/414)
-
-> **What you can now do.** Write a `- 🤖` line in your daily note and know exactly what the App and Glass bind from it, and strike a task and know whether it counts as done.
-
-**What binds.** In `## Agents can handle`, the agent is the wikilink after `agent:`, and a command is the backticked `/aios:…` with its argument inside the backticks (`` `/aios:ingest https://…` ``). A wikilink in the task text is only a link: a task that mentions a project note is no longer dispatched to that note.
-
-**What counts as done.** A task is done when it is checked (`[x]`), struck whole, or struck with ✅ on the line. A strike with live text beside it and no ✅ (`~~Call Bob Tue~~ → Thu`) is an edit or a reschedule: the task stays open, `/today` keeps carrying it, and the surfaces keep counting its mirror line. A task struck whole now stops carrying. `/today`, `/close-day` and `CLAUDE.md` state this one rule, and `tests/fixtures/agents-can-handle.cases.json` holds the cases every reader is tested against (the App reads it in its next release; Glass when the shared package lands).
-
-**Action required** — check first; do only what applies:
-1. **Only if today's note has a `- 🤖` line whose wikilink sits in the task text and not after `agent:`:** move the agent after `agent:` so the surfaces bind it, and say so in one line.
-
-## 2026-11-30 — Quota: `--availability` says the thresholds, the swap offer and the pause
-
-`hash: ` · [#426](https://github.com/The-AIOS/aios/pull/426)
-
-> **What you can now do.** See, from the App or Glass, at which usage your accounts rotate and when a swap is offered, from one place: the framework. And a pause marker that is not a date can no longer pause the autopilot for good.
-
-**One place for the numbers.** Every row of `claude-switch --availability` now carries `rotate_at` (the watcher's thresholds, overrides included), `swap_offer_at` (those thresholds minus three points, where the App and Glass offer the one-click swap) and `rotation_paused_until`. The watcher rotates exactly as before; the surfaces stop keeping numbers of their own.
-
-**The one behaviour change.** A `quota-watch.paused` marker holding `inf`, `nan` or the like used to pause rotation forever; a value that is not a finite number is now ignored like an unreadable marker, and `--availability` reports no pause.
-
-**Action required** — none: the fields are additive, and every reader ignores keys it does not know.
-
-## 2026-11-27 — `spawn-kill` closes the session you name, and no other
-
-`hash: ` · [#417](https://github.com/The-AIOS/aios/issues/417)
-
-> **What you can now do.** Close a worker with `spawn-kill <name>` and know it closes that session only: a worker whose name starts with the same word is safe, and a session the AIOS App started is found too.
-
-**`spawn-kill` finds the session by its exact name in the session registry** (#417). It used to look for the first process whose command line contained the name, so `spawn-kill deploy` could close `deploy-eu`. It could not see a session started without `--remote-control` (the App starts them that way), and when it found nothing it removed that session's task files anyway. Now:
-- two live sessions with the name: it refuses and lists them;
-- none: it says so and removes nothing;
-- the registry cannot be read: it does nothing.
-
-The same holds on Windows.
-
-**What it closes is narrower and safer.** It closes the session together with the `spawn` wrapper's restart loop, so the session does not come back a minute later. That covers sessions `spawn` opened in a new terminal and sessions started in the current shell (the way AIOS Glass and a typed `spawn` start them). A session that lives inside something else's process group (an editor, a script) gets a polite stop to its own process only, where it used to take the whole group down with it. The session's files are removed only after it has ended.
-
-**Action required** — check first; do only what applies:
-1. **Only if `spawn-kill` is installed** (`type spawn-kill` on macOS/Linux, `Get-Command spawn-kill` on Windows): re-run `bash ~/aios/hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`). It rewrites only the AIOS block of one shell file, `~/.zshrc` for zsh or `~/.bashrc` for bash (Windows: your PowerShell profile, the file `$PROFILE` names), after backing it up, and rolls back if the result does not verify; nothing else in that file changes. Then tell the operator that terminals already open keep the old function until they open a new one or run `source ~/.zshrc` (Windows: `. $PROFILE`).
-
-## 2026-11-27 — A request with no model starts the same model on both surfaces
-
-`hash: `
-
-> **What you can now do.** Send a spawn-inbox request with no tier and no model and get the same model whichever surface takes it: your own default, the one a plain `claude` starts.
-
-**`spawn --inherit-model` starts a session with no model flag** (The-AIOS/aios-app#230, part of The-AIOS/aios-app#226). The launcher every `spawn` goes through always passed `--model`, its pinned 1M-context Opus unless a tier or a model was given. The App starts a spawn-inbox request that names neither as a plain `claude`, on your own default model (what a plain `claude` starts); Glass launches through `spawn`, so the same request started the pinned Opus there. `spawn --inherit-model <name>` (PowerShell: `spawn -InheritModel <name>`) passes no `--model` at all, and a surface uses it for a request with no tier and no model. It does not read `$CLAUDE_MODEL`, and it is refused together with `--tier` or `--model`.
-
-**What changes for you.** Nothing until your surface uses the flag. A `spawn` you type yourself still starts the pinned model. `MODEL-ROUTING.md` now says which case gets which.
-
-**Action required** — check each first; do only what applies:
-1. **The modified wrapper installer:** `/aios:update` re-runs `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`). It writes the same shell file as before; what changes is that `spawn` accepts `--inherit-model` (`-InheritModel`) and its launcher passes no `--model` when asked. Check with `grep -c -- '--inherit-model)' ~/.zshrc` (or `~/.bashrc`; PowerShell: `Select-String -SimpleMatch '$InheritModel' $PROFILE`): `0`, or no match, means the wrapper in your shell is the old one, and a surface that checks for the flag keeps starting the pinned model until the installer has run.
-2. **Last: open a new terminal** (or `source` your shell file). A shell that was already open keeps the old `spawn`.
-
-## 2026-11-24 — Session blocks no longer vanish on Windows
-
-`hash: ` · [#361](https://github.com/The-AIOS/aios/issues/361)
-
-> **What you can now do.** Close a session on Windows and find its block in the daily note.
-
-**A session block could disappear on Windows while the close reported success** ([#361](https://github.com/The-AIOS/aios/issues/361)). `hooks/vault/aios-note-append --before` passed the block file's path to awk with `-v`, and awk processes escape sequences there, so a Windows temp path lost characters at every `\U`, `\L` or `\T`. The block read as empty, the note was written back unchanged, and the commit said "nothing to commit". The path now reaches awk through the environment, which is not escape-processed, and a block that cannot be read stops the run with an error instead of looking like success. New test: `tests/note-append-backslash-path.test.sh`.
-
-**Action required:** none. If you close sessions on Windows, check that recent daily notes hold the session blocks you expected; any that went missing before this fix are not recoverable from the note, only from the session itself.
-
-## 2026-11-24 — aios-commit keeps every -m, like git
-
-`hash: ` · [#374](https://github.com/The-AIOS/aios/issues/374)
-
-> **What you can now do.** Pass a subject and a body as two `-m` flags and get both in the commit.
-
-**Only the last `-m` reached the commit** ([#374](https://github.com/The-AIOS/aios/issues/374)). `hooks/vault/aios-commit` overwrote the message on each `-m`, so `-m "subject" -m "trailers"` produced a commit whose whole message was the trailers. It now joins repeated `-m` values as paragraphs separated by a blank line, as `git commit` does. Covered in `tests/aios-commit.test.sh`.
-
-**Action required:** none.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
