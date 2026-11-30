@@ -113,7 +113,7 @@ For deeper code-review capabilities, three Anthropic-official references this ag
 - [anthropics/claude-plugins-official → code-review](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review) — official Claude Code review plugin with canonical patterns. Adopt patterns we lack; recommend installing for the operator who wants the official slash-command surface.
 - [anthropics/claude-plugins-official → pr-review-toolkit](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pr-review-toolkit) — extended PR review automation, useful when scope grows beyond single-PR diffs.
 
-Install via: `npx plugins add anthropics/claude-plugins-official`
+Install via: `claude plugin marketplace add anthropics/claude-plugins-official`
 
 ## Schedule
 On-demand. Triggered when PRs are ready for review or when the daily plan includes review tasks.

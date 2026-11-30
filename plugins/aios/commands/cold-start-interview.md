@@ -539,10 +539,10 @@ research. If you ever want to see or change what's there, just ask.
 | Operator signal | Add to install set |
 |---|---|
 | Engineering / build heavy (multi-repo codebase, GitHub presence, dev project notes) | `code-review@claude-plugins-official`, `pr-review-toolkit@claude-plugins-official`, `feature-dev@claude-plugins-official`, `security-guidance@claude-plugins-official` |
-| Finance / accounting heavy (invoicing, contracts, tax work) | `npx plugins add anthropics/financial-services` (26K⭐ — 10 vertical agents) |
-| Legal exposure (compliance, contracts, advisory) | `npx plugins add anthropics/claude-for-legal` (7.4K⭐) |
-| Knowledge-work heavy (writing, research, study, content publishing) | `npx plugins add anthropics/knowledge-work-plugins` (12K⭐) |
-| Life sciences / healthcare | `npx plugins add anthropics/life-sciences` OR `anthropics/healthcare` |
+| Finance / accounting heavy (invoicing, contracts, tax work) | `claude plugin marketplace add anthropics/financial-services` (26K⭐ — 10 vertical agents) |
+| Legal exposure (compliance, contracts, advisory) | `claude plugin marketplace add anthropics/claude-for-legal` (7.4K⭐) |
+| Knowledge-work heavy (writing, research, study, content publishing) | `claude plugin marketplace add anthropics/knowledge-work-plugins` (12K⭐) |
+| Life sciences / healthcare | `claude plugin marketplace add anthropics/life-sciences` OR `anthropics/healthcare` |
 
 **After install, surface what landed** — list new slash commands available in the next session (e.g., `/superpowers`, `/claude-md-health`, `/code-review`, `/security-review`, `/verify`, etc.). Close with: *"You can disable any of these later via `/plugin list` if they feel like noise. Claude won't fire them unless relevant."*
 

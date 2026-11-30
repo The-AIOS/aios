@@ -2,7 +2,7 @@
 
 - **Package:** [`workspace-mcp`](https://pypi.org/project/workspace-mcp/) (PyPI) · [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
 - **License:** MIT · **Author:** taylorwilsdon
-- **How we consume it:** `uvx workspace-mcp` — resolved from PyPI at launch. **We vendor none of it.**
+- **How we consume it:** `uvx --from workspace-mcp==2.8.0 workspace-mcp` — the pinned release, fetched from PyPI. **We vendor none of it.**
 
 ## Why we stopped vendoring (2026-07-28)
 
@@ -27,9 +27,18 @@ pin, it's a freeze.** Pinning is only safer than floating if something reliably 
 Nothing did, so "pinned to a known-good version" silently became "stuck on a stale, broken one" —
 strictly worse than floating, because it also felt deliberate.
 
-So the default is now **unpinned `uvx`**: upstream ships frequently and maintains OAuth actively,
-and staying current has empirically been the lower risk (this vault ran unpinned across ~25
+So the default became **unpinned `uvx`**: upstream ships frequently and maintains OAuth actively,
+and staying current had empirically been the lower risk (a maintainer vault ran unpinned across ~25
 releases without incident).
+
+**Reversed on 2026-11-30 (#454), with the discipline the lesson above asked for.** This server reads
+Gmail and Drive as you, so a release that is never looked at before it runs is the larger risk, and
+the pin now has a bump path: `connector.json` holds the one pin, `/aios:update` moves registrations to
+it (`hooks/install/pin-connector.py`, keeping your OAuth environment), and a bump is a PR whose
+CHANGELOG action is `pin-connector.py google-workspace --from <old pin> --apply`. **What is still
+missing is something that raises it on its own**: nothing watches upstream releases yet, so a stale
+pin, the failure this file records, stays the known cost. When OAuth breaks on the pinned version,
+bump it the same day.
 
 ## If you want determinism anyway
 
@@ -37,7 +46,7 @@ Pinning is legitimate — for a fortress machine, a shared team install, or afte
 in the registration itself, not by copying code:
 
 ```bash
-claude mcp add google-workspace … -- uvx workspace-mcp@1.22.2 --single-user --permissions …
+claude mcp add google-workspace … -- uvx --from workspace-mcp==2.8.0 workspace-mcp --single-user --permissions …
 ```
 
 **If you pin, own the bump.** Put a recurring check somewhere you actually read, and compare against

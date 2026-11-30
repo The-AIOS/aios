@@ -101,7 +101,7 @@ For deeper compliance and legal pattern libraries, this agent's primary external
 - [anthropics/financial-services](https://github.com/anthropics/financial-services) (26K⭐) — financial-services-specific compliance patterns (KYC, statement audit, valuation review).
 - [anthropics/claude-plugins-official → security-guidance](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance) — security review patterns when the compliance scope involves data handling, auth, or infrastructure.
 
-Install via: `npx plugins add anthropics/claude-for-legal` / `... financial-services` / `... claude-plugins-official`
+Install via: `claude plugin marketplace add anthropics/claude-for-legal` / `... financial-services` / `... claude-plugins-official`
 
 ## Schedule
 On-demand. Triggered when the user receives a contract, prepares a proposal, or needs a document reviewed.

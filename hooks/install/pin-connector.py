@@ -81,16 +81,24 @@ def load(p):
 
 
 def the_pin(framework, cid):
-    """(package, version, connector.json's register block) or raises SystemExit with a plain reason."""
+    """(tool, package, version, connector.json's register block), or SystemExit with a plain reason.
+    npx pins as `pkg@x.y.z`; uvx as `--from pkg==x.y.z` (#454)."""
     p = os.path.join(framework, "mcps", cid + "-mcp", "connector.json")
     reg = (load(p).get("register") or {})
-    if reg.get("command") != "npx":
-        sys.exit("pin-connector: %s has no npx register block; nothing to pin" % p)
-    for a in reg.get("args") or []:
-        m = re.match(r"^(@?[^@\s]+)@([^@\s]+)$", str(a))
+    tool = reg.get("command")
+    args = [str(a) for a in reg.get("args") or []]
+    if tool == "npx":
+        for a in args:
+            m = re.match(r"^(@?[^@\s]+)@([^@\s]+)$", a)
+            if m and EXACT.match(m.group(2)):
+                return "npx", m.group(1), m.group(2), reg
+    elif tool == "uvx" and "--from" in args and args.index("--from") + 1 < len(args):
+        m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^=\s]+)$", args[args.index("--from") + 1])
         if m and EXACT.match(m.group(2)):
-            return m.group(1), m.group(2), reg
-    sys.exit("pin-connector: %s pins no exact version (its register args carry no pkg@x.y.z)" % p)
+            return "uvx", m.group(1), m.group(2), reg
+    else:
+        sys.exit("pin-connector: %s has no npx or uvx register block; nothing to pin" % p)
+    sys.exit("pin-connector: %s pins no exact version (npx pkg@x.y.z, or uvx --from pkg==x.y.z)" % p)
 
 
 def registrations(cid, vault):
@@ -119,21 +127,62 @@ def unwrap(entry):
     return cmd, args, 0
 
 
-def classify(entry, pkg, pin, also):
-    """('pin'|'keep'|'own'|'other', index of the package arg in entry["args"] or -1, the version found)."""
-    tool, args, off = unwrap(entry)
-    if entry.get("type", "stdio") != "stdio" or tool not in ("npx", "npx.cmd"):
+def classify(entry, tool, pkg, pin, also):
+    """('pin'|'keep'|'own'|'other', index of the package spec in entry["args"] or -1, the version found)."""
+    cmd, args, off = unwrap(entry)
+    if entry.get("type", "stdio") != "stdio" or cmd not in (tool, tool + ".cmd", tool + ".exe"):
         return "other", -1, ""
-    for i, a in enumerate(args):
-        i += off
-        if a == pkg or a.startswith(pkg + "@"):
-            v = a[len(pkg) + 1:] if a.startswith(pkg + "@") else ""
-            if v == pin:
-                return "keep", i, v
-            if v in also or floating(v):
-                return "pin", i, v or "no version"     # floating: none, a tag, a range, a partial version
-            return "own", i, v
-    return "other", -1, ""
+    found = None
+    if tool == "npx":
+        for i, a in enumerate(args):
+            if a == pkg or a.startswith(pkg + "@"):
+                found = (i, a[len(pkg) + 1:] if a.startswith(pkg + "@") else "")
+                break
+    else:   # uvx: `--from pkg==v`, or the package named bare (or pkg@v) as the command to run
+        if "--from" in args and args.index("--from") + 1 < len(args):
+            i = args.index("--from") + 1
+            spec = args[i]
+            m = re.match(r"^%s(?:==|@)(.*)$" % re.escape(pkg), spec)
+            if m or spec == pkg:
+                found = (i, m.group(1) if m else "")
+        else:
+            for i, a in enumerate(args):
+                if a.startswith("-"):
+                    continue
+                m = re.match(r"^%s(?:==|@)(.*)$" % re.escape(pkg), a)
+                if m or a == pkg:
+                    found = (i, m.group(1) if m else "")
+                break
+    if not found:
+        return "other", -1, ""
+    i, v = found
+    i += off                                     # past a `cmd /c` wrapper: the index is into entry["args"]
+    if v == pin:
+        return "keep", i, v
+    if v in also or floating(v):
+        return "pin", i, v or "no version"     # floating: none, a tag, a range, a partial version
+    return "own", i, v
+
+
+def pinned_args(tool, args, i, pkg, pin):
+    """The registration's arguments with only the package spec changed to the pin."""
+    out = list(args)
+    if tool == "npx":
+        out[i] = "%s@%s" % (pkg, pin)
+    elif i > 0 and out[i - 1] == "--from":
+        out[i] = "%s==%s" % (pkg, pin)
+    else:   # `uvx pkg …` → `uvx --from pkg==pin pkg …`: the command it runs stays the same
+        out[i:i + 1] = ["--from", "%s==%s" % (pkg, pin), pkg]
+    return out
+
+
+def rest(tool, args, pkg):
+    """Every argument that is not the package spec: what a pin must leave exactly as it was."""
+    a = list(args)
+    if tool == "uvx" and "--from" in a and a.index("--from") + 1 < len(a):
+        j = a.index("--from")
+        del a[j:j + 2]
+    return [x for x in a if not (x == pkg or x.startswith(pkg + "@") or x.startswith(pkg + "=="))]
 
 
 def where(scope, proj):
@@ -187,14 +236,14 @@ def main(argv):
     ap.add_argument("--framework", default=os.path.dirname(os.path.dirname(HERE)))
     a = ap.parse_args(argv)
     vault = os.path.abspath(os.path.expanduser(a.vault))
-    pkg, pin, _ = the_pin(a.framework, a.id)
+    tool, pkg, pin, _ = the_pin(a.framework, a.id)
     found = registrations(a.id, vault)
     if not found:
         print("none")
         return 0
     todo, bad = [], 0
     for scope, proj, entry in found:
-        kind, i, v = classify(entry, pkg, pin, set(a.also))
+        kind, i, v = classify(entry, tool, pkg, pin, set(a.also))
         if kind == "pin":
             print("pin   %s  was: %s" % (where(scope, proj), v))
             todo.append((scope, proj, entry, i, v))
@@ -213,8 +262,7 @@ def main(argv):
             bad += 1
             continue
         old_args = [str(x) for x in entry.get("args") or []]
-        new_args = list(old_args)
-        new_args[i] = "%s@%s" % (pkg, pin)
+        new_args = pinned_args(tool, old_args, i, pkg, pin)
         ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd)
         if not ok:
             print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg))
@@ -232,8 +280,8 @@ def main(argv):
             continue
         same = lambda p: os.path.realpath(p) if p else None   # Claude Code keys local scope by the physical path
         after = {(s, same(p)): e for s, p, e in registrations(a.id, vault)}.get((scope, same(proj)))
-        if after and classify(after, pkg, pin, set())[0] == "keep" and \
-                [str(x) for k, x in enumerate(after.get("args") or []) if k != i] == [x for k, x in enumerate(old_args) if k != i]:
+        if after and classify(after, tool, pkg, pin, set())[0] == "keep" and \
+                rest(tool, [str(x) for x in after.get("args") or []], pkg) == rest(tool, old_args, pkg):
             print("%s connector pinned to %s (was: %s) in %s. It now changes version only when an AIOS update says so."
                   % (a.id.capitalize(), pin, v, where(scope, proj)))
         else:

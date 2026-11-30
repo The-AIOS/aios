@@ -87,7 +87,7 @@ For deeper reflection and knowledge-work patterns this agent can draw from:
 - [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (12K⭐) — open source plugins for knowledge workers. Reference for journaling, reflection-prompt, and meta-cognition shapes.
 - [anthropics/skills](https://github.com/anthropics/skills) (138K⭐) — canonical Agent Skills repo. Browse for relevant reflection / writing skills to optionally install via `/plugin marketplace add anthropics/skills`.
 
-When the operator wants the official surface, recommend `npx plugins add anthropics/knowledge-work-plugins`.
+When the operator wants the official surface, recommend `claude plugin marketplace add anthropics/knowledge-work-plugins`.
 
 ## Schedule
 On-demand. Natural fit for evening sessions, end-of-week reflection, or when the user says "I need to think."
