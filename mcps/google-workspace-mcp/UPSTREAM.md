@@ -31,6 +31,8 @@ So the default became **unpinned `uvx`**: upstream ships frequently and maintain
 and staying current had empirically been the lower risk (a maintainer vault ran unpinned across ~25
 releases without incident).
 
+## Pins
+
 **Pinned again on 2026-11-30 (#454), and why this pin is not that freeze.** The old pin broke OAuth
 because it was a *copy*: the vendored tree froze at 1.15.0 while upstream shipped seven versions of
 OAuth fixes, and nothing could raise it short of re-vendoring by hand, which nobody did. This pin is
