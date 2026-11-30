@@ -2791,6 +2791,23 @@ jobs:
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
 
+      - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
+        # #449, the PowerShell side of #442: each case fails on the installer before the fix.
+        # Installs run in child processes with $PROFILE pointed at scratch files, so the
+        # profile the steps above installed is never touched.
+        shell: powershell
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same cases under PowerShell 7
+        # Whether a write or Copy-Item keeps a symlinked profile a link differs between
+        # editions, so the cases run under both.
+        shell: pwsh
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
       - name: aios-star-check.ps1 parses and fails closed
         # SAME REASON THIS LANE EXISTS. aios-star-check.ps1 was authored on a machine with no
         # PowerShell at all -- the exact condition under which install-wrappers.ps1 shipped
