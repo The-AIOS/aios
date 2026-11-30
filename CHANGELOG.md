@@ -69,6 +69,14 @@
 
 **The one behaviour change.** A `quota-watch.paused` marker holding `inf`, `nan` or the like used to pause rotation forever; a value that is not a finite number is now ignored like an unreadable marker, and `--availability` reports no pause.
 
+### The rotation threshold and the on/off switch are a setting you can store
+
+[#430](https://github.com/The-AIOS/aios/issues/430) · [#431](https://github.com/The-AIOS/aios/pull/431)
+
+**One stored setting, `quota-rotation.json`** in your Claude config folder (`~/.claude/` by default): the 5-hour and weekly percentages at which an account rotates (50 to 98) and whether automatic rotation is on. Write it with `claude-identity.sh rotation --set 5h=N 7d=N on|off`; the App and Glass edit the same setting from their Settings. `--availability` reports each value with its source, so a screen can say where a number comes from.
+
+**Defaults stay.** With no file, nothing changes. `CLAUDE_QUOTA_5H` and `CLAUDE_QUOTA_7D` in the environment still win, per window, with their old range; a bad stored value is ignored and reported, never honoured. Off lasts until turned on; the dated pause still lapses on its own, and the two are reported side by side.
+
 Nothing for you to do: the fields are additive, and every reader ignores keys it does not know.
 
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
