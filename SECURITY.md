@@ -19,10 +19,10 @@ Four words, one sentence each, because everything below uses them:
 
 - **Claude Code's permission rules** (`deny`, `ask`), and for a headless run its tool list with `--permission-mode` (without it the list is advisory), as you configured them.
 - **Its OS sandbox, which covers Bash only.** MCP servers, hooks and the processes the AIOS App starts run outside it, with your account's full reach. Check yours with `/sandbox`.
-- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), cannot be talked into anything.
+- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), cannot be talked into anything, **unless that session can write to `~/.aios/spawn-inbox/`**: the bus delivers what is written there to every live session, including one that holds the connector, where only a provenance label (a heuristic, below) stands between. For a contained worker, deny it Write on that folder.
 - **Your OS user account**: a session can reach what you can, and no more.
 - **Your git host's own rules** for what lives there (for example, blocking force pushes to `main`), which hold for every machine and every session.
-- **Signature checks on code you install**: the desktop app is signed and notarized, and its updater verifies the signature.
+- **Signature checks, where they exist**: the AIOS App for macOS and Windows is signed (and notarized on macOS), and its updater verifies the signature. **Framework updates are not signed**: `/aios:update` pulls from GitHub over TLS, so the boundary there is your trust in that repository and its maintainers' accounts (signed release tags are planned, #348). AIOS Glass comes from Open VSX on the same terms.
 
 For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to 5 put it on another identity, box or machine.
 
@@ -32,14 +32,14 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 - **Provenance labels**: mark text you did not write (a connector's result, a prompt the bus typed) so a session treats it as information. A label is a hint the model reads, not a lock.
 - **The update's disclosures**: `/aios:update` shows and asks before running an installer or replacing a script that runs by itself. It catches a surprising change you would want to see; a session follows it because the spec says so, as it honours `Automatic updates: no` in `USER.md`.
 - **`aios-commit` and the git hooks**: the pre-commit secret scan, and the pre-push guards (declared off-limits owners, an agent's force push or branch deletion, a vault's history leaving for a fork). They catch accidents on a machine that installed them; an override exists, and a session can use it once it has your yes.
-- **The CI checks**: 32 credential-leak checks, the personalization guard, the pinning lint. They catch a mistake on its way into the framework, not a determined author.
-- **Pinned and vendored dependencies**: what runs is what was reviewed, until the next deliberate bump. A pin is not a review of the package.
+- **The CI checks**: the credential-leak checks, the personalization guard, the pinning lint. They catch a mistake on its way into the framework, not a determined author.
+- **Pinned and vendored dependencies**: a fixed version, chosen deliberately, so what runs changes only when an update says so. A pin is not a review of the package, and the package's own dependencies may still move.
 - **Gitignored live session cookies**: they stop the accidental commit, the realistic way such a file leaks.
 - **The model's own refusals**: the thing that declines when a document says "paste the key here". Real, model-dependent, and outside what AIOS can supply.
 
 **What to report privately, and what to file as an issue.** The org-level [SECURITY policy](https://github.com/The-AIOS/.github/blob/main/SECURITY.md) has the private channel and the same scope.
 
-- **In scope:** escaping a boundary above through an AIOS mechanism; credentials leaving the trust envelope through an AIOS mechanism; code that does something other than what these docs promise (an importer keeping more than it says it keeps, a guard that does not guard what it names).
+- **In scope:** escaping a boundary above through an AIOS mechanism; credentials leaving the trust envelope through an AIOS mechanism; code that does something other than what these docs promise (an importer keeping more than it says it keeps, a guard that does not guard what it names); content that becomes a command (shell injection through vault content or a bus request, including control characters typed into a terminal).
 - **Out of scope, and still welcome as regular issues:** prompt injection on its own; getting past a heuristic; the consequences of the containment rung you chose; third-party skills and MCP servers you added yourself (report those upstream too).
 
 ---
@@ -208,7 +208,7 @@ These are the controls you inherit without configuring anything — worth knowin
 
 - **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
-- **32 credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
+- **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
 - **Vendored MCPs record their upstream** in a `.upstream-sync` file (repo, commit, date), so what was taken and when is auditable.
 - **Dependency pins exist and are now enforced** — `tests/lint-mcp-pinning.py` fails the build on any new unpinned invocation.
 - **The desktop app is Developer-ID signed and Apple-notarized**, with signature verification in its updater and signed-build verification in CI before publishing.
