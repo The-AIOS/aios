@@ -69,7 +69,7 @@
 
 **The one behaviour change.** A `quota-watch.paused` marker holding `inf`, `nan` or the like used to pause rotation forever; a value that is not a finite number is now ignored like an unreadable marker, and `--availability` reports no pause.
 
-Nothing for you to do: the fields are additive, and every reader ignores keys it does not know.
+**Action required** — none: the fields are additive, and every reader ignores keys it does not know.
 
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
