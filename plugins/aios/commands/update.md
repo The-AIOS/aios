@@ -151,7 +151,8 @@ After Tier 1 replace lands, execute any updated script that **produces operator-
 | **Installer / state-producer** | Idempotent scripts that write to `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`, etc. — running them is the whole point | **Auto-run** |
 | **Plugin sync target** | Markdown command files that need to land in `~/.claude/plugins/{marketplaces,cache}/...` to be active | **Auto-sync** (cp to both locations) |
 | **Dep-installer** | Scripts that install system packages or write to shared paths (e.g. `mcps/setup.sh` installs venvs + Node deps) | **Flag as manual step** — operator decides which MCPs need refresh; running blindly is expensive |
-| **Library code** | Scripts invoked by other commands (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
+| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`) plus the `hooks/` files those load. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before it is replaced** (Step 3's first block). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
+| **Library code** | Scripts invoked by other commands and NOT in the class above (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
 
 Concrete rules for what's currently in the framework (the operator-environment-state class):
 
@@ -588,7 +589,25 @@ Report to operator at the end: *"`/aios:update` self-updated and continued under
 >
 > Never `for f in $(git diff --name-only …)` and never `for f in $UNQUOTED_LIST`. The same rule applies anywhere this command turns a path list into a loop.
 
-For each changed Tier 1 file:
+**First, the scripts that run by themselves — decided as one unit, before anything is copied (#347).** These run on the operator's next message, so they go through the execution-disclosure protocol in `CHANGELOG.md`'s header like an installer does:
+
+```bash
+L="$HOME/aios/.aios-run/update-files"; SR="$HOME/aios/.aios-run/update-self-running"
+# Read-only: lists, never runs. The clone's copy, because the first update that ships the helper has
+# none in the vault yet. Both roots, because a new version may load a helper the old one did not.
+python3 /tmp/aios-update-check/hooks/install/self-running.py classify --changed "$L" \
+  --root "$HOME/aios" --root /tmp/aios-update-check > "$SR" || : > "$SR"
+cat "$SR"
+```
+
+(On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
+
+- **`$SR` is empty** → nothing in the class changed; go on. If `self-running.py held` reports a record from an earlier run, release it (`self-running.py release`): its files are applied now or no longer differ.
+- **Someone is present** → **one question for the whole set**, per the protocol: name each file and when it runs (every message, session start, the status line), show each diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes** → apply them with everything else below. **No** → hold them, as below.
+- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9) → **hold them.** Silence is not consent.
+- **Holding:** skip every path in `$SR` in the loop below (they keep their current version), record them with `python3 "$HOME/aios/hooks/install/self-running.py" hold --upstream "$(git -C /tmp/aios-update-check rev-parse HEAD)" <the paths in $SR>` (the clone's copy if the vault has none), and say so in the report: *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the library files it loads at the version it was written against, so the vault is never half-updated.
+
+For each changed Tier 1 file (skipping held ones):
 
 1. **Diff local vs upstream HEAD.** If byte-identical, skip (no work needed — operator already has this version somehow).
 2. **Three-way compare to decide on backup** (see § Backup-on-divergence above):
@@ -991,6 +1010,8 @@ done
 # detected here. See the iteration note at the top of Step 3.
 ```
 
+**A file held in Step 3 is not drift to recover.** Skip every path listed by `self-running.py held` and report it as held, never as recovered: recovering it here would apply, unasked, exactly what Step 3 held back.
+
 For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a bundled file/dir present in the clone but **missing** from the vault — i.e. a `Files … differ` line or a clone-side `Only in /tmp/aios-update-check/…` line):
 - Apply it exactly like a Step-3 Tier-1 file (three-way backup decision, then overwrite/add; CRLF-normalize the compare).
 - Sync any recovered command file to the plugin pipeline (marketplace + cache).
@@ -1063,7 +1084,7 @@ On the answer:
 
 ### 7. Advance tracker (only on a clean, fully-applied run) and clean up
 
-**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if BOTH are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, and (b) the Step-6.5 reconcile came back clean (no remaining framework drift). If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
+**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held** (`self-running.py held` prints `update-held: none`): a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 
 **Then commit the framework-sync to the vault repo — the atomic apply→advance→commit that leaves the vault clean and pushable.** Without this, the vault sits *applied-but-uncommitted* after every update: un-pushable, and drifting from canonical for anyone who pulls the vault (e.g. a teammate on plain `git pull`). Commit **exactly the Tier-1 paths this run applied** (from Steps 3 + 6.5) plus `.aios-update`, via `aios-commit` — scoped, so the operator's in-flight vault *content* is untouched, and `aios-commit`'s plumbing bypasses the pre-commit guard by design:
 ```bash

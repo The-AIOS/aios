@@ -32,6 +32,7 @@ Step 1 runs `uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-d
    - `Bash(uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-day)` — pre-loads Calendar (detailed, with attachments), Calendar next 14 days, Tasks, Slack
    - `Bash(bash ~/aios/hooks/pipeline/freshness-probe.sh --aios-update)` — **infrastructure freshness check** (the same script `/today` runs — one implementation, so the two surfaces can't drift; SSH `ls-remote` falls back to public HTTPS, and git's error output is kept so a refused credential reads `access-denied`, never `unreachable`). Render per § Aios-update freshness rendering below — at end-of-day, the framing shifts from "before working today" to "before the secondary machine's overnight queue (or first thing tomorrow)".
    - `Bash(uv run ~/aios/hooks/pipeline/bus-dead-letters.py)` — **bus dead-letter + unclaimed-request check** (same script `/today` runs — one implementation, so the two surfaces can't drift; through `uv` for the reason spelled out in `/today`). It reports three distinct shapes: a retired `.undelivered` request, a plain `*.json` **nobody ever claimed** — invisible everywhere else, because retirement needs a surface to perform it and a surface that quit performs nothing — and a request a surface **took and never finished claiming** (`*.json.claiming-<surface>-<pid>`), which no other check reads. Retirement to `.undelivered` stops a request *blocking another surface*; it does not deliver it, and nothing reads that directory. At close-day this matters more than in the morning: an undelivered handoff means a worker was never told to start, so whatever it was meant to produce **will not exist overnight** — and the sender still believes it landed. Render per § Bus dead-letter rendering below.
+   - `Bash(uv run ~/aios/hooks/install/self-running.py held)` — **scripts an unattended update held back** (#347). An update that changes a script the operator's settings run by themselves (a hook, the status line) asks first, and with nobody present it holds that set at its current version instead. Prints `update-held: none`, or one `update-held:` line per held file. Same runner as the dead-letter check, for the same reason. Render per § Held-update rendering below.
    - `Bash(bash ~/aios/hooks/vault/unfinished-work.sh)` — **unfinished-work check** (same script `/today` runs). Handled per § Partial work never closes as done below.
    - `Bash(UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/pipeline/model-switch-log.py --report --since {today YYYY-MM-DD})` — **model-switch check** (SETUP Hook F). Each line is a session that finished on a model other than the one it asked for, usually a silent fallback after a flagged message. Empty output (or no log, when Hook F is not wired) means nothing to say: say nothing. Otherwise surface one line per row in the `## Close of Day` block, above the verdict line: `> 🔀 **{name} finished on {to}** (asked for {requested}; {reason})` — and treat that session's unattended output as written by that model when you weigh it.
    - `Read` → `USER.md` (for dev project paths, growth routines, session cascade, organization, and `### /close-day` command personalizations)
@@ -76,6 +77,13 @@ When live roadmap files exist, two moves — the derivation gets an owner:
 If a map's open count changed by more than ~5 since the last generation, say so in the Close-of-Day Observed line — a big swing is either a real sprint or an unflipped batch.
 
 **USER.md wins on format:** if `### /close-day` personalizations define a richer board (urgency ladders, value tags, per-family grouping), follow those — this section is the zero-personalization default, not a ceiling.
+
+## Held-update rendering
+
+Apply the result from step 1's held-update check:
+
+- **`update-held: none`** → silent.
+- **One or more `update-held:` lines** → one line in the `## Close of Day` block, above the verdict line: `> 🔒 **Update held** — {N} script(s) that run by themselves are still on the previous version ({files}); `/aios:update` with you present shows what changed and asks.` Never apply them from here.
 
 ## Bus dead-letter rendering
 

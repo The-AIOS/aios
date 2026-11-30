@@ -17,7 +17,7 @@
 >
 > ## 2 · Before you run anything, disclose it — from the script, not from the entry
 >
-> **Some updates execute code that writes outside the vault** — installers that touch `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`. You have the downloaded copy in the temp clone, so you can describe the thing itself rather than repeat a claim about it:
+> **Some updates execute code that writes outside the vault** — installers that touch `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/` — **or replace a script that runs by itself**: a hook or the status line the operator's settings run, which Claude Code executes on the next message (`/aios:update` lists them with `hooks/install/self-running.py`). Treat a changed one like a modified installer. You have the downloaded copy in the temp clone, so you can describe the thing itself rather than repeat a claim about it:
 >
 > > *"This update changes one installer: `hooks/claude-identity/install-wrappers.sh`. It writes to `~/.zshrc`. It's the same script that ran on your last 11 updates; 3 lines changed — here they are. Run it? [y / n / show me the whole file] — **recommended: yes.** It keeps your installation from drifting, which is how security and feature fixes reach you."*
 >

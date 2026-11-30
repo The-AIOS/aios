@@ -83,7 +83,7 @@ Locally, on your machine. AIOS has no cloud backend and sends your credentials n
 
 ## The update model, stated without euphemism
 
-**`/aios:update` pulls framework code from GitHub and applies it**, and some updates include installer scripts that write outside your vault — to `~/.zshrc`, `~/.claude/` or `~/Library/LaunchAgents/`. `/today` and `/close-day` run the update automatically when your vault is behind. **Files apply on their own; anything that executes asks you first.**
+**`/aios:update` pulls framework code from GitHub and applies it**, and some updates include installer scripts that write outside your vault — to `~/.zshrc`, `~/.claude/` or `~/Library/LaunchAgents/`. `/today` and `/close-day` run the update automatically when your vault is behind. **Files apply on their own; anything that executes asks you first.** That includes the scripts that **run by themselves**: every hook and the status line your Claude Code settings run, and the `hooks/` files they load. An update to one shows you its diff and waits for your answer; with nobody present it is held at its current version, and the next `/today` tells you.
 
 Updates arrive as **git commits you can read** — every change is in the public history, and your session can show you any of them. Cryptographic signature verification is not part of that path today; if you would rather approve each update yourself before it applies, the `### /aios:update` personalization at the end of this section gives you exactly that.
 
