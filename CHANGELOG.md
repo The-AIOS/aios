@@ -75,7 +75,7 @@ The same holds on Windows.
 **What it closes is narrower and safer.** It closes the session together with the `spawn` wrapper's restart loop, so the session does not come back a minute later. That covers sessions `spawn` opened in a new terminal and sessions started in the current shell (the way AIOS Glass and a typed `spawn` start them). A session that lives inside something else's process group (an editor, a script) gets a polite stop to its own process only, where it used to take the whole group down with it. The session's files are removed only after it has ended.
 
 **Action required** — check first; do only what applies:
-1. **Only if `spawn-kill` is installed** (`type spawn-kill` on macOS/Linux, `Get-Command spawn-kill` on Windows): re-run `bash ~/aios/hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`), which is idempotent, then tell the operator that terminals already open keep the old function until they open a new one or run `source ~/.zshrc`.
+1. **Only if `spawn-kill` is installed** (`type spawn-kill` on macOS/Linux, `Get-Command spawn-kill` on Windows): re-run `bash ~/aios/hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`). It rewrites only the AIOS block of one shell file, `~/.zshrc` for zsh or `~/.bashrc` for bash (Windows: your PowerShell profile, the file `$PROFILE` names), after backing it up, and rolls back if the result does not verify; nothing else in that file changes. Then tell the operator that terminals already open keep the old function until they open a new one or run `source ~/.zshrc` (Windows: `. $PROFILE`).
 
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
