@@ -31,14 +31,21 @@ So the default became **unpinned `uvx`**: upstream ships frequently and maintain
 and staying current had empirically been the lower risk (a maintainer vault ran unpinned across ~25
 releases without incident).
 
-**Reversed on 2026-11-30 (#454), with the discipline the lesson above asked for.** This server reads
-Gmail and Drive as you, so a release that is never looked at before it runs is the larger risk, and
-the pin now has a bump path: `connector.json` holds the one pin, `/aios:update` moves registrations to
-it (`hooks/install/pin-connector.py`, keeping your OAuth environment), and a bump is a PR whose
-CHANGELOG action is `pin-connector.py google-workspace --from <old pin> --apply`. **What is still
-missing is something that raises it on its own**: nothing watches upstream releases yet, so a stale
-pin, the failure this file records, stays the known cost. When OAuth breaks on the pinned version,
-bump it the same day.
+**Pinned again on 2026-11-30 (#454), and why this pin is not that freeze.** The old pin broke OAuth
+because it was a *copy*: the vendored tree froze at 1.15.0 while upstream shipped seven versions of
+OAuth fixes, and nothing could raise it short of re-vendoring by hand, which nobody did. This pin is
+a *version number*, `workspace-mcp==2.8.0` in `connector.json`, and the code still comes from PyPI.
+Raising it is one line: a maintainer bumps it in `connector.json` on a workspace-mcp release (the
+pinning lint checks every place it is written), and the release's CHANGELOG action,
+`pin-connector.py google-workspace --from <old pin> --apply`, moves every operator's registration
+while keeping its OAuth environment (client, secret, credentials folder) exactly as it was, so
+nobody signs in again. We pin because this server reads Gmail and Drive as you, and a release that
+nobody has looked at running it on every launch is the larger risk (#357).
+
+**What it costs, said plainly:** the bump is a person's job. **Nothing raises the pin on its own
+yet**, so if an upstream OAuth fix lands, operators run the old version until a maintainer bumps
+it; when OAuth breaks on the pinned version, bump it the same day. A follow-up (#470) makes `/aios:update`
+say when a pinned connector has a newer release, so a pin cannot go stale in silence.
 
 ## If you want determinism anyway
 
