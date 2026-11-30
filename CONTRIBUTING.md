@@ -104,6 +104,8 @@ That matters because canonical also ships a **template `vault/`** at the same pa
 So the mechanic is one sentence: **contributions come from a second, separate clone that has never held a vault.**
 
 > **The tell, for humans and sessions alike:** if the tree you are about to push from contains a **`.aios-update`** file, it is somebody's *vault*, not a contribution clone — stop. Canonical does not ship that file; it appears only once a vault has synced. This holds on both install paths, including a vault that was forked rather than cloned.
+>
+> **The vault's own pre-push hook applies that tell** (#371): from a tree with `.aios-update`, a push to any remote other than `origin` is refused before a byte leaves when the commits it would send touch `vault/`. It cannot see a vault that never installed the hooks, so the second clone is still the rule; the hook is the net under it.
 
 ### First time — set up a contribution clone
 
