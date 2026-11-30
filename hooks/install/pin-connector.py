@@ -140,9 +140,10 @@ SECRETISH = [
 
 def redact(text, limit=200):
     """Text from outside (a `claude mcp` error, a spec the operator wrote) made safe to print: one line,
-    anything that looks like a token, a password, a URL credential or an environment value replaced,
+    no control characters, anything that looks like a token, a password, a URL credential or an environment value replaced,
     and at most `limit` characters."""
     s = " ".join(str(text).split())
+    s = re.sub(r"[\x00-\x1f\x7f]", "", s)     # control characters: an ESC could restyle or rewrite the terminal
     for rx, to in SECRETISH:
         s = rx.sub(to, s)
     return s if len(s) <= limit else s[:limit - 3] + "..."

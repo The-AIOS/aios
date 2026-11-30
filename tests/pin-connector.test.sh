@@ -113,11 +113,12 @@ TOK="gh""p_abcdefghijklmnopqrstuvwxyz0123456789"; SK="sk-""ant-api03-AAAA"
 # claude's own error text is printed too: anything secret-shaped in it is redacted, and it is bounded.
 fixture '["-y","'$PKG'@latest","/v"]' ''
 pad=$(python3 -c 'print("x" * 400)')
-out=$(FAKE_FAIL_ADD="$T/failed-twice" FAKE_STDERR="Error: OBS_KEY=envsecret1 Authorization: Bearer $TOK password: hunter2pass url https://me:urlsecret9@example.com/x $SK $pad" run --apply)
+out=$(FAKE_FAIL_ADD="$T/failed-twice" FAKE_STDERR="$(printf '\033[2J')Error: OBS_KEY=envsecret1 Authorization: Bearer $TOK password: hunter2pass url https://me:urlsecret9@example.com/x $SK $pad" run --apply)
 leak=""; for s in envsecret1 ghp_abcdef hunter2pass urlsecret9 sk-ant-api03; do case "$out" in *"$s"*) leak="$leak $s" ;; esac; done
 [ -z "$leak" ] && ok "a failed add's error text: tokens, passwords, URL credentials and env values redacted" || no "error text leaked:$leak — $out"
 n=$(printf '%s\n' "$out" | python3 -c 'import sys,re; m=re.search(r"add failed \((.*)\); the original", sys.stdin.read()); print(len(m.group(1)) if m else -1)')
 [ "$n" -ge 0 ] && [ "$n" -le 200 ] && ok "and it is at most 200 characters ($n)" || no "error text not bounded: $n"
+esc=$(printf '\033'); case "$out" in *"$esc"*) no "a control character (ESC) reached the output" ;; *) ok "no control character reaches the output" ;; esac
 case "$out" in *"Error: OBS_KEY=<redacted>"*) ok "control: the error text is still there, only its secrets are gone" ;; *) no "the error text vanished: $out" ;; esac
 
 echo "── 5. the canonical files register the pin, never @latest ──"
