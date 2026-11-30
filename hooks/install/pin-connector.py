@@ -32,6 +32,10 @@ import re
 import subprocess
 import sys
 
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 FLOATING = re.compile(r"^(latest|next|\^.*|~.*|\*|x)?$")
 
