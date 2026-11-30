@@ -6,6 +6,44 @@
 
 ---
 
+## Trust model
+
+Four words, one sentence each, because everything below uses them:
+
+- **Trust envelope**: everything your user account can reach. A session runs inside it.
+- **Input surface**: every channel content enters through: your prompts, connector results, web pages, files, and the agent bus.
+- **Boundary**: a control that holds even against a session that has been talked into misbehaving.
+- **Heuristic**: a control that helps a session that is honest but wrong.
+
+**The boundary is what Claude Code and your operating system enforce, and nothing else.**
+
+- **Claude Code's permission rules** (`deny`, `ask`), and for a headless run its tool list with `--permission-mode` (without it the list is advisory), as you configured them.
+- **Its OS sandbox, which covers Bash only.** MCP servers, hooks and the processes the AIOS App starts run outside it, with your account's full reach. Check yours with `/sandbox`.
+- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), cannot be talked into anything.
+- **Your OS user account**: a session can reach what you can, and no more.
+- **Your git host's own rules** for what lives there (for example, blocking force pushes to `main`), which hold for every machine and every session.
+- **Signature checks on code you install**: the desktop app is signed and notarized, and its updater verifies the signature.
+
+For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to 5 put it on another identity, box or machine.
+
+**Everything else AIOS does is a heuristic: useful, and not a wall.** Defeating one is not a vulnerability; it is the reason the boundary exists.
+
+- **[`INTENT.md`](./INTENT.md)**: your autonomy levels. It shapes what a session chooses to do; it cannot stop one that was persuaded otherwise.
+- **Provenance labels**: mark text you did not write (a connector's result, a prompt the bus typed) so a session treats it as information. A label is a hint the model reads, not a lock.
+- **The update's disclosures**: `/aios:update` shows and asks before running an installer or replacing a script that runs by itself. It catches a surprising change you would want to see; a session follows it because the spec says so, as it honours `Automatic updates: no` in `USER.md`.
+- **`aios-commit` and the git hooks**: the pre-commit secret scan, and the pre-push guards (declared off-limits owners, an agent's force push or branch deletion, a vault's history leaving for a fork). They catch accidents on a machine that installed them; an override exists, and a session can use it once it has your yes.
+- **The CI checks**: 32 credential-leak checks, the personalization guard, the pinning lint. They catch a mistake on its way into the framework, not a determined author.
+- **Pinned and vendored dependencies**: what runs is what was reviewed, until the next deliberate bump. A pin is not a review of the package.
+- **Gitignored live session cookies**: they stop the accidental commit, the realistic way such a file leaks.
+- **The model's own refusals**: the thing that declines when a document says "paste the key here". Real, model-dependent, and outside what AIOS can supply.
+
+**What to report privately, and what to file as an issue.** The org-level [SECURITY policy](https://github.com/The-AIOS/.github/blob/main/SECURITY.md) has the private channel and the same scope.
+
+- **In scope:** escaping a boundary above through an AIOS mechanism; credentials leaving the trust envelope through an AIOS mechanism; code that does something other than what these docs promise (an importer keeping more than it says it keeps, a guard that does not guard what it names).
+- **Out of scope, and still welcome as regular issues:** prompt injection on its own; getting past a heuristic; the consequences of the containment rung you chose; third-party skills and MCP servers you added yourself (report those upstream too).
+
+---
+
 ## What leaves your machine
 
 - **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included. That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
