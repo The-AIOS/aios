@@ -1100,7 +1100,7 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
-      - name: the claude-identity helpers find their siblings when loaded through a file symlink
+      - name: every hook finds its siblings and its root when loaded through a file symlink
         # #446: abspath looked beside the link; realpath finds the real folder.
         run: bash tests/helpers-through-symlink.test.sh
 
@@ -2089,6 +2089,12 @@ jobs:
         # it. CI runs on ubuntu, so this class is invisible here by construction — the lint
         # is the only thing standing between it and every Windows operator.
         run: python3 tests/lint-windows-stdout.py
+
+      - name: every hook locates itself through a file symlink
+        # abspath(__file__) looks beside a symlinked hook, so its sibling imports fail or its
+        # root is the link's folder (#446, #464). Fixed by hand in 36 places over two releases;
+        # this lint is what keeps a new one from coming back.
+        run: python3 tests/lint-file-self-locate.py
 
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock

@@ -82,8 +82,9 @@ def _declared_names(root):
     return {f[:-3] for f in os.listdir(d) if f.endswith(".md") and f != "_index.md"}
 
 
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
 VAULT_ROOT = os.environ.get(
-    "AIOS_VAULT", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    "AIOS_VAULT", os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))))
 CONTEXT_FILES = sorted(_context_names(VAULT_ROOT))
 DECLARED_NAMES = _declared_names(VAULT_ROOT)
 
