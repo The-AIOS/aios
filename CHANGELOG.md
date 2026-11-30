@@ -247,6 +247,16 @@ The same holds on Windows.
 **A session block could disappear on Windows while the close reported success** ([#361](https://github.com/The-AIOS/aios/issues/361)). `hooks/vault/aios-note-append --before` passed the block file's path to awk with `-v`, and awk processes escape sequences there, so a Windows temp path lost characters at every `\U`, `\L` or `\T`. The block read as empty, the note was written back unchanged, and the commit said "nothing to commit". The path now reaches awk through the environment, which is not escape-processed, and a block that cannot be read stops the run with an error instead of looking like success. New test: `tests/note-append-backslash-path.test.sh`.
 
 **Action required:** none. If you close sessions on Windows, check that recent daily notes hold the session blocks you expected; any that went missing before this fix are not recoverable from the note, only from the session itself.
+
+## 2026-11-24 — aios-commit keeps every -m, like git
+
+`hash: ` · [#374](https://github.com/The-AIOS/aios/issues/374)
+
+> **What you can now do.** Pass a subject and a body as two `-m` flags and get both in the commit.
+
+**Only the last `-m` reached the commit** ([#374](https://github.com/The-AIOS/aios/issues/374)). `hooks/vault/aios-commit` overwrote the message on each `-m`, so `-m "subject" -m "trailers"` produced a commit whose whole message was the trailers. It now joins repeated `-m` values as paragraphs separated by a blank line, as `git commit` does. Covered in `tests/aios-commit.test.sh`.
+
+**Action required:** none.
 ## 2026-11-23 — Security: the Playwright cookie import kept other sites' sessions
 
 `hash: e6a1d67` · [GHSA-9w4x-x588-8mmx](https://github.com/The-AIOS/aios/security/advisories/GHSA-9w4x-x588-8mmx)
