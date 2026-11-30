@@ -14,6 +14,8 @@
 #
 # Safe to re-run. If an old version exists, it's stripped before reinstall —
 # no duplicate function definitions. The backup file lets you roll back.
+# A symlinked rc stays a link (every write goes through it), a managed block that never ends is
+# refused with nothing written, and any failure after the first write restores the backup (#442).
 #
 # Updated: 2026-05-06 — see CHANGELOG.md "spawn / _claude_with_respawn:
 # kill the silent-session-loss bug" for the rationale.
@@ -108,9 +110,24 @@ PRIMARY_NAME="$(detect_primary_session)"
 echo "✓ Primary session name: $PRIMARY_NAME ($([ "$PRIMARY_NAME" = "aios" ] && echo 'fallback — set in USER.md → ## Identity table to customize, then re-run' || echo 'from USER.md'))"
 
 # ---- Backup ----
+# `cp` follows a symlinked rc (dotfiles kept in a repo), so the backup is the file's content.
 BACKUP="${RC}.bak.$(date +%Y%m%d-%H%M%S)"
 cp "$RC" "$BACKUP"
 echo "✓ Backup: $BACKUP"
+
+# ---- Rollback on ANY failure after the rc is first written (#442) ----
+# `set -e` exits at the first failing command. Between the strip and the verify that used to
+# leave the rc stripped of the AIOS block with nothing restored, because the only restore was the
+# verify's own else-branch. This trap restores the backup on every exit that is not the success
+# path, once the rc has been touched. Every write to the rc goes THROUGH it (`>` / `>>`, never
+# `mv` over it), so a symlinked rc stays a symlink and the restore lands in the file it points to.
+RC_TOUCHED=0; RC_DONE=0
+restore_rc() {
+  if [ "$RC_TOUCHED" = 1 ] && [ "$RC_DONE" != 1 ]; then
+    cat "$BACKUP" > "$RC" && echo "    Restored $RC from $BACKUP" >&2
+  fi
+}
+trap restore_rc EXIT
 
 # ---- Strip old wrapper content ----
 # Two patterns covered to handle both first-time install (inline function
@@ -118,13 +135,32 @@ echo "✓ Backup: $BACKUP"
 #   1. Banner block: `# ==== claude-spawn-wrappers …` through `# ==== END …`
 #   2. Inline function defs: matched function-name { ... }
 # Uses awk because sed range patterns are fragile across BSD/GNU implementations.
-awk '
-  /^# ==== claude-spawn-wrappers/,/^# ==== END claude-spawn-wrappers/ { next }
-  /^# ==== claude-primary-session/,/^# ==== END claude-primary-session/ { next }
-  /^_claude_with_respawn[[:space:]]*\(\)[[:space:]]*\{/,/^\}$/        { next }
-  /^spawn[[:space:]]*\(\)[[:space:]]*\{/,/^\}$/                       { next }
-  { print }
-' "$RC" > "${RC}.tmp"
+#
+# A block whose end never comes (a banner with no END line, a function with no closing `}` at the
+# start of a line) used to take every line after it, and the verify still passed (#442). The strip
+# now tracks which block it is in and refuses at the end of the file if one never closed: nothing
+# is written, and the operator is told which block to repair.
+if ! awk '
+  state == 0 {
+    if ($0 ~ /^# ==== claude-spawn-wrappers/)                    { state = 1; what = "claude-spawn-wrappers banner"; at = NR; next }
+    if ($0 ~ /^# ==== claude-primary-session/)                   { state = 2; what = "claude-primary-session banner"; at = NR; next }
+    if ($0 ~ /^_claude_with_respawn[[:space:]]*\(\)[[:space:]]*\{/) { state = 3; what = "_claude_with_respawn() function"; at = NR; next }
+    if ($0 ~ /^spawn[[:space:]]*\(\)[[:space:]]*\{/)                { state = 3; what = "spawn() function"; at = NR; next }
+    print; next
+  }
+  state == 1 { if ($0 ~ /^# ==== END claude-spawn-wrappers/) state = 0; next }
+  state == 2 { if ($0 ~ /^# ==== END claude-primary-session/) state = 0; next }
+  state == 3 { if ($0 ~ /^\}$/) state = 0; next }
+  END { if (state) { printf "%s|%d\n", what, at > "/dev/stderr"; exit 3 } }
+' "$RC" > "${RC}.tmp" 2> "${RC}.strip-err"; then
+  open_block=$(cat "${RC}.strip-err" 2>/dev/null)
+  rm -f "${RC}.tmp" "${RC}.strip-err"
+  echo "⚠️  $RC has a ${open_block%|*} starting at line ${open_block##*|} that never ends." >&2
+  echo "    Stripping it would delete every line after it, so nothing was changed." >&2
+  echo "    Add its END line (or closing '}') by hand, or remove that block, then re-run this script." >&2
+  exit 1
+fi
+rm -f "${RC}.strip-err"
 
 # Trim trailing blank lines so the appended banner block starts cleanly.
 # (BSD sed compatible — chains delete-empty-tail until no change.)
@@ -132,8 +168,9 @@ awk 'NF { p = 1 } p { lines[++n] = $0 } END {
   while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
   for (i = 1; i <= n; i++) print lines[i]
 }' "${RC}.tmp" > "${RC}.tmp2"
-mv "${RC}.tmp2" "$RC"
-rm -f "${RC}.tmp"
+RC_TOUCHED=1
+cat "${RC}.tmp2" > "$RC"          # through the file, never `mv` over it: a symlinked rc stays a link
+rm -f "${RC}.tmp" "${RC}.tmp2"
 echo "✓ Stripped old wrapper content (banner blocks + inline functions, if any)"
 
 # ---- Append new wrapper block ----
@@ -1217,10 +1254,9 @@ if [ "$RESPAWN_FN_OK" = "1" ] && [ "$SPAWN_FN_OK" = "1" ] && [ "$RESPAWN_OK" = "
   echo "  • In any EXISTING terminal you want to keep, run: source $RC"
   echo "  • New terminals pick up the new wrappers automatically."
   echo "  • Backup at $BACKUP if you need to roll back."
+  RC_DONE=1
   exit 0
 else
   echo "⚠️  Verification failed. Restoring backup and exiting." >&2
-  cp "$BACKUP" "$RC"
-  echo "    Restored $RC from $BACKUP" >&2
-  exit 1
+  exit 1                          # the EXIT trap restores the backup
 fi
