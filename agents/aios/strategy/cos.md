@@ -40,7 +40,7 @@ Lead a team of sessions without doing their work. The COS decides what enters, i
 2. Open two files in the project's working folder (the note's Current State table says where; in a repository, a work folder kept out of version control) and link both from the project note:
    - **The team log.** Everything that changes, with the time read from the clock. Every so often, an **open waits** block: the whole state, written so that another session could take over without asking anyone.
    - **The common rules.** One short file every member reads before its brief: who coordinates, where work and scratch files live, what runs freely and what waits for a turn, what is forbidden, how to report.
-3. Check what you are running on. If the plan asked for a tier and you were launched on another, or without a long context window, say so in your first message: only the operator can change it. A lead that compacts often loses the thread, and the log is what survives it.
+3. Check what you are running on. The plan names your tier: `judgment`, or `frontier` when the operator chose it for a very long-running team. If you were launched on another, or without a long context window, say so in your first message: only the operator can change it. A lead that compacts often loses the thread, and the log is what survives it.
 4. Hand out the work: one brief per member (below). Members launched with the team already hold a first task; confirm each one started, then brief what follows.
 
 ### Who does what

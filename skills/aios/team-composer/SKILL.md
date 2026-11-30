@@ -18,7 +18,7 @@ Name the **stage** with the `team-archetypes` skill (new / growing / scaling). I
 ## 2. Pick the members
 
 - **Agents:** only what exists. List them with `python3 ~/aios/hooks/agents/list-agents.py --json` and match the project's needs to each agent's description and the `keywords:` in its file. Never name an agent that is not on that list.
-- **Tiers:** by the kind of work, from `~/aios/hooks/pipeline/resolve-tier --list` (`MODEL-ROUTING.md` says what each is for). `frontier` for the chief of staff, which holds the whole team's state for as long as the team runs; judgment for anything decided; scale or fast for research crews and volume. `frontier` is the costliest rung (`MODEL-ROUTING.md` gives the spread between rungs), and a long-lived lead keeps spending: the operator can lower the lead's tier in the note's Team table before saying yes.
+- **Tiers:** by the kind of work, from `~/aios/hooks/pipeline/resolve-tier --list` (`MODEL-ROUTING.md` says what each is for). `judgment` for the chief of staff and anything decided; scale or fast for research crews and volume. `frontier` is the choice for a very long-running team, whose lead holds the whole team's state for as long as the team runs: it is the costliest rung (`MODEL-ROUTING.md` gives the spread between rungs), so write it in the note's Team table only for that case and let the operator keep or lower it before saying yes.
 - **Kind:** `standing` for a domain that will keep coming back (it is resumed by name and keeps its context), `crew` for one job that reports back and retires. Day one can be small: two or three members is a real team.
 - **Chief of staff:** exactly one member, usually standing, who reports to the operator, and whose agent is `cos` on every new plan (an operator's own `agents/custom/cos.md` is the one worn when it exists). A plan that already exists with a lead wearing another agent gets a `warning:` line from `check`, not a refusal: that team keeps its lead until this skill is run again on its note. It owns the team log and the common rules, never a deliverable. Everyone else reports to the chief of staff or to another member.
 - **Owns:** each standing member is the single writer of named artifacts (the plan, the decision log, the site). Two members never own the same thing. The plan and the documents belong to a member, not to the chief of staff.
@@ -36,7 +36,7 @@ Replace the note's `## Team` section, or add one above the next `##` heading. **
 
 | Role | Session | Agent | Tier | Kind | Owns | Reports to | First task |
 |---|---|---|---|---|---|---|---|
-| chief of staff | bakery-lead | cos | frontier | standing | the team log, the common rules | operator | Read the cos contract, open the team log and the common rules, then brief each member. |
+| chief of staff | bakery-lead | cos | judgment | standing | the team log, the common rules | operator | Read the cos contract, open the team log and the common rules, then brief each member. |
 | strategy | bakery-plan | consultant | judgment | standing | the 90-day plan, the decision log | bakery-lead | Draft the 90-day plan from the charter. |
 | research | bakery-market | market-researcher | scale | crew | | bakery-lead | Size the local market for artisan bread. |
 ```

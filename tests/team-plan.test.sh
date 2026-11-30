@@ -22,7 +22,7 @@ plan(){ # file, then rows (one per arg)
     for r in "$@"; do printf '%s\n' "$r"; done
     printf '\n## Notes\n\nkept\n'; } > "$f"
 }
-CHIEF='| chief of staff | bakery-lead | cos | frontier | standing | the team log, the common rules | operator | Open the team log and the common rules, then brief each member. |'
+CHIEF='| chief of staff | bakery-lead | cos | judgment | standing | the team log, the common rules | operator | Open the team log and the common rules, then brief each member. |'
 RES='| research | bakery-market | market-researcher | scale | crew | | bakery-lead | Size the local market for artisan bread. |'
 hash_of(){ python3 "$H" check "$T/$1" | sed -n "s/^plan: \([0-9a-f]*\).*/\1/p"; }
 refused(){ out=$(python3 "$H" check "$T/$1"); rc=$?; [ "$rc" = 1 ] && printf '%s' "$out" | grep -q "$2" && ok "refused: $3" || no "not refused ($3): rc=$rc $out"; }
@@ -31,8 +31,8 @@ plan good.md "$CHIEF" "$RES"
 out=$(python3 "$H" check "$T/good.md"); [ $? = 0 ] && ok "a valid plan passes" || no "valid plan refused: $out"
 plan a.md "$CHIEF" '| research | bakery-market | wizard | scale | crew | | bakery-lead | x |'; refused a.md "no agent named 'wizard'" "an unknown agent"
 plan b.md "$CHIEF" '| research | bakery-market | market-researcher | turbo | crew | | bakery-lead | x |'; refused b.md "unknown tier 'turbo'" "an unknown tier"
-plan c.md '| lead | bakery-lead | cos | frontier | standing | the team log | operator | x |' "$RES"; refused c.md "exactly one row must be the chief of staff (0" "no chief of staff"
-plan d.md "$CHIEF" '| chief of staff | bakery-two | cos | frontier | standing | the team log | operator | x |'; refused d.md "(2 found)" "two chiefs of staff"
+plan c.md '| lead | bakery-lead | cos | judgment | standing | the team log | operator | x |' "$RES"; refused c.md "exactly one row must be the chief of staff (0" "no chief of staff"
+plan d.md "$CHIEF" '| chief of staff | bakery-two | cos | judgment | standing | the team log | operator | x |'; refused d.md "(2 found)" "two chiefs of staff"
 plan e.md "$CHIEF" '| research | bakery-market | market-researcher | scale | crew | | nobody | x |'; refused e.md "not another member" "reporting to nobody"
 plan f.md "$CHIEF"; refused f.md "at least two members" "a team of one in a plan"
 # New plans give the lead `cos` (it coordinates and does not build). A plan that already exists with a
@@ -64,7 +64,7 @@ out=$(AIOS_ROOT="$V" python3 "$H" check "$T/good.md"); rc=$?
 [ "$rc" = 0 ] && ok "an operator's own agents/custom/cos.md alone satisfies the rule" || no "a custom cos was refused (rc=$rc): $out"
 cp "$ROOT/agents/aios/strategy/cos.md" "$V/agents/aios/strategy/"
 out=$(AIOS_ROOT="$V" python3 "$H" check "$T/good.md"); rc=$?
-[ "$rc" = 0 ] && printf '%s' "$out" | grep -q "bakery-lead (cos, frontier): Wear the \`cos\` agent (/aios:agent cos)" \
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -q "bakery-lead (cos, judgment): Wear the \`cos\` agent (/aios:agent cos)" \
   && ok "custom and bundled cos together: the plan passes and names the agent, never a path" || no "custom + bundled cos wrong (rc=$rc): $out"
 
 before=$(ls "$T/inbox" | wc -l)
@@ -72,7 +72,7 @@ out=$(python3 "$H" launch "$T/good.md"); rc=$?
 [ "$rc" = 1 ] && [ "$(ls "$T/inbox" | wc -l)" = "$before" ] && ok "launch without --approved writes nothing" || no "unapproved launch acted (rc=$rc)"
 
 out=$(python3 "$H" launch "$T/good.md" --approved "$(hash_of good.md)"); rc=$?
-[ "$rc" = 0 ] && [ -z "$(ls "$T/inbox")" ] && printf '%s' "$out" | grep -q "^  spawn --tier frontier bakery-lead 'Wear the \`cos\` agent" \
+[ "$rc" = 0 ] && [ -z "$(ls "$T/inbox")" ] && printf '%s' "$out" | grep -q "^  spawn --tier judgment bakery-lead 'Wear the \`cos\` agent" \
   && ok "no live surface: nothing written, one spawn line per member" || no "no-surface launch wrong (rc=$rc): $out"
 
 sleep 300 & SP=$!; printf '{"pid": %s}' "$SP" > "$T/surfaces/app.json"

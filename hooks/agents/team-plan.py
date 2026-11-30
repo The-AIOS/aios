@@ -15,7 +15,7 @@ The section it reads (the skill writes it; an operator may edit it):
 
     | Role | Session | Agent | Tier | Kind | Owns | Reports to | First task |
     |---|---|---|---|---|---|---|---|
-    | chief of staff | bakery-lead | cos | frontier | standing | the team log | operator | ... |
+    | chief of staff | bakery-lead | cos | judgment | standing | the team log | operator | ... |
 
 Usage:
   team-plan.py check  <project-note.md>               exit 0 = valid, 1 = refused (reasons printed;
