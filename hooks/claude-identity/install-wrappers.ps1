@@ -763,7 +763,7 @@ function spawn-kill {
         Write-Warning "[spawn-kill] '$Name' (PID $($claudeProc.ProcessId)) is still running."
         return
     }
-    Remove-Item -Force -ErrorAction SilentlyContinue "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1"
+    Remove-Item -LiteralPath "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1" -Force -ErrorAction SilentlyContinue
     if ($loop) {
         Write-Host "[ok] killed '$Name' (PID $($claudeProc.ProcessId) and its respawn shell $($loop.ProcessId))"
     } else {

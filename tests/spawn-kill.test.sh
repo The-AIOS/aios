@@ -74,6 +74,7 @@ rows = m.parse_ps("""\
  331   320   320 vim
  400     1   400 claude
  401   400   400 node
+ 402   400   400 claude
  500     1   500 -zsh
  510   500   510 -zsh
  511   510   510 claude
@@ -94,6 +95,7 @@ cases = [
   ("loop vars, but the parent is a script shell that is not a session leader yet holds a stranger: pid only", (330, "w", -1, [], "zsh", loop), "pid"),
   ("a script's shell leads the group, no marks: pid only", (310, "w", -1, [], "sh deploy.sh", None), "pid"),
   ("another registered session in the same group: pid only", (600, "w", -1, [610], None, None), "pid"),
+  ("another registered session started by this one, in its group: pid only", (400, "w", -1, [402], None, None), "pid"),
   ("the caller's own group: pid only", (400, "w", 400, [], None, None), "pid"),
   ("not claude at that pid (a reused number): pid only", (700, "w", -1, [], None, None), "pid"),
   ("not in the table: pid only", (999, "w", -1, [], None, None), "pid"),
@@ -131,9 +133,10 @@ resolve deploy; rc=$?
 [ "$rc" = 2 ] && grep -q "2 live sessions are named 'deploy'" "$T/err" && grep -q "pid $D" "$T/err" && grep -q "pid $F" "$T/err" \
   && ok "two sessions named deploy: refuses and lists both" || no "two: rc=$rc $(cat "$T/err")"
 unreg "$F"; unreg "$D"; unreg "$E"
-reg "$D" a.b
-resolve axb; rc=$?
+reg "$D" axb
+resolve a.b; rc=$?
 [ "$rc" = 1 ] && ok "a '.' in a name is a character, not 'any character'" || no "a.b matched axb (rc=$rc)"
+unreg "$D"
 reg 999999 ghost
 resolve ghost; rc=$?
 [ "$rc" = 1 ] && ok "a registry entry whose pid is gone is not a session" || no "dead pid: rc=$rc"
@@ -245,6 +248,32 @@ sk stubborn; rc=$?
 sleep 0.3
 if [ "$rc" = 0 ] && ! alive "$C" && ! alive "$G"; then ok "a loop that ignores SIGTERM is SIGKILLed after the grace"; else no "trapped loop: rc=$rc C=$(alive "$C" && echo up) G=$(alive "$G" && echo up): $(cat "$T/sk.out")"; fi
 unreg "$C"
+
+# 3g. an argument that looks like an assignment is not the environment: a session started with an
+#     empty environment and the loop's variables as ARGUMENTS has no loop variables.
+env -i "$T/claude" CLAUDE_RESPAWN_CAPABLE=1 CLAUDE_AGENT_NAME=w 300 & A=$!; TOYS="$TOYS $A"
+sleep 0.2
+envs=$(python3 -c 'import importlib.util,sys
+s=importlib.util.spec_from_file_location("kt",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(sorted((m.loop_vars_of(int(sys.argv[2])) or {}).items()))' "$H" "$A")
+[ "$envs" = "[]" ] && ok "loop variables passed as arguments are not read as the environment" || no "arguments read as the environment: $envs"
+
+# 3h. before the first signal the wrapper checks that the pid still names the process it resolved.
+#     A stand-in helper resolves a toy with a start time that is not its own (the pid was reused);
+#     nothing may be signalled, in either branch.
+mkdir -p "$T/home2/aios/hooks/claude-identity" "$T/home2/.aios/run"; chmod 700 "$T/home2/.aios" "$T/home2/.aios/run" 2>/dev/null
+printf 'import os, subprocess, sys\nif sys.argv[1] == "resolve":\n    print(os.environ["SK_LINE"]); sys.exit(0)\nsys.exit(subprocess.call([sys.executable, os.environ["SK_REAL"]] + sys.argv[1:]))\n' \
+  > "$T/home2/aios/hooks/claude-identity/_kill_target.py"
+sk2(){ SK_LINE="$1" SK_REAL="$H" HOME="$T/home2" bash -c 'eval "$1"; shift; spawn-kill "$@"' _ "$FNS" reused > "$T/sk.out" 2>&1; }
+"$T/claude" 300 & P=$!; TOYS="$TOYS $P"
+sk2 "pid $P Mon_Jan_1_00:00:00_2001 test"; rc=$?
+[ "$rc" = 1 ] && alive "$P" && grep -q "ended before it was signalled" "$T/sk.out" \
+  && ok "pid branch: a pid that no longer names the resolved process is not signalled" || no "pid branch signalled a reused pid: rc=$rc P=$(alive "$P" || echo DOWN): $(cat "$T/sk.out")"
+G=$(grouped "$T/claude 300; while :; do sleep 1; done"); TOYS="$TOYS $G"
+C=$(child_of "$G" claude)
+sk2 "group $G $C Mon_Jan_1_00:00:00_2001 Mon_Jan_1_00:00:00_2001"; rc=$?
+[ "$rc" = 1 ] && alive "$C" && alive "$G" && grep -q "ended before it was signalled" "$T/sk.out" \
+  && ok "group branch: a pid that no longer names the resolved process is not signalled" || no "group branch signalled a reused pid: rc=$rc C=$(alive "$C" || echo DOWN) G=$(alive "$G" || echo DOWN): $(cat "$T/sk.out")"
 
 # ---- 4. Nothing of the old pattern is left -------------------------------------------------------
 KILL=$(awk '/^spawn-kill\(\)/,/^}/' "$SRC")
