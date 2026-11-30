@@ -37,7 +37,10 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-FLOATING = re.compile(r"^(latest|next|\^.*|~.*|\*|x)?$")
+# A pin is an exact version, x.y.z with an optional pre-release tag, and nothing else (#455). npm also
+# reads 0.8, 1.x, ^1.2.3, a dist-tag, a URL or a git spec, and every one of those floats; the App reads
+# connector.json by the same rule (The-AIOS/aios-app#263).
+EXACT = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 
 def claude_json():
@@ -64,10 +67,10 @@ def the_pin(framework, cid):
     if reg.get("command") != "npx":
         sys.exit("pin-connector: %s has no npx register block; nothing to pin" % p)
     for a in reg.get("args") or []:
-        m = re.match(r"^(@?[^@\s]+)@(\d[\w.+-]*)$", str(a))
-        if m:
+        m = re.match(r"^(@?[^@\s]+)@([^@\s]+)$", str(a))
+        if m and EXACT.match(m.group(2)):
             return m.group(1), m.group(2), reg
-    sys.exit("pin-connector: %s pins no version (its register args carry no pkg@x.y.z)" % p)
+    sys.exit("pin-connector: %s pins no exact version (its register args carry no pkg@x.y.z)" % p)
 
 
 def registrations(cid, vault):
@@ -95,8 +98,8 @@ def classify(entry, pkg, pin, also):
             v = a[len(pkg) + 1:] if a.startswith(pkg + "@") else ""
             if v == pin:
                 return "keep", i, v
-            if FLOATING.match(v) or v in also:
-                return "pin", i, v or "no version"
+            if v in also or not EXACT.match(v):
+                return "pin", i, v or "no version"     # floating: none, a tag, a range, a partial version
             return "own", i, v
     return "other", -1, ""
 

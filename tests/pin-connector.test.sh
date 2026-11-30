@@ -46,6 +46,9 @@ elif a[:2] == ["mcp", "add"]:
     name = [x for k, x in enumerate(rest) if x != "-e" and (k == 0 or rest[k - 1] != "-e")][0]
     for k, x in enumerate(rest):
         if k and rest[k - 1] == "-e": kk, vv = x.split("=", 1); env[kk] = vv
+    if os.environ.get("FAKE_ADD_VERSION"):   # a stand-in for an add that lands something else
+        import re as _re
+        tail = [_re.sub(r"@[^@/]+$", "@" + os.environ["FAKE_ADD_VERSION"], x) if "mcp-obsidian@" in x else x for x in tail]
     b, f = box(scope); b[name] = {"type": "stdio", "command": tail[0], "args": tail[1:], "env": env}
 else:
     sys.exit(2)
@@ -121,6 +124,31 @@ for sh in bash zsh; do
   case "$out" in "obsidian: pin   user  was: latest") ok "$sh: the step names obsidian's floating registration, and only it" ;; *) no "$sh: step printed: $out" ;; esac
 done
 cmp -s "$T/before" "$HOME/.claude.json" && [ ! -e "$HOME/claude-calls.log" ] && ok "the step itself changes nothing" || no "the read-only step wrote something"
+
+echo "── 7. a pin is an exact x.y.z: @0.8 and @1.x float (#455) ──"
+for v in 0.8 1.x; do
+  fixture '["-y","'$PKG'@'$v'","/v"]' ''
+  case "$(run)" in *"pin   user  was: $v"*) ok "a registration on @$v is floating, so it is moved to the pin" ;; *) no "@$v read as a pin: $(run)" ;; esac
+done
+F="$T/fw"; mkdir -p "$F/mcps/obsidian-mcp"
+for v in 0.8 1.x latest; do
+  printf '{"id":"obsidian","register":{"command":"npx","args":["-y","%s@%s","{framework}/vault"]}}' "$PKG" "$v" > "$F/mcps/obsidian-mcp/connector.json"
+  out=$(python3 "$H" obsidian --framework "$F" --vault "$HOME/aios" 2>&1); rc=$?
+  [ "$rc" != 0 ] && case "$out" in *"pins no exact version"*) true ;; *) false ;; esac && ok "connector.json on @$v is refused as a pin" || no "connector.json @$v accepted: rc=$rc $out"
+done
+# The lint reads connector.json by the same rule.
+LT="$T/lintrepo"; mkdir -p "$LT/tests" "$LT/mcps/x-mcp"; cp "$ROOT/tests/lint-mcp-pinning.py" "$LT/tests/"
+for v in 0.8 1.x; do
+  printf '{"id":"x","register":{"command":"npx","args":["-y","@acme/x-mcp@%s"]}}' "$v" > "$LT/mcps/x-mcp/connector.json"
+  python3 "$LT/tests/lint-mcp-pinning.py" >"$T/lint.out" 2>&1 && no "the lint passed connector.json on @$v" || { grep -F "x-mcp/connector.json" "$T/lint.out" >/dev/null && ok "the lint refuses connector.json on @$v" || no "the lint failed, but not on the connector: $(tail -2 "$T/lint.out")"; }
+done
+printf '{"id":"x","register":{"command":"npx","args":["-y","@acme/x-mcp@1.2.3"]}}' > "$LT/mcps/x-mcp/connector.json"
+python3 "$LT/tests/lint-mcp-pinning.py" >"$T/lint.out" 2>&1; grep -F "x-mcp/connector.json" "$T/lint.out" >/dev/null && no "control: the lint refused an exact 1.2.3" || ok "control: the lint accepts an exact @1.2.3"
+
+echo "── 8. the read-back is what makes it say 'pinned' ──"
+fixture '["-y","'$PKG'@latest","/v"]' ''
+out=$(FAKE_ADD_VERSION=9.9.9 run --apply); rc=$?
+[ "$rc" = 1 ] && case "$out" in *"read-back does not show"*) true ;; *) false ;; esac && ok "an add that lands another version: exit 1, and it does not claim 'pinned'" || no "a wrong read-back passed: rc=$rc $out"
 
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"
 [ "$FAIL" = 0 ]

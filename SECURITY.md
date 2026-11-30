@@ -144,7 +144,7 @@ These folders hold configuration and documentation; **the program that actually 
 |---|---|---|
 | `atlassian-mcp` | `uvx mcp-atlassian==0.23.1` at runtime | **pinned** — the version verified against a live Jira, 2026-09-25 |
 | Google Workspace server | `uvx workspace-mcp` at runtime | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
-| `obsidian-mcp` | `npx -y @mauricio.wolff/mcp-obsidian@0.8.2` | **pinned** — 0.8.2 is the version this connector has run daily on a maintainer vault; npm's latest, unchanged since 2026-03, one maintainer; verified 2026-11-30. Its two dependencies resolve at launch. `/aios:update` moves a `@latest` registration to the pin |
+| `obsidian-mcp` | `npx -y @mauricio.wolff/mcp-obsidian@0.8.2` | **pinned** to 0.8.2: npm's latest since 2026-03, one maintainer, MIT, run locally and daily on a maintainer vault since then (checked 2026-11-30). **Not code-reviewed**, and its two dependencies (`@modelcontextprotocol/sdk ^1.20.0`, `gray-matter ^4.0.3`) are not pinned. `/aios:update` moves a `@latest` registration to the pin |
 | `stitch-mcp` | `npx @_davideast/stitch-mcp` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
 | `plugins` CLI | `npx plugins add …`, suggested in `/aios:cold-start-interview`'s plugin table | **unpinned** — recorded 2026-11-30 when the pinning lint began scanning that file; pinning it, with Google Workspace and Stitch, is #454 |
 | `slack-mcp` | `npx -y @jtalk22/slack-mcp@5.0.0`, the same package vendored in `mcps/slack-mcp/` | **pinned** (dependencies `^`-ranged) — acts as you in Slack |
