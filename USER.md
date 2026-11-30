@@ -26,6 +26,7 @@
 > Operator preferences Claude and AIOS Glass read every session. Edit here, or toggle from Glass's config (the cog).
 
 - **Automatic updates:** yes — when `yes`, `/today` and `/close-day` auto-pull framework updates (`/aios:update`) the moment your vault is BEHIND; set to `no` to be *nudged* only (never auto-run). Default: `yes`.
+- **Vault backup:** github — `/today` warns when your vault has no private remote, or its pushes stop landing. Set it to `none (I back up another way)` if you back up with something else (Time Machine, a company system) and it stops asking.
 
 ## Session cascade
 

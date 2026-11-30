@@ -1105,6 +1105,10 @@ jobs:
         # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.
         run: bash tests/spawn-kill.test.sh
 
+      - name: /today says when the vault has no backup, a public one, or one pushes stopped reaching
+        # #359: one line from git itself; silent when it cannot tell, or when the operator opted out.
+        run: bash tests/vault-backup.test.sh
+
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
         # exported, no consumer in that file, and the hot path (statusLine ->
