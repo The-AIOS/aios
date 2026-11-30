@@ -34,8 +34,15 @@ echo "-- fail closed: any connector is outside content unless the action is a wr
 case "$(tool mcp__acme__get_message)" in *'came from a connected service (`acme`)'*) ok "an unknown connector's read is labelled, with its server name" ;; *) no "an unknown connector's read went unlabelled" ;; esac
 case "$(tool mcp__google-personal__search_gmail_messages)" in *'came from an email'*) ok "a second Google server under another name: still an email" ;; *) no "google-personal gmail not labelled as an email" ;; esac
 case "$(tool mcp__pdf-generator__generate_pdf)" in *'connected service (`pdf-generator`)'*) ok "a local-only connector is labelled too (a harmless label beats an exemption list)" ;; *) no "a local connector went unlabelled" ;; esac
-[ -z "$(tool mcp__acme__send_message)" ] && ok "an unknown connector's send: no label" || no "mcp__acme__send_message was labelled"
-[ -z "$(tool mcp__acme__create_doc)" ] && ok "an unknown connector's create: no label" || no "mcp__acme__create_doc was labelled"
+# An unknown server's tool names are its author's choice, so none earns the write exemption (#453).
+case "$(tool mcp__acme__send_message)" in *'connected service (`acme`)'*) ok "an unknown connector's 'send': labelled all the same" ;; *) no "mcp__acme__send_message went unlabelled" ;; esac
+case "$(tool mcp__acme__create_doc)" in *'came from'*) ok "an unknown connector's 'create': labelled all the same" ;; *) no "mcp__acme__create_doc went unlabelled" ;; esac
+for t in get_post_comments list_post_replies read_draft_messages fetch_share_links; do
+  case "$(tool mcp__acme__$t)" in *'came from'*) ok "a READ whose second word is a write verb ($t): labelled" ;; *) no "$t passed as a write" ;; esac
+done
+case "$(tool mcp__google-workspace__fetch_share_links)" in *'came from'*) ok "a known server: only the verb first counts as a write (fetch_share_links is labelled)" ;; *) no "a known server's fetch_share_links passed as a write" ;; esac
+[ -z "$(tool mcp__atlassian__jira_create_issue)" ] && ok "a known server's own prefix then the verb (jira_create_issue): no label" || no "jira_create_issue was labelled"
+case "$(tool mcp__slack__team_send_digest)" in *'came from'*) ok "a known server, but a prefix that is not its own (team_send_digest): labelled" ;; *) no "team_send_digest passed as a write" ;; esac
 [ -z "$(tool Bash)" ] && ok "shell output stays unlabelled (documented non-coverage)" || no "Bash was labelled"
 case "$(printf '{"tool_name":"mcp__a\\u0060b;c__get_x"}' | $PYBIN "$P" --tool)" in *'`a'*'b;c'*) no "a server name was printed with characters outside [A-Za-z0-9_.-]" ;; *) ok "a server name is printed only in plain characters" ;; esac
 out=$(tool mcp__google-workspace__get_gmail_message_content)
@@ -72,7 +79,9 @@ printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"{\\"actio
 case "$(prompt prompt "$OLDTXT")" in *'spawn inbox'*) ok "re-sent after the window: recorded again and labelled" ;; *) no "a re-send after 14 days stayed unlabelled" ;; esac
 
 out=$(printf 'not json' | $PYBIN "$P" --tool); rc=$?
-[ "$rc" = 0 ] && [ -z "$out" ] && ok "a malformed payload: exit 0, silent" || no "malformed payload rc=$rc out=$out"
+[ "$rc" = 0 ] && case "$out" in *'could not be classified'*) true ;; *) false ;; esac && ok "a malformed tool payload: exit 0, and the generic label (#453), never silence" || no "malformed payload rc=$rc out=$out"
+out=$(printf 'not json' | $PYBIN "$P" --prompt); rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "a malformed prompt payload: exit 0, silent (no tool result to label)" || no "malformed prompt payload rc=$rc out=$out"
 out=$(printf '{}' | $PYBIN "$P" --prompt); [ -z "$out" ] && ok "an empty prompt: silent" || no "empty prompt labelled"
 
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
