@@ -114,7 +114,7 @@ For each `company-{name}: BEHIND` line returned by the per-company freshness che
 **Held-update rendering (Message 1a, beside the dead letters):**
 
 - **`update-held: none`** → silent.
-- **One or more `update-held:` lines** → one callout at the top of the plan: `> 🔒 **Update held** — an update ran with nobody present and held {N} script(s) that run by themselves ({files}). This machine still runs the previous version of them. Run `/aios:update` now, with you here, to see what changed in each and decide.` Never apply them from here: the decision is the operator's, inside `/aios:update`.
+- **One or more `update-held:` lines** → one callout at the top of the plan: `> 🔒 **Update held** — an update ran with nobody present and held {N} script(s) that run by themselves ({files}). This machine still runs the previous version of them. Run `/aios:update` now, with you here, to see what changed in each and decide.` Never apply them from here: the decision is the operator's, inside `/aios:update`. **When `hooks/install/self-running.py` is among them** (the first update that ships the check), add one clause: *approving this one ends the bootstrap; until then every update waits on the fixed list.*
 
 **Bus dead-letter rendering (handled in Message 1a, alongside the aios-update check):**
 
