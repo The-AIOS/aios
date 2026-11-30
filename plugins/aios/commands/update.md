@@ -1019,6 +1019,28 @@ Every AIOS hook is guarded so that a missing file is skipped instead of blocking
 
 The installer also prints `! link` when `~/aios` does not lead to the framework it runs from (every hook would be skipped). It cannot appear here, because this step runs the installer through `~/aios` itself; it is for a run by the install's own path (SETUP, the App), where the fix to offer is `ln -sn "<install path>" ~/aios`, on a yes, after checking nothing is at `~/aios`.
 
+### 6.87. The vault's backup remote is declared before this run pushes (#371)
+
+The vault's pre-push hook sends vault history only to the URL in `git config aios.vaultRemote`, and refuses every other push that carries it, `origin` included: on a fresh clone `origin` is the public framework, and on a vault installed from a fork it is the operator's own public fork. A vault set up before the hook existed has nothing declared, so Step 7's push would be refused. This step runs first:
+
+```bash
+V="$HOME/aios"; g(){ git -C "$V" "$@"; }
+if [ -z "$(g config --get aios.vaultRemote)" ] && [ -n "$(g remote)" ]; then
+  b=$(g symbolic-ref --short -q HEAD)
+  r=$(g config "branch.$b.pushRemote" || g config remote.pushDefault || { [ "$(g remote | wc -l | tr -d ' ')" -eq 1 ] && g remote; } || echo origin)
+  u=$(g remote get-url --push "$r" 2>/dev/null)
+  slug=$(printf '%s' "$u" | sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' | sed 's#\.git$##; s#/$##')
+  priv=""; [ -n "$slug" ] && command -v gh >/dev/null 2>&1 && priv=$(gh api "repos/$slug" -q .private 2>/dev/null)
+  echo "vault-remote: undeclared ($r = $u; private: ${priv:-unknown})"
+fi
+```
+
+- **Nothing printed** → already declared, or no remote at all (nothing is pushed). Say nothing.
+- **The URL is a The-AIOS framework repository** → never declare it. Say once: *"Your vault's push remote is the public AIOS framework repo, so nothing is pushed until it has a private one: say **set up my vault backup**."*
+- **`private: true`** → it is the operator's private repository on GitHub: declare it, `git -C "$HOME/aios" config aios.vaultRemote "<that URL>"`, and say one line: *"Your vault's backup remote is now declared (`<url>`); vault history goes there and nowhere else."*
+- **`private: false`** → never declare a public repository. Say once: *"Your vault's backup `<url>` is a public repository; pushes now wait until you make it private (its Settings → Change visibility) or say **set up my vault backup**."*
+- **`private: unknown`** (not GitHub, or `gh` cannot answer): **someone present** → ask once, plainly: *"Is `<url>` a private repository of yours? Your vault's history will be pushed there and nowhere else."* Declare it on a yes. **Nobody present** → change nothing; Step 7's push is refused by the hook and the commit waits on this machine, and the next run with the operator present asks.
+
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 
 **Runs ONLY when this sync actually applied something.** If zero Tier-1 files changed and the reconcile was clean, skip this step entirely and say nothing. *"Already up to date — by the way, star us"* is asking to be paid for nothing, and it is the difference between a request and a nag.

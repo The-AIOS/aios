@@ -34,46 +34,59 @@ while IFS= read -r -t 5 _line; do REFS="$REFS$_line
 
 # ── Vault history guard (#371, reported by a contributor) ─────────────────────
 # A branch cut from an operator's vault carries the vault's whole private history; pushed to a
-# framework fork, its diff looks like framework code, so nothing looks wrong. From a vault (it has
-# the .aios-update tracker at its root, which canonical and a contribution clone never have), a push
-# to any remote but `origin` is refused when the commits it would SEND (those the remote does not
-# already have, as far as this clone knows) touch vault/. Nothing leaves: pre-push runs before git
-# sends a byte. When the range cannot be computed, it refuses rather than guess.
+# framework fork, its diff looks like framework code, so nothing looks wrong. The guard is an
+# ALLOWLIST, never a list of places not to go: the vault's private backup remote is declared once,
+# `git config aios.vaultRemote <url>` (setup writes it when it adds the private remote), and from a
+# vault (the .aios-update tracker at its root; canonical and a contribution clone never have one) a
+# push whose commits-to-send touch vault/ goes to that URL and nowhere else. The NAME `origin` proves
+# nothing: on a fresh clone it is the public framework repo, and on a vault installed from a fork it
+# is the operator's public fork. With nothing declared, every such push is refused with the one step.
+# The commits-to-send are those the remote does not already have as this clone knows it; when that
+# cannot be computed, it refuses rather than guess. Nothing leaves: pre-push runs before git sends.
 top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-if [ "$remote_name" != "origin" ] && [ -n "$top" ] && [ -f "$top/.aios-update" ] \
-   && [ "${AIOS_ALLOW_VAULT_PUSH:-0}" != "1" ]; then
-  while read -r _ local_sha remote_ref remote_sha; do
-    [ -n "${local_sha:-}" ] || continue
-    printf '%s' "$local_sha" | grep -qE '^0+$' && continue          # a deletion sends no history
-    have=""
-    printf '%s' "${remote_sha:-0}" | grep -qE '^0+$' || { git cat-file -e "$remote_sha^{commit}" 2>/dev/null && have="^$remote_sha"; }
-    if ! touching="$(git rev-list "$local_sha" --not --remotes="$remote_name" $have -- vault/ 2>/dev/null)"; then
-      touching="?"
-    fi
-    if [ -n "$touching" ]; then
+norm_url() { printf '%s' "$1" | sed -E 's#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
+if [ -n "$top" ] && [ -f "$top/.aios-update" ] && [ "${AIOS_ALLOW_VAULT_PUSH:-0}" != "1" ]; then
+  declared="$(git config --get aios.vaultRemote 2>/dev/null || true)"
+  if [ -z "$declared" ] || [ "$(norm_url "$declared")" != "$(norm_url "$remote_url")" ]; then
+    while read -r _ local_sha remote_ref remote_sha; do
+      [ -n "${local_sha:-}" ] || continue
+      printf '%s' "$local_sha" | grep -qE '^0+$' && continue          # a deletion sends no history
+      have=""
+      printf '%s' "${remote_sha:-0}" | grep -qE '^0+$' || { git cat-file -e "$remote_sha^{commit}" 2>/dev/null && have="^$remote_sha"; }
+      if ! touching="$(git rev-list "$local_sha" --not --remotes="$remote_name" $have -- vault/ 2>/dev/null)"; then
+        touching="?"
+      fi
+      [ -n "$touching" ] || continue
       if [ "$touching" = "?" ]; then n="an unknown number of"; else n=$(printf '%s\n' "$touching" | grep -c .); fi
+      shown="$(printf '%s' "$remote_url" | sed -E 's#^([a-z+]+://)[^@/]+@#\1<redacted>@#')"
+      if [ -z "$declared" ]; then
+        step="This vault has no declared backup remote. Declare your PRIVATE repository once:
+     git -C \"$top\" config aios.vaultRemote <its URL>
+   (or ask your session to \"set up my vault backup\")."
+      else
+        step="Your vault backs up to its declared private remote only:
+     $(printf '%s' "$declared" | sed -E 's#^([a-z+]+://)[^@/]+@#\1<redacted>@#')
+   If this is a new private repository of yours, declare it instead:
+     git -C \"$top\" config aios.vaultRemote <its URL>"
+      fi
       printf '%s\n' \
         "──────────────────────────────────────────────────────────────────────────────" \
-        " STOPPED (pre-push): this push to '$remote_name' would carry your vault's history." \
+        " STOPPED (pre-push): this push would carry your vault's history to" \
+        "   $shown" \
         "" \
-        "   $n commit(s) it would send touch vault/ — your notes, your context. Pushed to a" \
-        "   framework fork, they become public, and the diff still looks like framework code." \
+        "   $n commit(s) it would send touch vault/ — your notes, your context. Anywhere but" \
+        "   your private backup, they would become someone else's to read." \
         "" \
-        " Contribute from a fresh clone of the framework instead, and cherry-pick the change:" \
-        "   CONTRIBUTING.md → \"never contribute from your vault\"." \
+        " $step" \
         "" \
-        " If this push is genuinely meant to carry the vault (a second private remote of your" \
-        " own), it is a deliberate act and it looks like one:" \
-        "" \
-        "     AIOS_ALLOW_VAULT_PUSH=1 git push $remote_name …" \
+        " Contributing a change to the framework? Use a fresh clone of the framework and" \
+        " cherry-pick it: CONTRIBUTING.md → \"never contribute from your vault\"." \
         "──────────────────────────────────────────────────────────────────────────────" >&2
       exit 1
-    fi
-  done <<EOF_VAULT_REFS
+    done <<EOF_VAULT_REFS
 $REFS
 EOF_VAULT_REFS
-elif [ "${AIOS_ALLOW_VAULT_PUSH:-0}" = "1" ] && [ "$remote_name" != "origin" ] && [ -f "${top:-/nonexistent}/.aios-update" ]; then
-  echo "pre-push: AIOS_ALLOW_VAULT_PUSH=1 — allowing vault history to '$remote_name'." >&2
+  fi
 fi
 
 # ── Agent push guard ──────────────────────────────────────────────────────────

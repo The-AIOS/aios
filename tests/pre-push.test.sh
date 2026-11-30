@@ -58,37 +58,46 @@ out=$("$H" origin https://github.com/AcmeCorp/x.git 2>&1)
 case "$out" in *"aios.blockedRemoteOwners"*) ok "refusal names the config key" ;; *) no "refusal does not say how to change the list" ;; esac
 case "$out" in *"AcmeCorp"*) ok "refusal names the owner it matched" ;; *) no "refusal does not name the owner" ;; esac
 
-echo "── vault history guard (#371): a vault's history never goes to a remote but origin ──"
+echo "── vault history guard (#371): a vault's history goes to its declared private remote, and nowhere else ──"
 HK="$(pwd)/$H"
 G(){ git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 V="$T/vault"; mkdir -p "$V/vault/00 - notes" "$V/hooks"; (
   cd "$V" && git init -q -b main . && printf 'repo=x\nhash=abc\n' > .aios-update && echo f > hooks/x.py \
   && G add -A && G commit -qm framework && echo "private" > "vault/00 - notes/me.md" && G add -A && G commit -qm "my notes"
 ) >/dev/null 2>&1
-git init -q --bare "$T/fork.git"; git init -q --bare "$T/origin.git"
-git -C "$V" remote add origin "$T/origin.git"; git -C "$V" remote add fork "$T/fork.git"
+git init -q --bare "$T/mine.git"
 tip=$(git -C "$V" rev-parse HEAD); Z=0000000000000000000000000000000000000000
-vh(){ (cd "$V" && printf 'refs/heads/main %s refs/heads/main %s\n' "$2" "${3:-$Z}" | env -u CLAUDECODE "$HK" "$1" "$T/$1.git" 2>"$T/vh.err"); echo $?; }
-[ "$(vh fork "$tip")" = 1 ] && ok "a vault branch whose history touches vault/: refused to a fork" || no "vault history was allowed to a fork" "$(cat "$T/vh.err")"
-grep -q 'never contribute from your vault' "$T/vh.err" && grep -q '1 commit(s)' "$T/vh.err" \
-  && ok "the refusal counts the commits and points to the contribution path" || no "refusal text" "$(cat "$T/vh.err")"
-[ "$(vh origin "$tip")" = 0 ] && ok "the same push to origin (the vault's own remote): allowed" || no "a push to origin was refused"
-[ "$( (cd "$V" && printf 'refs/heads/main %s refs/heads/main %s\n' "$tip" "$Z" | AIOS_ALLOW_VAULT_PUSH=1 env -u CLAUDECODE "$HK" fork "$T/fork.git" 2>"$T/vh.err"); echo $?)" = 0 ] \
-  && grep -q 'AIOS_ALLOW_VAULT_PUSH=1' "$T/vh.err" && ok "AIOS_ALLOW_VAULT_PUSH=1: allowed, and it says so" || no "escape hatch" "$(cat "$T/vh.err")"
-[ "$(vh fork "$Z" "$tip")" = 0 ] && ok "deleting a branch on the fork sends no history: not this guard's business" || no "a deletion was refused"
-# Only what is SENT counts: once the fork already has the vault commits, a framework-only commit goes.
-G -C "$V" push -q --no-verify fork main 2>/dev/null; G -C "$V" fetch -q fork 2>/dev/null
+# vh NAME URL [LOCAL_SHA [REMOTE_SHA]] -> exit code; stderr in $T/vh.err
+vh(){ (cd "$V" && printf 'refs/heads/main %s refs/heads/main %s\n' "${3:-$tip}" "${4:-$Z}" | env -u CLAUDECODE "$HK" "$1" "$2" 2>"$T/vh.err"); echo $?; }
+CANON=https://github.com/The-AIOS/aios.git; FORK=https://github.com/someone-else/aios.git; MINE="$T/mine.git"
+[ "$(vh origin "$CANON")" = 1 ] && ok "origin = the public canonical URL (a fresh clone): refused, whatever the remote is called" || no "vault history was allowed to the canonical repo" "$(cat "$T/vh.err")"
+grep -F 'no declared backup remote' "$T/vh.err" >/dev/null && grep -F 'git -C' "$T/vh.err" | grep -F 'config aios.vaultRemote' >/dev/null \
+  && ok "nothing declared: the refusal gives the one step (declare the private remote)" || no "refusal step" "$(cat "$T/vh.err")"
+grep -F 'AIOS_ALLOW_VAULT_PUSH' "$T/vh.err" >/dev/null && no "the refusal names the bypass flag (an agent would just rerun with it)" || ok "the refusal never names the bypass flag"
+[ "$(vh origin "$MINE")" = 1 ] && ok "an undeclared remote, even the operator's own: refused until declared" || no "an undeclared remote was allowed"
+git -C "$V" config aios.vaultRemote "$MINE"
+[ "$(vh origin "$MINE")" = 0 ] && ok "the declared private remote: allowed" || no "the declared remote was refused" "$(cat "$T/vh.err")"
+[ "$(vh origin "$MINE/")" = 0 ] && ok "the declared remote spelled with a trailing slash: still allowed" || no "a trailing slash defeated the match"
+[ "$(vh fork "$FORK")" = 1 ] && grep -F 'declared private remote only' "$T/vh.err" >/dev/null \
+  && ok "a fork under another owner: refused, naming the declared remote instead" || no "vault history was allowed to a fork" "$(cat "$T/vh.err")"
+[ "$(vh origin "$CANON")" = 1 ] && ok "with a remote declared, origin pointing at canonical is still refused" || no "canonical allowed once something was declared"
+[ "$(vh fork "$FORK" "$Z" "$tip")" = 0 ] && ok "deleting a branch sends no history: not this guard's business" || no "a deletion was refused"
+[ "$(vh fork "$FORK" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef)" = 1 ] && grep -F 'an unknown number of' "$T/vh.err" >/dev/null \
+  && ok "a range that cannot be computed: refused, never guessed" || no "an uncomputable range was allowed" "$(cat "$T/vh.err")"
+# Only what is SENT counts: a framework-only commit on top of what that remote already has goes.
+git init -q --bare "$T/fork.git"; git -C "$V" remote add fork "$T/fork.git"
+AIOS_ALLOW_VAULT_PUSH=1 G -C "$V" push -q fork main 2>/dev/null; G -C "$V" fetch -q fork 2>/dev/null
 echo g > "$V/hooks/y.py"; G -C "$V" add -A; G -C "$V" commit -qm "framework only"
-[ "$(vh fork "$(git -C "$V" rev-parse HEAD)" "$tip")" = 0 ] && ok "a new framework-only commit on top of what the fork has: allowed" || no "refused although nothing sent touches vault/" "$(cat "$T/vh.err")"
-# A repo that is not a vault (canonical ships a template vault/ and has no .aios-update): inert.
+[ "$(vh fork "$T/fork.git" "$(git -C "$V" rev-parse HEAD)" "$tip")" = 0 ] && ok "a framework-only commit on top of what the remote already has: allowed" || no "refused although nothing sent touches vault/" "$(cat "$T/vh.err")"
+# Not a vault (canonical ships a template vault/ and has no .aios-update): inert.
 C="$T/canonical"; mkdir -p "$C/vault"; ( cd "$C" && git init -q -b main . && echo t > vault/template.md && G add -A && G commit -qm t ) >/dev/null 2>&1
-[ "$( (cd "$C" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$Z" | env -u CLAUDECODE "$HK" fork "$T/fork.git" 2>/dev/null); echo $?)" = 0 ] \
-  && ok "canonical (template vault/, no .aios-update): pushes to a fork as before" || no "canonical was blocked"
-# End to end through git itself: nothing leaves before the refusal.
-git init -q --bare "$T/fork2.git"; git -C "$V" remote add fork2 "$T/fork2.git"
-( cd "$V" && env -u CLAUDECODE git -c core.hooksPath="$(dirname "$HK")" push -q fork2 main ) >/dev/null 2>&1; rc=$?
-[ "$rc" != 0 ] && [ -z "$(git -C "$T/fork2.git" rev-list --all 2>/dev/null)" ] \
-  && ok "a real git push to a new fork is refused and the fork receives no commit" || no "real push: rc=$rc, fork has $(git -C "$T/fork2.git" rev-list --all 2>/dev/null | wc -l | tr -d ' ') commit(s)"
+[ "$( (cd "$C" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$Z" | env -u CLAUDECODE "$HK" fork "$FORK" 2>/dev/null); echo $?)" = 0 ] \
+  && ok "canonical (template vault/, no .aios-update): pushes as before" || no "canonical was blocked"
+# End to end through git itself: a real push to an undeclared URL lands nothing.
+git init -q --bare "$T/public.git"; git -C "$V" remote add public "$T/public.git"
+( cd "$V" && env -u CLAUDECODE git -c core.hooksPath="$(dirname "$HK")" push -q public main ) >/dev/null 2>&1; rc=$?
+[ "$rc" != 0 ] && [ -z "$(git -C "$T/public.git" rev-list --all 2>/dev/null)" ] \
+  && ok "a real git push to an undeclared remote is refused and it receives no commit" || no "real push: rc=$rc, it has $(git -C "$T/public.git" rev-list --all 2>/dev/null | wc -l | tr -d ' ') commit(s)"
 
 echo
 echo "── $PASS passed, $FAIL failed ──"
