@@ -15,7 +15,8 @@ PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 T=$(mktemp -d "${TMPDIR:-/tmp}/hlink.XXXXXX"); trap 'rm -rf "$T"' EXIT
-export HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg"; mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR/sessions"
+export HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" AIOS_QUOTA_NOTIFY=0   # never a real desktop banner
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR/sessions"
 
 # helper file | python expression run on the module loaded through the link
 while IFS='|' read -r f expr; do
