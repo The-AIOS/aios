@@ -11,8 +11,8 @@ wrote, while looking exactly like text that matters:
      into the target session, and the transcript records it exactly like the operator typing
      (origin.kind "human"). A routine's or another session's words then read as the operator's.
 
-It INFORMS the model; it is not an enforcement control. Text from a shell command (curl) or a
-plain file read cannot be classified by tool name and is not labelled; a bus prompt is matched by
+It INFORMS the model; it is not an enforcement control. Every connector result is labelled unless its action is a write (fail closed, #349).
+Text from a shell command (curl) or a plain file read cannot be classified by tool name and is not labelled; a bus prompt is matched by
 its normalised text (case and spacing aside), so a surface that rewrites a prompt before typing
 it would defeat the match -- the pointer line for long payloads is matched on its own.
 
@@ -52,8 +52,12 @@ SOURCES = [
     (r"drive|_doc|sheet|slide|presentation|form", "a shared document"),
     (r"^WebFetch$|^WebSearch$|^mcp__claude-in-chrome__|^mcp__.*(fetch|browse|scrape)", "a web page"),
     (r"notebooklm", "a notebook source"),
-    (r"^mcp__claude_ai_", "a connected service"),
 ]
+# FAIL CLOSED (#349). Any other connector (a new MCP, a second Google server under another name, a
+# local one) is outside content too: its result is labelled with the server's name unless the action
+# is a write. A list of families can only ever name the connectors that existed when it was written;
+# an unlisted one used to return text with no label, reading like the operator's own words.
+SERVER = re.compile(r"^mcp__([^_].*?)__[^_]")
 # Results of tools that WRITE (a send receipt, a created doc's id) are the session's own act. A tool
 # counts as a write only when its ACTION starts with a write verb (after an optional family prefix,
 # as in slack_send_message); anything else from an outside-content family is labelled. Matching a
@@ -74,6 +78,10 @@ def source_of(tool):
     for pat, name in SOURCES:
         if re.search(pat, tool, re.I):
             return name
+    m = SERVER.match(tool)
+    if m:
+        server = re.sub(r"[^A-Za-z0-9_.-]", "", m.group(1))[:60] or "unnamed"
+        return "a connected service (`%s`)" % server
     return None
 
 

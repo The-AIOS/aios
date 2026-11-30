@@ -30,6 +30,14 @@ case "$(tool mcp__claude_ai_Gmail__get_thread_replies)" in *'came from an email'
 case "$(tool mcp__claude-in-chrome__get_page_text)" in *'web page'*) ok "a browser page read is labelled" ;; *) no "browser read not labelled" ;; esac
 case "$(tool mcp__claude_ai_Canva__search_designs)" in *'connected service'*) ok "an unknown hosted connector's read is labelled" ;; *) no "hosted connector read not labelled" ;; esac
 [ -z "$(tool mcp__slack__slack_add_reaction)" ] && ok "a family-prefixed write (slack_add_reaction): no label" || no "slack_add_reaction was labelled"
+echo "-- fail closed: any connector is outside content unless the action is a write (#349) --"
+case "$(tool mcp__acme__get_message)" in *'came from a connected service (`acme`)'*) ok "an unknown connector's read is labelled, with its server name" ;; *) no "an unknown connector's read went unlabelled" ;; esac
+case "$(tool mcp__google-personal__search_gmail_messages)" in *'came from an email'*) ok "a second Google server under another name: still an email" ;; *) no "google-personal gmail not labelled as an email" ;; esac
+case "$(tool mcp__pdf-generator__generate_pdf)" in *'connected service (`pdf-generator`)'*) ok "a local-only connector is labelled too (a harmless label beats an exemption list)" ;; *) no "a local connector went unlabelled" ;; esac
+[ -z "$(tool mcp__acme__send_message)" ] && ok "an unknown connector's send: no label" || no "mcp__acme__send_message was labelled"
+[ -z "$(tool mcp__acme__create_doc)" ] && ok "an unknown connector's create: no label" || no "mcp__acme__create_doc was labelled"
+[ -z "$(tool Bash)" ] && ok "shell output stays unlabelled (documented non-coverage)" || no "Bash was labelled"
+case "$(printf '{"tool_name":"mcp__a\\u0060b;c__get_x"}' | $PYBIN "$P" --tool)" in *'`a'*'b;c'*) no "a server name was printed with characters outside [A-Za-z0-9_.-]" ;; *) ok "a server name is printed only in plain characters" ;; esac
 out=$(tool mcp__google-workspace__get_gmail_message_content)
 printf '%s' "$out" | $PYBIN -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; assert d["hookEventName"]=="PostToolUse" and d["additionalContext"]' \
   && ok "PostToolUse output is the hook JSON shape" || no "bad PostToolUse JSON"
