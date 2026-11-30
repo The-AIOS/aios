@@ -43,6 +43,25 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
 
 
+def floating(v):
+    """True only for a version the registry resolves on every launch: none, a tag (latest, next,
+    beta), a range or a partial version (^1.2.3, ~1.2, >=2, 1.x, 0.8, 2.8.*). Everything else is the
+    operator's choice and is never rewritten (#455, #469): an exact version, a pre-release among them
+    (a rewrite would downgrade it), and any spec with ':' or '/' (git, github:, file:, a URL, a path:
+    a fork or a local build they chose)."""
+    if v == "":
+        return True
+    if ":" in v or "/" in v:
+        return False
+    if re.match(r"^\d+\.\d+\.\d+", v):        # exact, with or without a pre-release or build part
+        return False
+    if re.match(r"^[\^~<>=!*]", v) or re.match(r"^\d+(?:\.(?:\d+|[xX*]))?(?:\.[xX*])?$", v):
+        return True                                # a range, or a partial version
+    if re.match(r"^[A-Za-z][\w.-]*$", v):
+        return True                                # a dist-tag
+    return False                                   # anything unrecognised is left alone
+
+
 def claude_json():
     """Where Claude Code keeps it: inside $CLAUDE_CONFIG_DIR when that file exists, else beside home."""
     cfg = os.environ.get("CLAUDE_CONFIG_DIR")
@@ -98,7 +117,7 @@ def classify(entry, pkg, pin, also):
             v = a[len(pkg) + 1:] if a.startswith(pkg + "@") else ""
             if v == pin:
                 return "keep", i, v
-            if v in also or not EXACT.match(v):
+            if v in also or floating(v):
                 return "pin", i, v or "no version"     # floating: none, a tag, a range, a partial version
             return "own", i, v
     return "other", -1, ""

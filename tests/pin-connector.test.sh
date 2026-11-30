@@ -145,6 +145,18 @@ done
 printf '{"id":"x","register":{"command":"npx","args":["-y","@acme/x-mcp@1.2.3"]}}' > "$LT/mcps/x-mcp/connector.json"
 python3 "$LT/tests/lint-mcp-pinning.py" >"$T/lint.out" 2>&1; grep -F "x-mcp/connector.json" "$T/lint.out" >/dev/null && no "control: the lint refused an exact 1.2.3" || ok "control: the lint accepts an exact @1.2.3"
 
+echo "── 7b. a fork, a path or an exact pre-release is the operator's, never rewritten ──"
+for v in github:me/fork 'git+https://example.com/me/fork.git' file:../local-build 0.9.0-beta.1; do
+  fixture '["-y","'$PKG'@'$v'","/v"]' ''
+  out=$(run --apply)
+  case "$out" in *"! own  user"*) ok "@$v: the operator's, reported and left alone" ;; *) no "@$v was not left alone: $out" ;; esac
+  case "$(reg user)" in *"$PKG@$v"*) true ;; *) no "@$v was rewritten: $(reg user)" ;; esac
+done
+for v in next '^0.8.0' '~0.8' 0.x; do
+  fixture '["-y","'$PKG'@'$v'","/v"]' ''
+  case "$(run)" in *"pin   user  was: $v"*) ok "@$v floats, so it is moved to the pin" ;; *) no "@$v not read as floating: $(run)" ;; esac
+done
+
 echo "── 8. the read-back is what makes it say 'pinned' ──"
 fixture '["-y","'$PKG'@latest","/v"]' ''
 out=$(FAKE_ADD_VERSION=9.9.9 run --apply); rc=$?
