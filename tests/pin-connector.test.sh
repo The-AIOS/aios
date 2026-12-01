@@ -96,9 +96,27 @@ case "$out" in *"! own  user  kept your own install of $PKG (0.7.0); the framewo
 out=$(run --apply --from 0.7.0)
 [ "$(reg user)" = '["npx", "-y", "'$PKG'@0.8.2", "/v", "OBS_KEY=s3cret"]' ] && ok "--from 0.7.0 (a pin bump) moves that version too" || no "--from: $(reg user)"
 
+echo "── 2b. a Windows registration wrapped in cmd /c: pinned like the plain form, the wrapper kept ──"
+python3 - "$PKG" <<'PY'
+import json,os,sys
+d={"mcpServers":{"obsidian":{"type":"stdio","command":"cmd","args":["/c","npx","-y",sys.argv[1]+"@latest","C:\\Users\\x\\aios\\vault"],"env":{}}}}
+json.dump(d,open(os.path.join(os.environ["HOME"],".claude.json"),"w"))
+PY
+rm -f "$HOME/claude-calls.log"
+case "$(run)" in *"pin   user  was: latest"*) ok "cmd /c npx …@latest: read as floating (not 'not the package')" ;; *) no "cmd /c form: $(run)" ;; esac
+out=$(run --apply); rc=$?
+[ "$rc" = 0 ] && [ "$(reg user)" = '["cmd", "/c", "npx", "-y", "'$PKG'@0.8.2", "C:\\Users\\x\\aios\\vault"]' ] && ok "pinned, with cmd /c and every other argument kept" || no "cmd /c after: rc=$rc $(reg user) $out"
+case "$(run)" in *"= keep user"*) ok "and then kept" ;; *) no "cmd /c not kept after pinning: $(run)" ;; esac
+python3 - <<'PY'
+import json,os
+d={"mcpServers":{"obsidian":{"type":"stdio","command":"node","args":["/opt/obsidian-mcp/index.js","/v"],"env":{}}}}
+json.dump(d,open(os.path.join(os.environ["HOME"],".claude.json"),"w"))
+PY
+case "$(run)" in *"! other user  not recognised as $PKG: left as it is"*) ok "a launcher it does not know: 'not recognised', never 'not the package'" ;; *) no "unknown launcher: $(run)" ;; esac
+
 echo "── 3. something else under the name, and no registration at all ──"
 fixture '["-y","some-other-obsidian@1.0.0","/v"]' ''
-case "$(run --apply)" in *"! other user"*) ok "another package under the name: left alone" ;; *) no "other package not reported" ;; esac
+case "$(run --apply)" in *"! other user  not recognised as"*) ok "another package under the name: left alone" ;; *) no "other package not reported" ;; esac
 [ ! -e "$HOME/claude-calls.log" ] && ok "and nothing was called" || no "another package was re-registered"
 rm -f "$HOME/.claude.json"; [ "$(run)" = none ] && ok "no registration: 'none', nothing to do" || no "none case: $(run)"
 

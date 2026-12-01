@@ -15,7 +15,7 @@ too) and re-registers only what floats.
 Lines:  `pin   <scope> ...  was: latest`  (floating; --apply moves it)
         `= keep <scope>  already <pkg>@<version>`
         `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>`
-        `! other <scope>  not the <pkg> package: left as it is`
+        `! other <scope>  not recognised as <pkg>: left as it is`
         `none` when no registration of that name exists (nothing to do; setup registers it).
 
 Scopes, as Claude Code keeps them: user (the top-level mcpServers in ~/.claude.json), local (that
@@ -37,9 +37,10 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-# A pin is an exact release version, x.y.z in digits, and nothing else (#455): no pre-release either. npm also
-# reads 0.8, 1.x, ^1.2.3, a dist-tag, a URL or a git spec, and every one of those floats; the App reads
-# connector.json by the same rule (The-AIOS/aios-app#263).
+# The framework's pin (connector.json) is an exact release version, x.y.z in digits, and nothing else (#455):
+# the framework never pins a pre-release. npm also reads 0.8, 1.x, ^1.2.3, a dist-tag, a URL or a git spec, and
+# every one of those floats; the App reads connector.json by the same rule (The-AIOS/aios-app#263). A version
+# an OPERATOR registered, a pre-release included, is theirs and is never rewritten: see floating().
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
 
 
@@ -107,12 +108,24 @@ def registrations(cid, vault):
     return out
 
 
+def unwrap(entry):
+    """(the tool run, its arguments, their offset in entry["args"]): past a Windows `cmd /c` wrapper
+    (`cmd /c npx -y pkg@latest …`, the form some Windows setups register), so it is pinned like the
+    plain form and the wrapper is kept as it was (#455 review)."""
+    cmd = os.path.basename(str(entry.get("command", ""))).lower()
+    args = [str(a) for a in entry.get("args") or []]
+    if cmd in ("cmd", "cmd.exe") and len(args) >= 2 and args[0].lower() == "/c":
+        return os.path.basename(args[1]).lower(), args[2:], 2
+    return cmd, args, 0
+
+
 def classify(entry, pkg, pin, also):
-    """('pin'|'keep'|'own'|'other', index of the package arg or -1, the version found)."""
-    if entry.get("type", "stdio") != "stdio" or os.path.basename(str(entry.get("command", ""))) not in ("npx", "npx.cmd"):
+    """('pin'|'keep'|'own'|'other', index of the package arg in entry["args"] or -1, the version found)."""
+    tool, args, off = unwrap(entry)
+    if entry.get("type", "stdio") != "stdio" or tool not in ("npx", "npx.cmd"):
         return "other", -1, ""
-    for i, a in enumerate(entry.get("args") or []):
-        a = str(a)
+    for i, a in enumerate(args):
+        i += off
         if a == pkg or a.startswith(pkg + "@"):
             v = a[len(pkg) + 1:] if a.startswith(pkg + "@") else ""
             if v == pin:
@@ -190,7 +203,7 @@ def main(argv):
         elif kind == "own":
             print("! own  %s  kept your own install of %s (%s); the framework pins %s" % (where(scope, proj), pkg, redact(v, 120), pin))
         else:
-            print("! other %s  not the %s package: left as it is" % (where(scope, proj), pkg))
+            print("! other %s  not recognised as %s: left as it is" % (where(scope, proj), pkg))
     if not a.apply or not todo:
         return 0
     for scope, proj, entry, i, v in todo:
