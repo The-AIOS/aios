@@ -117,6 +117,11 @@ STEP=$(awk '/^### 6\.87/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' 
 F="$T/h687"; mkdir -p "$F/aios" "$F/.ssh" "$F/bin"; git -C "$F/aios" init -q
 printf 'Host github-vault\n  HostName ssh.github.com\n' > "$F/.ssh/config"
 printf '#!/bin/sh\necho "$@" >> "%s/gh.log"; echo true\n' "$F" > "$F/bin/gh"; chmod +x "$F/bin/gh"
+# OpenSSH reads ~/.ssh/config from the account's home in the password database, never from $HOME,
+# so HOME="$F" alone hands the alias to nobody: on a machine whose own config happens to define
+# github-vault the case passed for that reason, and on CI it failed. The step's own `ssh -G` runs
+# through this stand-in, which is the real ssh reading the test's config.
+printf '#!/bin/sh\nexec "%s" -F "%s/.ssh/config" "$@"\n' "$(command -v ssh)" "$F" > "$F/bin/ssh"; chmod +x "$F/bin/ssh"
 for u in git@github-vault:someone/my-vault.git ssh://git@github.com/someone/v.git https://github.com/someone/v git@gitlab.com:someone/v.git; do
   git -C "$F/aios" remote remove origin 2>/dev/null; git -C "$F/aios" remote add origin "$u"
   case "$u" in *gitlab*) want="private: unknown" ;; *) want="private: true" ;; esac
