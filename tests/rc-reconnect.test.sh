@@ -420,10 +420,12 @@ case "$(cat "$FIX/fired.log" 2>/dev/null)" in
 # disconnected." with no reason. Measured across every transcript on one machine: 587
 # account changes, 40 HTTP 404, 11 server unreachable, 1 logged out; 2 deliberate.
 TX="$CLAUDE_CONFIG_DIR/projects/p"; mkdir -p "$TX"
-event() {   # event <name> <drop-unreach|drop-404|deliberate|logged-out|odd|attempt> <iso-ts>
+event() {   # event <name> <drop-unreach|drop-404|deliberate|logged-out|odd|attempt> <now|iso-ts>
   $PYBIN -c "
-import json,sys
+import json,sys,datetime
 name, kind, ts = sys.argv[1:4]
+if ts == 'now':   # as Claude Code writes it: UTC, milliseconds, Z
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 D='Remote Control disconnected — '
 rows={'drop-unreach':('informational', D+'could not reach the Remote Control server for about 30 minutes — run /remote-control to reconnect'),
       'drop-404':('informational', D+'Remote Control server rejected the request (HTTP 404) — run /remote-control to retry'),
@@ -442,30 +444,30 @@ for s in alpha beta; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done
 trigger
 
 echo "== 8g. a server-side drop is reconnected, spaced out, and given up on after 4 tries =="
-attached_then_dropped "d1"; event d1 drop-unreach "2026-11-30T14:52:05.026Z"
+attached_then_dropped "d1"; event d1 drop-unreach now
 rm -f "$FIX/fired.log"; trigger
 chk "the drop is reconnected on the next tick" "$(fired)" "1"
 case "$(args_of_last)" in *"--only d1 --wait-drop "*) ok "through rc-reconnect, for that session only" ;; *) bad "args -- $(args_of_last)" ;; esac
 trigger; chk "the tick after does not retry at once" "$(fired)" "1"
-event d1 attempt "2026-11-30T14:52:20.000Z"        # our own typed attempt: still the same drop
+event d1 attempt now        # our own typed attempt: still the same drop
 AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
 chk "retried when due, up to 4 tries in all" "$(fired)" "4"
 AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
 chk "no fifth try for the same drop" "$(fired)" "4"
 grep -q "Remote Control: d1 .*gave up after 4" "$CLAUDE_CONFIG_DIR/quota-watch.log" && ok "giving up is logged" || bad "no give-up line in the watcher log"
-event d1 drop-404 "2026-11-30T21:08:34.456Z"        # a NEW drop later
+event d1 drop-404 now        # a NEW drop later
 trigger; chk "a new drop starts a new round" "$(fired)" "5"
 rm -f "$CLAUDE_CONFIG_DIR/sessions/d1.json"; trigger   # out of the way: each case below counts its own
 
 echo "== 8h. the operator's own disconnect is never undone =="
-attached_then_dropped "d2"; event d2 drop-unreach "2026-11-30T14:50:00.000Z"; event d2 deliberate "2026-11-30T15:10:00.000Z"
+attached_then_dropped "d2"; event d2 drop-unreach now; event d2 deliberate now
 rm -f "$FIX/fired.log"; trigger
 chk "deliberate (after an older drop): no reconnect" "$(fired)" "0"
 chk "and it leaves the record" "$(in_record d2)" "no"
 
 echo "== 8i. logged out, an unknown reason, or no transcript: no reconnect =="
-attached_then_dropped "d3"; event d3 logged-out "2026-11-22T19:04:23.965Z"
-attached_then_dropped "d4"; event d4 odd "2026-11-30T15:00:00.000Z"
+attached_then_dropped "d3"; event d3 logged-out now
+attached_then_dropped "d4"; event d4 odd now
 attached_then_dropped "d5"                           # no transcript at all
 rm -f "$FIX/fired.log"; trigger
 chk "none of the three is reconnected" "$(fired)" "0"
@@ -474,19 +476,40 @@ chk "an unknown reason leaves the record" "$(in_record d4)" "no"
 grep -q "Remote Control: d3 lost it (logged-out" "$CLAUDE_CONFIG_DIR/quota-watch.log" \
   && ok "logged out is named as such (it is told to the operator: run /login)" || bad "logged out not recognised"
 
+echo "== 8g2. every retry lands past rc-reconnect's 5-minute record (#474), not on its edge =="
+gaps_ok=$($PYBIN -c "
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location('w', sys.argv[1]); w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+resend = int(re.search(r'AIOS_RC_RESEND_SECS:-(\d+)', open(sys.argv[2]).read()).group(1))
+d = w.RC_RETRY_DELAYS
+print('yes' if all(b - a > resend + 30 for a, b in zip(d, d[1:])) else 'no %s vs %s' % (d, resend))
+" "$WATCH" "$SCRIPT")
+chk "default retry gaps exceed the resend window by a margin" "$gaps_ok" "yes"
+
+echo "== 8i2. a loss recorded BEFORE the session was last seen connected is history =="
+# A restart or resume under the same name, or a disconnect that left no record: the newest
+# loss in the transcript is then an old one the session already recovered from.
+attached_then_dropped "d9"; event d9 drop-unreach "2026-11-30T14:52:05.026Z"
+rm -f "$FIX/fired.log"; trigger
+chk "an old drop does not reconnect" "$(fired)" "0"
+chk "and the session leaves the record" "$(in_record d9)" "no"
+grep -q "Remote Control: d9 lost it (unknown: its last recorded loss predates" "$CLAUDE_CONFIG_DIR/quota-watch.log" \
+  && ok "the log says why" || bad "no 'predates' line for d9"
+
 echo "== 8j. a session that shows Remote Control is left alone, whatever its transcript says =="
-mksession "d6" "$LIVE_PID" "idle"; event d6 drop-unreach "2026-11-30T14:52:05.026Z"
+mksession "d6" "$LIVE_PID" "idle"; event d6 drop-unreach now
 rm -f "$FIX/fired.log"; trigger
 chk "connected: no reconnect" "$(fired)" "0"
 
 echo "== 8k. CONTROL: with every loss read as a drop, the deliberate one WOULD be reconnected =="
-attached_then_dropped "d7"; event d7 deliberate "2026-11-30T15:10:00.000Z"
+attached_then_dropped "d7"; event d7 deliberate now
 rm -f "$FIX/fired.log"
 $PYBIN -c "
-import importlib.util, sys
+import importlib.util, sys, datetime
 spec = importlib.util.spec_from_file_location('w', sys.argv[1])
 w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
-w.last_rc_event = lambda path: ('drop', 'k', '')
+now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+w.last_rc_event = lambda path: ('drop', now, '')   # a fresh drop, whatever the transcript says
 w.reconnect_if_account_changed(sys.argv[1])
 " "$STUBDIR/_watch.py" 2>>"$FIX/trigger.err"
 if [ "$(fired)" -gt 0 ]; then ok "control: without the classification the deliberate session is reconnected"
@@ -496,7 +519,7 @@ echo "== 8l. the watcher's retry goes through rc-reconnect's record (#474) =="
 # A real rc-reconnect this time: a session sent the command 1 minute ago for this account
 # gets nothing new, however due the watcher's retry is.
 REALDIR="$FIX/real"; cp -R "$(dirname "$WATCH")" "$REALDIR"
-attached_then_dropped "d8"; event d8 drop-unreach "2026-11-30T14:52:05.026Z"
+attached_then_dropped "d8"; event d8 drop-unreach now
 $PYBIN -c "
 import json,sys,time,hashlib
 email=json.load(open(sys.argv[2]))['oauthAccount']['emailAddress']
@@ -513,7 +536,7 @@ for _ in 1 2 3 4 5 6 7 8; do grep -q "already  d8" "$CLAUDE_CONFIG_DIR/rc-reconn
 chk "no new request for a session sent the command a minute ago" "$(ls "$AIOS_HOME/spawn-inbox"/ | grep -c '^rc-reconnect-d8-' || true)" "0"
 grep -q "already  d8" "$CLAUDE_CONFIG_DIR/rc-reconnect.log" && ok "rc-reconnect reports it as already sent" || bad "no 'already' line in rc-reconnect.log"
 rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"
-for s in d1 d2 d3 d4 d5 d6 d7 d8; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done
+for s in d1 d2 d3 d4 d5 d6 d7 d8 d9; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done
 clear_reqs
 
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"

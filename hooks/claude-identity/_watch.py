@@ -889,7 +889,14 @@ RC_WAIT_DROP_SECS = 90
 # stops reconnects rather than undoing a deliberate disconnect.
 RC_RETRY_FILE = os.path.join(CONFIG_DIR, "rc-reconnect.retry.json")
 PROJECTS_DIR = os.path.join(CONFIG_DIR, "projects")
-RC_RETRY_DELAYS = (0, 300, 900, 3600)   # after the drop is first seen; then give up on that drop
+# After the drop is first seen; then give up on that drop. The second try is 6 minutes on,
+# not 5: rc-reconnect skips a session it sent the command less than 300 s ago (#474), and a
+# try at +300 s lands on that edge, where it would count as a try without sending anything.
+RC_RETRY_DELAYS = (0, 360, 900, 3600)
+# A loss recorded BEFORE the last tick that saw the session connected is history, not why it
+# is disconnected now (a restart or resume under the same name, a disconnect that left no
+# record). Only a loss after that moment, give or take the registry's lag, is acted on.
+RC_STALE_LOSS_SECS = 120
 RC_TAIL_BYTES = 262144                   # the last events are at the end; never read a whole transcript
 RC_DISCONNECTED = "Remote Control disconnected"
 RC_DROP_PREFIX = RC_DISCONNECTED + " — "
@@ -915,8 +922,18 @@ def transcript_path(session_id: str) -> str:
     if not session_id or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
         return ""
     import glob
-    hits = glob.glob(os.path.join(PROJECTS_DIR, "*", session_id + ".jsonl"))
-    return hits[0] if hits else ""
+    hits = sorted(glob.glob(os.path.join(glob.escape(PROJECTS_DIR), "*", session_id + ".jsonl")),
+                  key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0)
+    return hits[-1] if hits else ""   # the one written last, should the id sit in two project folders
+
+
+def _iso_epoch(ts: str):
+    """Epoch seconds of a transcript timestamp ("2026-11-30T14:52:05.026Z"), or None."""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return None
 
 
 def last_rc_event(path: str) -> tuple:
@@ -1161,8 +1178,8 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
     Cost per tick: a transcript tail is read only for a recorded session without Remote
     Control whose transcript changed since the last look or whose next try is due."""
     delays = _retry_delays()
-    retry = _load_json(RC_RETRY_FILE)
-    retry = {n: s for n, s in retry.items() if n in dropped and isinstance(s, dict)}
+    loaded = _load_json(RC_RETRY_FILE)
+    retry = {n: dict(s) for n, s in loaded.items() if n in dropped and isinstance(s, dict)}
     due = []
     for n, entry in sorted(dropped.items()):
         st = retry.get(n)
@@ -1182,6 +1199,10 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
         kind, key, detail = last_rc_event(path) if path else ("unknown", "", "no transcript")
         if st and kind == "unknown" and not key:
             kind, key = "drop", st.get("key")   # the drop scrolled out of the tail; nothing newer replaced it
+        if kind == "drop":
+            lost_at = _iso_epoch(str(key or ""))
+            if lost_at is None or lost_at < (rec.get(n) or 0) - RC_STALE_LOSS_SECS:
+                kind, detail = "unknown", "its last recorded loss predates the last time it was seen connected"
         if kind != "drop":
             rec.pop(n, None)
             retry.pop(n, None)
@@ -1202,7 +1223,8 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
             log(msg)
             notify(msg)
         retry[n] = st
-    _save_retry(retry)
+    if retry != loaded:   # most ticks change nothing: do not rewrite the file on each of them
+        _save_retry(retry)
     return due
 
 
