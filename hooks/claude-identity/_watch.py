@@ -874,15 +874,100 @@ RC_LOG = os.path.join(CONFIG_DIR, "rc-reconnect.log")
 # ever sent once the registry shows the drop.
 RC_WAIT_DROP_SECS = 90
 
+# ── drops WITHOUT an account change (#478, #475) ─────────────────────────────
+# Remote Control also goes when the server drops it: "could not reach the Remote Control
+# server for about 30 minutes", or an HTTP 404 hours after an account change for a session
+# that did not notice the change in time. Those sessions are reconnected. One the operator
+# disconnected from the panel is not. The session's own transcript tells them apart, and
+# it is the only place that does (the registry just loses bridgeSessionId either way):
+#   a drop      `system`/`informational` "Remote Control disconnected — <reason>"
+#   deliberate  `system`/`local_command` whose output is "Remote Control disconnected."
+# Measured across every transcript on one machine: 587 account changes, 40 HTTP 404,
+# 11 unreachable, 1 "OAuth token unavailable"; 2 deliberate. Logged out is not
+# reconnected: in that state /remote-control answers "Unknown command". A reason not
+# listed here is unknown and is NOT reconnected, so a change in Claude Code's wording
+# stops reconnects rather than undoing a deliberate disconnect.
+RC_RETRY_FILE = os.path.join(CONFIG_DIR, "rc-reconnect.retry.json")
+PROJECTS_DIR = os.path.join(CONFIG_DIR, "projects")
+RC_RETRY_DELAYS = (0, 300, 900, 3600)   # after the drop is first seen; then give up on that drop
+RC_TAIL_BYTES = 262144                   # the last events are at the end; never read a whole transcript
+RC_DISCONNECTED = "Remote Control disconnected"
+RC_DROP_PREFIX = RC_DISCONNECTED + " — "
+RC_DROP_REASONS = ("could not reach the Remote Control server",
+                   "Remote Control server rejected the request",
+                   "signed-in claude.ai account or organization changed")
+RC_LOGGED_OUT = "OAuth token unavailable"
+RC_DELIBERATE = "<local-command-stdout>" + RC_DISCONNECTED + ".</local-command-stdout>"
 
-def session_states() -> tuple:
-    """(attached, unattached): names of LIVE sessions whose registry entry does / does not
-    show Remote Control (bridgeSessionId)."""
-    att, un = set(), set()
+
+def _retry_delays() -> tuple:
+    raw = os.environ.get("AIOS_RC_RETRY_DELAYS", "")   # the tests' clock, not an operator setting
+    try:
+        d = tuple(int(x) for x in raw.split(",")) if raw else ()
+    except ValueError:
+        d = ()
+    return d if d and all(x >= 0 for x in d) else RC_RETRY_DELAYS
+
+
+def transcript_path(session_id: str) -> str:
+    """The session's transcript, or "". The id comes from the registry; anything that is
+    not a plain id is refused rather than globbed."""
+    if not session_id or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+        return ""
+    import glob
+    hits = glob.glob(os.path.join(PROJECTS_DIR, "*", session_id + ".jsonl"))
+    return hits[0] if hits else ""
+
+
+def last_rc_event(path: str) -> tuple:
+    """(kind, key, detail) for the newest Remote Control loss in the transcript's tail:
+    kind "drop" | "deliberate" | "logged-out" | "unknown"; key is that record's timestamp
+    ("" when none was found). Our own reconnect attempts are not losses and are skipped."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - RC_TAIL_BYTES))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return "unknown", "", "transcript unreadable"
+    for raw in reversed(lines):
+        if RC_DISCONNECTED not in raw:
+            continue
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue   # the tail's first line is usually cut
+        c = d.get("content")
+        if d.get("type") != "system" or not isinstance(c, str):
+            continue
+        ts = str(d.get("timestamp") or "")
+        if d.get("subtype") == "local_command" and RC_DELIBERATE in c:
+            return "deliberate", ts, "disconnected from the panel"
+        if d.get("subtype") == "informational" and c.startswith(RC_DROP_PREFIX):
+            reason = c[len(RC_DROP_PREFIX):]
+            if reason.startswith(RC_LOGGED_OUT):
+                return "logged-out", ts, reason
+            if reason.startswith(RC_DROP_REASONS):
+                return "drop", ts, reason
+            return "unknown", ts, reason
+    return "unknown", "", "no Remote Control loss in the transcript"
+
+
+def _load_json(path: str) -> dict:
+    try:
+        d = json.load(open(path, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def live_sessions() -> dict:
+    """name -> registry entry, for LIVE sessions only."""
+    out = {}
     try:
         names = os.listdir(SESSIONS_DIR)
     except OSError:
-        return [], []
+        return out
     for fn in names:
         if not fn.endswith(".json"):
             continue
@@ -893,8 +978,17 @@ def session_states() -> tuple:
         n = d.get("name")
         if not n or not _pid_alive(int(d.get("pid") or 0)):
             continue
-        (att if d.get("bridgeSessionId") else un).add(n)
-    return sorted(att), sorted(un - att)
+        if n not in out or d.get("bridgeSessionId"):
+            out[n] = d
+    return out
+
+
+def session_states() -> tuple:
+    """(attached, unattached): names of LIVE sessions whose registry entry does / does not
+    show Remote Control (bridgeSessionId)."""
+    live = live_sessions()
+    att = {n for n, d in live.items() if d.get("bridgeSessionId")}
+    return sorted(att), sorted(set(live) - att)
 
 
 def attached_sessions() -> list:
@@ -988,7 +1082,9 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
             email = ""
     if not email:
         return
-    now, dropped = session_states()
+    live = live_sessions()
+    now = sorted(n for n, d in live.items() if d.get("bridgeSessionId"))
+    dropped = sorted(set(live) - set(now))
 
     try:
         fd = os.open(RC_STATE_FILE, os.O_RDWR | os.O_CREAT, 0o600)
@@ -1010,19 +1106,21 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
 
         if previous == email:
             # Same account: learn who has Remote Control. A live session that lost it
-            # while the account did NOT change was disconnected on purpose (the panel's
-            # "Disconnect this session") -- forget it, so a later swap does not undo that.
+            # while the account did NOT change is reconnected when its transcript shows a
+            # drop, and forgotten when it shows the operator's own disconnect (or nothing
+            # we recognise), so a later swap does not undo that either.
             for n in now:
                 rec[n] = stamp
-            for n in dropped:
-                rec.pop(n, None)
+            due = _drops_due(rec, {n: live[n] for n in dropped if n in rec}, stamp)
             # A session that exited is not owed a reconnect either. Left in, it was counted
             # "not in the registry" at the next change, and a new session taking the name
             # would have been exposed although it never had Remote Control (#478).
-            live = set(now) | set(dropped)
             for n in [n for n in rec if n not in live]:
                 rec.pop(n)
             save(rec)
+            if due:
+                _start_rc(self_path, due, 1, f"drop without an account change; re-attach {','.join(due)}",
+                          f"Remote Control dropped (not an account change) — re-attach started for {', '.join(due)}")
             return
         # Record BEFORE acting. If the fan-out fails we do not want the next
         # tick — seconds later — to try again forever; a missed reconnect is
@@ -1032,33 +1130,103 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
         os.write(fd, email.encode())
         targets = sorted(set(rec) | set(now))
         save({n: stamp for n in now})          # the new account starts its own record
+        _save_retry({})                        # drops counted on the old account are moot
         if not previous:
             return  # first run: adopt, do not act
 
         if not targets:
             log(f"account changed ({previous} -> {email}) — no session had Remote Control attached, nothing to re-attach")
             return
-        script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")
-        bash = _bash()
-        if not os.path.isfile(script) or not bash:
-            log(f"account changed to {email} — cannot run rc-reconnect (script {script}, bash {bash or 'not found'}), skipping")
-            return
-        # DETACHED: rc-reconnect waits up to RC_WAIT_DROP_SECS for each session to notice the
-        # drop, and this runs on the statusLine's hot path and inside a switch. It must
-        # return at once; the script's own report goes to RC_LOG.
-        try:
-            env = dict(os.environ, AIOS_PYTHON=sys.executable)
-            kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-            with open(RC_LOG, "a", encoding="utf-8") as out:
-                out.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" account {previous} -> {email}; re-attach {','.join(targets)}\n")
-                out.flush()
-                subprocess.Popen([bash, script, "--only", ",".join(targets), "--wait-drop", str(RC_WAIT_DROP_SECS)],
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, **kw)
-            log(f"account changed ({previous} -> {email}) — Remote Control re-attach started for {len(targets)} session(s); see {RC_LOG}")
-        except Exception as e:
-            log(f"account changed ({previous} -> {email}) — rc-reconnect failed: {type(e).__name__}: {e}")
+        _start_rc(self_path, targets, RC_WAIT_DROP_SECS, f"account {previous} -> {email}; re-attach {','.join(targets)}",
+                  f"account changed ({previous} -> {email}) — Remote Control re-attach started for {len(targets)} session(s)")
     finally:
         os.close(fd)
+
+
+def _save_retry(state: dict) -> None:
+    try:
+        write_json_atomic(RC_RETRY_FILE, state)
+    except Exception as e:
+        log(f"rc retry state not saved: {type(e).__name__}: {e}")
+
+
+def _drops_due(rec: dict, dropped: dict, now: int) -> list:
+    """Names of recorded sessions that lost Remote Control to a DROP and are due a try.
+
+    Per drop (keyed by the drop record's timestamp) the tries are spaced by
+    RC_RETRY_DELAYS from when the drop was first seen, then given up on with one
+    notification, until a newer drop appears. A deliberate, logged-out or unknown loss is
+    forgotten: removed from `rec`, like the operator's disconnect always was.
+
+    Cost per tick: a transcript tail is read only for a recorded session without Remote
+    Control whose transcript changed since the last look or whose next try is due."""
+    delays = _retry_delays()
+    retry = _load_json(RC_RETRY_FILE)
+    retry = {n: s for n, s in retry.items() if n in dropped and isinstance(s, dict)}
+    due = []
+    for n, entry in sorted(dropped.items()):
+        st = retry.get(n)
+        path = transcript_path(str(entry.get("sessionId") or ""))
+        try:
+            mtime = os.path.getmtime(path) if path else None
+        except OSError:
+            mtime = None
+        tries = int(st.get("tries") or 0) if st else 0
+        # Due: the next try, or -- once the last try has had GIVE_UP_AFTER to land -- giving up.
+        give_up_after = min(600, max(delays))
+        is_due = bool(st) and (
+            (tries < len(delays) and now >= (st.get("first_seen") or now) + delays[tries])
+            or (tries >= len(delays) and not st.get("gave_up") and now >= (st.get("last_try") or now) + give_up_after))
+        if st and st.get("mtime") == mtime and not is_due:
+            continue   # nothing new to read, and nothing due
+        kind, key, detail = last_rc_event(path) if path else ("unknown", "", "no transcript")
+        if st and kind == "unknown" and not key:
+            kind, key = "drop", st.get("key")   # the drop scrolled out of the tail; nothing newer replaced it
+        if kind != "drop":
+            rec.pop(n, None)
+            retry.pop(n, None)
+            log(f"Remote Control: {n} lost it ({kind}: {detail}) — not reconnected")
+            if kind == "logged-out":
+                notify(f"{n} lost Remote Control: the session is logged out (run /login there)")
+            continue
+        if not st or st.get("key") != key:
+            st, tries = {"key": key, "first_seen": now, "tries": 0, "gave_up": False}, 0
+        st["mtime"] = mtime
+        if tries < len(delays):
+            if now >= st["first_seen"] + delays[tries]:
+                due.append(n)
+                st["tries"], st["last_try"] = tries + 1, now
+        elif not st.get("gave_up") and now >= (st.get("last_try") or now) + give_up_after:
+            st["gave_up"] = True
+            msg = f"Remote Control: {n} gave up after {len(delays)} tries ({detail}); run /remote-control {n} there"
+            log(msg)
+            notify(msg)
+        retry[n] = st
+    _save_retry(retry)
+    return due
+
+
+def _start_rc(self_path: str, targets: list, wait: int, header: str, logmsg: str) -> None:
+    """Start rc-reconnect DETACHED for these sessions. It waits up to `wait` seconds for each
+    to show the drop, and this runs on the statusLine's hot path and inside a switch, so it
+    must return at once; the script's own report goes to RC_LOG. rc-reconnect holds its own
+    run lock and refuses a session that shows Remote Control or was just sent the command."""
+    script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")
+    bash = _bash()
+    if not os.path.isfile(script) or not bash:
+        log(f"{logmsg} — cannot run rc-reconnect (script {script}, bash {bash or 'not found'}), skipping")
+        return
+    try:
+        env = dict(os.environ, AIOS_PYTHON=sys.executable)
+        kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        with open(RC_LOG, "a", encoding="utf-8") as out:
+            out.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" {header}\n")
+            out.flush()
+            subprocess.Popen([bash, script, "--only", ",".join(targets), "--wait-drop", str(wait)],
+                             stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, **kw)
+        log(f"{logmsg}; see {RC_LOG}")
+    except Exception as e:
+        log(f"{logmsg} — rc-reconnect failed: {type(e).__name__}: {e}")
 
 
 def main(self_path: str) -> None:

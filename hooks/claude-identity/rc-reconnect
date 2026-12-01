@@ -341,6 +341,19 @@ def send(name, d):
         say("  already  %s  sent %ds ago for this account -- not sent again (it may still be reconnecting)"
             % (name, time.time() - prev["at"]))
         return ALREADY
+    # A request for this session still WAITING in the inbox (a surface holds one for a busy
+    # session, measured up to 41 min) is the command on its way: writing another would
+    # deliver it twice (#478). Matched on the exact name, not a prefix of it.
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+    waiting_re = re.compile(r"^rc-reconnect-%s-\d+-\d+\.json(\.holding)?$" % re.escape(safe))
+    try:
+        waiting = sorted(f for f in os.listdir(INBOX) if waiting_re.match(f))
+    except OSError:
+        waiting = []
+    if waiting:
+        say("  waiting  %s  a reconnect request for it is already in the inbox (%s) -- not sent again"
+            % (name, waiting[0]))
+        return ALREADY
     if DRY:
         say("  would  %s  (%s) -> %s" % (name, d.get("status") or "?", where))
         return True
