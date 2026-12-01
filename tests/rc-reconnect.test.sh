@@ -381,6 +381,26 @@ trigger                                             # same account: both forgott
 rm -f "$FIX/fired.log"
 set_account "two-e@example.com"; trigger
 chk "no fan-out when no session had Remote Control" "$(fired)" "0"
+echo "== 8f. a session that EXITED leaves the record on the next tick (#478 a) =="
+# The record kept every name until the next account change; rc-reconnect then counted
+# them as "not in the registry", and a new session that took the name would be exposed.
+mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
+mksession "gone1" "$LIVE_PID" "idle"
+trigger                                             # same account: learn alpha, beta, gone1
+rm -f "$CLAUDE_CONFIG_DIR/sessions/gone1.json"      # gone1 exits
+trigger                                             # same account
+in_record() { $PYBIN -c "
+import json,sys; print('yes' if sys.argv[2] in (json.load(open(sys.argv[1])).get('names') or {}) else 'no')
+" "$CLAUDE_CONFIG_DIR/rc-attached.json" "$1"; }
+chk "an exited session is dropped from the record" "$(in_record gone1)" "no"
+chk "a live attached session stays" "$(in_record alpha)" "yes"
+rm -f "$FIX/fired.log"
+set_account "two-f@example.com"; trigger
+case "$(cat "$FIX/fired.log" 2>/dev/null)" in
+  *gone1*) bad "the next account change still targets the exited session -- $(cat "$FIX/fired.log")" ;;
+  *"--only alpha,beta "*) ok "the next account change targets only live sessions" ;;
+  *) bad "unexpected targets -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
+
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
 trigger   # learn both before the concurrency cases
 

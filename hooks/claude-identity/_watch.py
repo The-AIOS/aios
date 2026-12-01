@@ -1016,6 +1016,12 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
                 rec[n] = stamp
             for n in dropped:
                 rec.pop(n, None)
+            # A session that exited is not owed a reconnect either. Left in, it was counted
+            # "not in the registry" at the next change, and a new session taking the name
+            # would have been exposed although it never had Remote Control (#478).
+            live = set(now) | set(dropped)
+            for n in [n for n in rec if n not in live]:
+                rec.pop(n)
             save(rec)
             return
         # Record BEFORE acting. If the fan-out fails we do not want the next
