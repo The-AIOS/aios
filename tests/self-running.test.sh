@@ -150,17 +150,21 @@ O=$(python3 "$H" held --vault "$V")
 printf '%s' "$O" | grep -F "update-held: the whole update" >/dev/null && ok "a whole-update hold says so" || no "whole hold output: $O"
 python3 "$H" release --vault "$V"
 TD="$ROOT/plugins/aios/commands/today.md"
-grep -F 'self-running.py; r=~/aios/.aios-run/update-held.json; if [ -f "$f" ]; then uv run "$f" held' "$TD" >/dev/null && awk '/Held-update rendering/{f=1} f' "$TD" | grep -F 'Run `/aios:update` now' >/dev/null \
+grep -F "\`Bash(cat ~/aios/.aios-run/update-held.json 2>/dev/null || echo 'update-held: none')\`" "$TD" >/dev/null && awk '/Held-update rendering/{f=1} f' "$TD" | grep -F 'Run `/aios:update` now' >/dev/null \
   && ok "/today runs the held check and its line names the one step (run /aios:update with you here)" || no "/today does not show the held line with its step"
 echo "── 10b. the hold is recorded, shown and released without the script; a Yes releases it (#452 review) ──"
 UPD="$ROOT/plugins/aios/commands/update.md"
 blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#/tmp/aios-update-check#$U#g"; }
 REC=$(blk '**Recording a hold.**'); REL=$(blk '**Releasing a hold.**')
 [ -n "$REC" ] && [ -n "$REL" ] || no "could not extract the record/release blocks from update.md"
-HC=$(python3 -c 'import re,sys; m=re.search(r"`Bash\((f=~/aios/hooks/install/self-running\.py.*?fi)\)`", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1) if m else "")' "$TD")
+HC=$(python3 -c 'import re,sys; m=re.search(r"`Bash\((cat ~/aios/\.aios-run/update-held\.json[^`]*)\)`", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1) if m else "")' "$TD")
 [ -n "$HC" ] || no "could not extract /today's held check"
-mkdir -p "$T/bin"; printf '#!/bin/sh\n[ "$1" = run ] && shift; exec python3 "$@"\n' > "$T/bin/uv"; chmod +x "$T/bin/uv"
-today(){ HOME="$T/home" PATH="$T/bin:$PATH" bash -c "$HC" 2>&1; }
+for f in "$TD" "$ROOT/plugins/aios/commands/close-day.md"; do
+  grep -F "\`Bash($HC)\`" "$f" >/dev/null || no "$(basename "$f") runs another held check than /today's"
+done
+case "$HC" in *'$'*) no "the held check holds a \$: it cannot be pre-approved, so it prompts every /today and may never run unattended" ;;
+  *) ok "the held check is one plain command with no \$ (pre-approvable, runs unattended)" ;; esac
+today(){ HOME="$T/home" bash -c "$HC" 2>&1; }
 HR="$V/.aios-run/update-held.json"; rm -f "$HR"
 # The bootstrap, unattended: no installed classifier, and the update ships it alongside a changed hook.
 mv "$V/hooks/install/self-running.py" "$T/sr.away"
