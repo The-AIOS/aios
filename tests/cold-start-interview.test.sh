@@ -362,7 +362,7 @@ printf '%s\n' "$TOUR" | grep -iE 'your agent team' >/dev/null \
 #      none of it. That is deletion wearing re-timing's clothes — the one failure
 #      mode this whole change exists to prevent. It needs nothing from the operator,
 #      so Core must run it.
-if grep -qE '^\| \*\*Core\*\*.*\*\*8 \(silent\)\*\*' "$F"; then
+if grep -qE '^\| \*\*Core\*\*.*\*\*8 \(silent; one question if role plugins fit\)\*\*' "$F"; then
   ok "Core runs Step 8, so the quick start does not silently lose the plugin set"
 else
   no "Step 8 is not in the Core path" "its own text says plugins are NOT optional; leaving it in Depth deletes it for every quick-start operator"
@@ -388,6 +388,28 @@ printf '%s\n' "$S8" | grep -E '/plugin (marketplace add|install)|⭐' >/dev/null
 BARE=$(cd "$ROOT" && grep -rn 'claude plugin marketplace add' plugins/aios/commands/cold-start-interview.md agents/aios | grep -v 'claude plugin install [A-Za-z0-9<>_-]*@' || true)
 [ -z "$BARE" ] && ok "every 'marketplace add' line also says what 'plugin install' installs" \
   || no "a 'marketplace add' with nothing installed after it" "$BARE"
+
+# 6f — role plugins from other marketplaces run hooks every session and carry no pin, so they are
+#      ASKED FIRST (one yes/no for the set) and NEVER installed unattended (#469, product call). The
+#      official set keeps its silent install. Every non-official `plugin install` sits under the
+#      ask-first part; the question names source and hooks; nobody present means recommend and stop;
+#      the report says how to remove one.
+S8ALL=$(awk '/^### Step 8 —/,/^### Step 8\.5/' "$F")
+ASK=$(printf '%s\n' "$S8ALL" | awk '/^\*\*Role plugins from other marketplaces: ask first, never install unattended\*\*/{f=1} /^\*\*After install/{f=0} f')
+PRE=$(printf '%s\n' "$S8ALL" | awk '/^\*\*Role plugins from other marketplaces: ask first, never install unattended\*\*/{exit} {print}')
+[ -n "$ASK" ] && ok "Step 8 has an ask-first part for role plugins" || no "Step 8 has no ask-first part for role plugins" "they run hooks every session"
+printf '%s\n' "$PRE" | grep -E 'claude plugin install [A-Za-z0-9_-]+@' | grep -v '@claude-plugins-official' >/dev/null \
+  && no "a non-official plugin installs outside the ask-first part" "it would install silently, with hooks that run every session" \
+  || ok "every plugin outside the official marketplace installs only under the ask-first part"
+printf '%s\n' "$ASK" | grep -E 'claude plugin install [A-Za-z0-9_-]+@(knowledge-work-plugins|claude-for-legal|claude-for-financial-services|healthcare|life-sciences)' >/dev/null \
+  && ok "the role rows' installs are in the ask-first part" || no "the role rows' installs are missing from the ask-first part"
+printf '%s\n' "$ASK" | grep -F 'ONE yes/no for the whole set' >/dev/null && printf '%s\n' "$ASK" | grep -F 'run in **every session**' >/dev/null \
+  && printf '%s\n' "$ASK" | grep -iF 'the repository it comes from' >/dev/null \
+  && ok "one question for the set, naming each plugin's source and that its hooks run every session" || no "the question does not name the source and the every-session hooks"
+printf '%s\n' "$ASK" | grep -F '**Nobody present**' | grep -F 'recommend and stop.** Install nothing' >/dev/null \
+  && ok "nobody present: recommend and stop, install nothing" || no "an unattended run could install role plugins"
+printf '%s\n' "$S8ALL" | grep -F 'claude plugin uninstall <plugin>@<marketplace>' >/dev/null \
+  && ok "the setup report says how to remove each role plugin" || no "the setup report does not say how to remove a role plugin"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 7 · THE SURFACE IS DETECTED, NOT GUESSED AND NOT ASKED
