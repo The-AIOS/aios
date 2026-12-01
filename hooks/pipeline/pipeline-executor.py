@@ -905,6 +905,10 @@ SLACK_RETRY_MAX_WAIT = 3   # seconds; a longer Retry-After is reported, not wait
 SLACK_UNREAD_WINDOW_DAYS = 7
 SLACK_SEARCH_MAX_PAGES = 5  # search.messages pages of 100 (Tier 2: ~20/min)
 SLACK_INFO_WORKERS = 4      # conversations.info is Tier 3 (~50/min); keep the burst small
+# Seconds the no-counts path may spend before it reports what it has. Under the 15 s the
+# pipeline waits for the Slack future, so a busy workspace returns a partial, labelled
+# answer instead of a timeout with no cause in it.
+SLACK_UNREADS_BUDGET_S = 8  # + the list calls before it + one ≤3 s retry stays under 15
 
 
 def _slack_auth():
@@ -992,7 +996,9 @@ def _slack_unreads_without_counts(channels, headers, cookies):
     leaves out. Known limit, stated in the note: an unread older than the window, or a
     conversation that only had thread replies, is not seen.
     """
+    import time
     from datetime import timedelta
+    deadline = time.monotonic() + SLACK_UNREADS_BUDGET_S
     by_id = {c["id"]: c for c in channels if c.get("id")}
 
     auth = _slack_get("auth.test", {}, headers, cookies)
@@ -1020,18 +1026,21 @@ def _slack_unreads_without_counts(channels, headers, cookies):
         pages = (msgs.get("paging") or {}).get("pages", 1)
         if page >= pages:
             break
-        if page >= SLACK_SEARCH_MAX_PAGES:
+        # Past half the budget, keep the rest for conversations.info.
+        if page >= SLACK_SEARCH_MAX_PAGES or time.monotonic() > deadline - SLACK_UNREADS_BUDGET_S / 2:
             truncated = True
             break
         page += 1
 
     def _info(cid):
+        if time.monotonic() > deadline:
+            return {"ok": False, "error": "time budget spent"}
         try:
             return _slack_get("conversations.info", {"channel": cid}, headers, cookies)
         except Exception as ex:
             return {"ok": False, "error": type(ex).__name__}
 
-    ids = list(recent)
+    ids = list(recent)  # newest message first (search sorts so): the budget checks those first
     with ThreadPoolExecutor(max_workers=SLACK_INFO_WORKERS) as pool:
         infos = dict(zip(ids, pool.map(_info, ids)))
 
@@ -1061,7 +1070,7 @@ def _slack_unreads_without_counts(channels, headers, cookies):
             f"{len(ids)} conversations with messages in the last {SLACK_UNREAD_WINDOW_DAYS} days; "
             f"older unreads and thread replies are not seen._")
     if truncated:
-        note += f" _Search stopped at {SLACK_SEARCH_MAX_PAGES} pages, so the window is shorter than that._"
+        note += f" _Search stopped after {page} page(s), so the window is shorter than that._"
     if failed:
         note += f" _Could not check {sum(failed.values())} of them: {failures}._"
     return counted, note
@@ -1086,7 +1095,7 @@ def _slack_fix_hint():
                 "`invalid_auth` / `token_revoked` / `account_inactive` → reinstall the app to the workspace and "
                 f"save its new user token in {SLACK_TOKENS_PATH}. `missing_scope` → add the scope named above to "
                 "the app's user token scopes and reinstall (unreads need `search:read` and the `*:read` "
-                "conversation scopes; the recap needs the `*:history` ones). `ratelimited` → run again in a minute.")
+                "conversation scopes; the recap needs the `*:history` ones). `ratelimited`, `time budget spent` or a timeout → Slack was slow; run again in a minute.")
     if token.startswith("xoxb-"):
         return ("This is a bot token (xoxb-): it sees only the conversations the bot is in and cannot search, "
                 "so it cannot read your unreads. Use the app's user token (xoxp-) instead.")
@@ -1100,7 +1109,7 @@ def slack_unreads():
 
     token, headers, cookies = _slack_auth()
     channels = _slack_conversations(headers, cookies)
-    if any("unread_count" in c for c in channels):
+    if token.startswith("xoxc-") or any("unread_count" in c for c in channels):
         # Browser session token: the list carries the counts itself.
         counted = [(c, c["unread_count"]) for c in channels if c.get("unread_count", 0) > 0]
         note = ""
@@ -1373,7 +1382,8 @@ def run_pipeline(command_name):
                 timeout = 30 if key == "slack_recap" else 15
                 results[key] = future.result(timeout=timeout)
             except Exception as ex:
-                errors[key] = str(ex)
+                # A future timeout's str() is empty: say what it was.
+                errors[key] = str(ex) or f"{type(ex).__name__} — no answer within {timeout}s"
                 log(f"{key} failed: {ex}")
 
     # Build status

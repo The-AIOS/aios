@@ -33,6 +33,8 @@ fi
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 EXEC="${EXEC:-hooks/pipeline/pipeline-executor.py}"
+# The output carries ── and →; a Windows console (cp1252) would raise on them.
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 $PYBIN - "$EXEC" "$TMP" <<'PY'
@@ -215,6 +217,37 @@ reset(**dict(APP_ROUTES, **{"conversations.info": lambda p: {"ok": False, "error
 out, ex = run(mod.slack_unreads)
 check(ex is not None and "could not read Slack unreads" in str(ex),
       "when no conversation could be checked, it is an error", repr(out))
+
+print("── the no-counts path stays inside its time budget and says what it skipped ──")
+use_token("xoxp-app")
+reset(**dict(APP_ROUTES, **{"conversations.info": lambda p: (
+    Resp({"ok": False, "error": "ratelimited"}, status=429, headers={"Retry-After": "0"})
+    if p["channel"] == "D1" and len([c for c in called("conversations.info") if c["channel"] == "D1"]) == 1
+    else INFO[p["channel"]])}))
+out, ex = run(mod.slack_unreads)
+check(out is not None and "- Ana: 3 unread" in out, "a short Retry-After is waited out once and the call retried",
+      repr(out) if ex is None else repr(ex))
+
+reset(**dict(APP_ROUTES, **{"search.messages": lambda p: {"ok": True, "messages": {"matches": [], "paging": {"pages": 1}}}}))
+out, ex = run(mod.slack_unreads)
+check(out is not None and out.startswith("No unread conversations.") and "7 days" in out,
+      "no recent messages is 'no unreads' WITH the window it looked at", repr(out) if ex is None else repr(ex))
+
+def many_pages(params):
+    return {"ok": True, "messages": {"matches": [msg("C1", "105.0")], "paging": {"pages": 9}}}
+reset(**dict(APP_ROUTES, **{"search.messages": many_pages}))
+out, ex = run(mod.slack_unreads)
+check(len(called("search.messages")) == getattr(mod, "SLACK_SEARCH_MAX_PAGES", 5) and out is not None and "Search stopped after" in out,
+      "the search stops at its page cap and says the window is shorter",
+      f"{len(called('search.messages'))} calls; {out!r}")
+
+saved = getattr(mod, "SLACK_UNREADS_BUDGET_S", None)
+mod.SLACK_UNREADS_BUDGET_S = 0
+reset(**APP_ROUTES)
+out, ex = run(mod.slack_unreads)
+mod.SLACK_UNREADS_BUDGET_S = saved
+check(not called("conversations.info") and ex is not None and "time budget" in str(ex),
+      "a spent budget makes no more calls and fails naming the budget", repr(out) if ex is None else repr(ex))
 
 print("── a recap conversation that could not be read is reported, not dropped ──")
 use_token("xoxp-app")
