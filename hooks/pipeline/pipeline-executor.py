@@ -900,35 +900,61 @@ def google_tasks_list(creds_path, task_list_id):
     return f"{len(tasks)} open tasks:\n" + "\n".join(lines) if tasks else "No open tasks."
 
 
+SLACK_LIST_MAX_PAGES = 20  # conversations.list pages; a user token pages at ~100, far below `limit`
+
+
+def _slack_auth():
+    """(token, headers, cookies) from the Slack MCP's token file."""
+    if not SLACK_TOKENS_PATH.exists():
+        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
+    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
+    token = tokens.get("SLACK_TOKEN", "")
+    cookie = tokens.get("SLACK_COOKIE", "")
+    return token, {"Authorization": f"Bearer {token}"}, {"d": cookie}
+
+
+def _slack_get(method, params, headers, cookies, timeout=10):
+    """One Slack Web API GET, returning its JSON body."""
+    import requests
+    resp = requests.get(f"https://slack.com/api/{method}", params=params,
+                        headers=headers, cookies=cookies, timeout=timeout)
+    return resp.json()
+
+
+def _slack_conversations(headers, cookies):
+    """Every conversation the operator is IN, across all pages of conversations.list.
+
+    PAGINATED because a single call is not the whole list. The request asks for 200, but
+    Slack pages a user token far below that (measured: 149 conversations over two pages),
+    and the next page is only reachable through `response_metadata.next_cursor`. Reading
+    one page dropped the rest without a trace — unreads and recap alike.
+
+    MEMBERS ONLY because a user token also lists every public channel of the workspace,
+    joined or not (`is_member: false`). DMs and group DMs carry no `is_member`; they are
+    the operator's by construction.
+    """
+    convs, cursor = [], None
+    for _ in range(SLACK_LIST_MAX_PAGES):
+        params = {"types": "im,mpim,public_channel,private_channel",
+                  "limit": 200, "exclude_archived": "true"}
+        if cursor:
+            params["cursor"] = cursor
+        data = _slack_get("conversations.list", params, headers, cookies)
+        if not data.get("ok"):
+            raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
+        convs.extend(data.get("channels", []))
+        cursor = (data.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            break
+    return [c for c in convs if c.get("is_member", True)]
+
+
 def slack_unreads():
     """Fetch Slack unread conversations with batch user name resolution."""
     import requests
 
-    if not SLACK_TOKENS_PATH.exists():
-        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
-
-    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
-    token = tokens.get("SLACK_TOKEN", "")
-    cookie = tokens.get("SLACK_COOKIE", "")
-    headers = {"Authorization": f"Bearer {token}"}
-    cookies = {"d": cookie}
-
-    resp = requests.get(
-        "https://slack.com/api/conversations.list",
-        params={
-            "types": "im,mpim,public_channel,private_channel",
-            "limit": 200,
-            "exclude_archived": "true",
-        },
-        headers=headers,
-        cookies=cookies,
-        timeout=10,
-    )
-    data = resp.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
-
-    channels = data.get("channels", [])
+    token, headers, cookies = _slack_auth()
+    channels = _slack_conversations(headers, cookies)
     unreads = [c for c in channels if c.get("unread_count", 0) > 0]
 
     if not unreads:
@@ -970,14 +996,7 @@ def slack_daily_recap(channels_skip, timezone_name):
     import requests
     from datetime import timedelta
 
-    if not SLACK_TOKENS_PATH.exists():
-        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}")
-
-    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
-    token = tokens.get("SLACK_TOKEN", "")
-    cookie = tokens.get("SLACK_COOKIE", "")
-    headers = {"Authorization": f"Bearer {token}"}
-    cookies = {"d": cookie}
+    token, headers, cookies = _slack_auth()
 
     # Calculate today's start in the user's timezone
     zi = ZoneInfo(timezone_name)
@@ -985,17 +1004,8 @@ def slack_daily_recap(channels_skip, timezone_name):
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     oldest_ts = str(today_start.timestamp())
 
-    # Get all conversations to map names → IDs
-    resp = requests.get(
-        "https://slack.com/api/conversations.list",
-        params={"types": "im,mpim,public_channel,private_channel", "limit": 200, "exclude_archived": "true"},
-        headers=headers, cookies=cookies, timeout=10,
-    )
-    data = resp.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
-
-    all_channels = data.get("channels", [])
+    # Every conversation the operator is in (all pages, members only)
+    all_channels = _slack_conversations(headers, cookies)
 
     # All non-DM channels except skip list
     skip_set = set(channels_skip)
