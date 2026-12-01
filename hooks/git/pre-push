@@ -45,7 +45,9 @@ while IFS= read -r -t 5 _line; do REFS="$REFS$_line
 # cannot be computed, it refuses rather than guess. Nothing leaves: pre-push runs before git sends.
 top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 norm_url() { printf '%s' "$1" | sed -E 's#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-if [ -n "$top" ] && [ -f "$top/.aios-update" ] && [ "${AIOS_ALLOW_VAULT_PUSH:-0}" != "1" ]; then
+if [ -n "$top" ] && [ -f "$top/.aios-update" ] && [ "${AIOS_ALLOW_VAULT_PUSH:-0}" = "1" ]; then
+  echo "pre-push: AIOS_ALLOW_VAULT_PUSH=1, so the vault history guard is skipped for this push." >&2
+elif [ -n "$top" ] && [ -f "$top/.aios-update" ]; then
   declared="$(git config --get aios.vaultRemote 2>/dev/null || true)"
   if [ -z "$declared" ] || [ "$(norm_url "$declared")" != "$(norm_url "$remote_url")" ]; then
     while read -r _ local_sha remote_ref remote_sha; do
@@ -53,7 +55,9 @@ if [ -n "$top" ] && [ -f "$top/.aios-update" ] && [ "${AIOS_ALLOW_VAULT_PUSH:-0}
       printf '%s' "$local_sha" | grep -qE '^0+$' && continue          # a deletion sends no history
       have=""
       printf '%s' "${remote_sha:-0}" | grep -qE '^0+$' || { git cat-file -e "$remote_sha^{commit}" 2>/dev/null && have="^$remote_sha"; }
-      if ! touching="$(git rev-list "$local_sha" --not --remotes="$remote_name" $have -- vault/ 2>/dev/null)"; then
+      # `$have` goes BEFORE `--not`, which flips every rev after it: placed after, `^remote_sha` turned
+      # positive and counted the remote's own tip as leaving whenever no tracking ref covered it.
+      if ! touching="$(git rev-list "$local_sha" $have --not --remotes="$remote_name" -- vault/ 2>/dev/null)"; then
         touching="?"
       fi
       [ -n "$touching" ] || continue

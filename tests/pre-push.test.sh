@@ -89,6 +89,16 @@ git init -q --bare "$T/fork.git"; git -C "$V" remote add fork "$T/fork.git"
 AIOS_ALLOW_VAULT_PUSH=1 G -C "$V" push -q fork main 2>/dev/null; G -C "$V" fetch -q fork 2>/dev/null
 echo g > "$V/hooks/y.py"; G -C "$V" add -A; G -C "$V" commit -qm "framework only"
 [ "$(vh fork "$T/fork.git" "$(git -C "$V" rev-parse HEAD)" "$tip")" = 0 ] && ok "a framework-only commit on top of what the remote already has: allowed" || no "refused although nothing sent touches vault/" "$(cat "$T/vh.err")"
+# No tracking refs at all (a push to a URL, never fetched): what the remote already has is its own tip.
+git init -q --bare "$T/url.git"; had=$(git -C "$V" rev-parse HEAD)
+AIOS_ALLOW_VAULT_PUSH=1 G -C "$V" push -q "$T/url.git" main 2>/dev/null
+echo h > "$V/hooks/z.py"; G -C "$V" add -A; G -C "$V" commit -qm "framework only, again"
+[ "$(vh "$T/url.git" "$T/url.git" "$(git -C "$V" rev-parse HEAD)" "$had")" = 0 ] \
+  && ok "no tracking refs (a push to a URL): the remote's tip counts as had, so a framework-only commit goes" || no "the remote's own tip was counted as leaving" "$(cat "$T/vh.err")"
+# The escape hatch is used rarely and on purpose, and says so when it is.
+rc=$( (cd "$V" && printf 'refs/heads/main %s refs/heads/main %s\n' "$tip" "$Z" | AIOS_ALLOW_VAULT_PUSH=1 env -u CLAUDECODE "$HK" fork "$FORK" 2>"$T/vh.err"); echo $?)
+[ "$rc" = 0 ] && grep -F 'AIOS_ALLOW_VAULT_PUSH=1, so the vault history guard is skipped' "$T/vh.err" >/dev/null \
+  && ok "AIOS_ALLOW_VAULT_PUSH=1: allowed, and announced in one line" || no "escape hatch: rc=$rc" "$(cat "$T/vh.err")"
 # Not a vault (canonical ships a template vault/ and has no .aios-update): inert.
 C="$T/canonical"; mkdir -p "$C/vault"; ( cd "$C" && git init -q -b main . && echo t > vault/template.md && G add -A && G commit -qm t ) >/dev/null 2>&1
 [ "$( (cd "$C" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$Z" | env -u CLAUDECODE "$HK" fork "$FORK" 2>/dev/null); echo $?)" = 0 ] \
@@ -131,6 +141,26 @@ for u in git@github-vault:someone/my-vault.git ssh://git@github.com/someone/v.gi
     case "$got" in *"$want"*) ok "$sh · $u → $want" ;; *) no "$sh · $u gave '$got'" "expected '$want'" ;; esac
   done
 done
+
+# The remote checked is the one a bare `git push` uses: with origin = the framework and the branch's own
+# remote the backup, the step names the backup, never origin.
+git -C "$F/aios" remote remove origin 2>/dev/null
+git -C "$F/aios" remote add origin https://github.com/The-AIOS/aios.git; git -C "$F/aios" remote add backup https://github.com/someone/v
+git -C "$F/aios" config "branch.$(git -C "$F/aios" symbolic-ref --short -q HEAD).remote" backup
+for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  got=$(HOME="$F" PATH="$F/bin:$PATH" $sh -c "$STEP" 2>&1)
+  case "$got" in *"(backup = https://github.com/someone/v;"*) ok "$sh · branch.<b>.remote = backup, origin = framework: the step checks backup" ;; *) no "$sh · checked the wrong remote: '$got'" ;; esac
+done
+# A token in the push URL never reaches the transcript.
+git -C "$F/aios" remote set-url backup "https://someone:gh""p_NOTAREALTOKEN0000@github.com/someone/v"
+for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  got=$(HOME="$F" PATH="$F/bin:$PATH" $sh -c "$STEP" 2>&1)
+  case "$got" in *NOTAREALTOKEN*) no "$sh · the step printed the token: '$got'" ;; *"<redacted>@github.com/someone/v"*) ok "$sh · a token-bearing URL is printed redacted" ;; *) no "$sh · unexpected: '$got'" ;; esac
+done
+grep -F 'aios.vaultRemote "$(git -C "$HOME/aios" remote get-url --push <the remote named>)"' plugins/aios/commands/update.md >/dev/null \
+  && ok "the declare step takes the URL from git by the remote's name, never from the printed line" || no "the declare step still copies the printed URL"
 
 echo
 echo "── $PASS passed, $FAIL failed ──"
