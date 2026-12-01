@@ -216,6 +216,47 @@ out, ex = run(mod.slack_unreads)
 check(ex is not None and "could not read Slack unreads" in str(ex),
       "when no conversation could be checked, it is an error", repr(out))
 
+print("── a recap conversation that could not be read is reported, not dropped ──")
+use_token("xoxp-app")
+RECAP_LIST = paged_list([{"id": "C1", "name": "general", "is_member": True},
+                         {"id": "C2", "name": "ops", "is_member": True}])
+reset(**{
+    "conversations.list": RECAP_LIST,
+    "users.list": lambda p: USERS,
+    "conversations.history": lambda p: (
+        {"ok": True, "messages": [{"user": "U1", "text": "shipped"}]} if p["channel"] == "C1"
+        else {"ok": False, "error": "missing_scope"}),
+})
+out, ex = run(mod.slack_daily_recap, [], "UTC")
+out = out or repr(ex)
+check("shipped" in out and "missing_scope" in out and "1 of 2" in out,
+      "the readable conversation is shown and the unreadable one is counted", out)
+reset(**{
+    "conversations.list": RECAP_LIST,
+    "users.list": lambda p: USERS,
+    "conversations.history": lambda p: Resp({"ok": False, "error": "ratelimited"}, status=429, headers={"Retry-After": "60"}),
+})
+out, ex = run(mod.slack_daily_recap, [], "UTC")
+check(out is None or "No Slack activity" not in str(out),
+      "a recap whose every read failed does not say 'no activity'", repr(out))
+check(ex is not None and "ratelimited" in str(ex), "it is an error naming the cause", repr(ex))
+
+print("── the fix advice matches the token type ──")
+hint = getattr(mod, "_slack_fix_hint", None)
+if hint is None:
+    no("the fix advice is computed per token type", "no _slack_fix_hint: one fixed line sends every operator to Chrome")
+else:
+    use_token("xoxp-app"); h = hint()
+    check("Chrome" not in h and "browser" in h and "missing_scope" in h,
+          "an app user token is not sent to re-extract from Chrome", h)
+    use_token("xoxc-browser"); h = hint()
+    check("Chrome" in h, "a browser session token still gets the Chrome re-extraction advice", h)
+    use_token("xoxb-bot"); h = hint()
+    check("xoxp" in h and "Chrome" not in h, "a bot token is pointed at a user token", h)
+src = Path(EXEC).read_text(encoding="utf-8")
+check("Slack browser tokens expired" not in src,
+      "no fixed 'browser tokens expired' line is left in the output", "it fires for every token type")
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
 PY

@@ -1067,6 +1067,33 @@ def _slack_unreads_without_counts(channels, headers, cookies):
     return counted, note
 
 
+def _slack_fix_hint():
+    """What to do about a failed Slack read, for the kind of token on disk.
+
+    The one fix line used to send everyone to re-extract a browser session from Chrome.
+    For a Slack app's token that is the wrong work: nothing in a browser will change it.
+    Reads only the token's prefix.
+    """
+    try:
+        token = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8")).get("SLACK_TOKEN", "")
+    except Exception:
+        token = ""
+    if token.startswith("xoxc-"):
+        return ("Slack browser session expired or was rejected. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` "
+                "to re-extract tokens from Chrome.")
+    if token.startswith("xoxp-"):
+        return ("This is a Slack app user token (xoxp-); re-extracting from a browser does not apply. "
+                "`invalid_auth` / `token_revoked` / `account_inactive` → reinstall the app to the workspace and "
+                f"save its new user token in {SLACK_TOKENS_PATH}. `missing_scope` → add the scope named above to "
+                "the app's user token scopes and reinstall (unreads need `search:read` and the `*:read` "
+                "conversation scopes; the recap needs the `*:history` ones). `ratelimited` → run again in a minute.")
+    if token.startswith("xoxb-"):
+        return ("This is a bot token (xoxb-): it sees only the conversations the bot is in and cannot search, "
+                "so it cannot read your unreads. Use the app's user token (xoxp-) instead.")
+    return (f"Check the Slack token in {SLACK_TOKENS_PATH}, or run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` "
+            "to configure one.")
+
+
 def slack_unreads():
     """Fetch Slack unread conversations with batch user name resolution."""
     import requests
@@ -1162,19 +1189,16 @@ def slack_daily_recap(channels_skip, timezone_name):
     MAX_MSGS = 50
 
     def _fetch_channel(ch_id, label):
-        """Fetch today's messages from a single channel."""
+        """Today's messages from one conversation: (section or None, error or None)."""
         try:
-            hist = requests.get(
-                "https://slack.com/api/conversations.history",
-                params={"channel": ch_id, "oldest": oldest_ts, "limit": MAX_MSGS},
-                headers=headers, cookies=cookies, timeout=5,
-            )
-            hdata = hist.json()
+            hdata = _slack_get("conversations.history",
+                               {"channel": ch_id, "oldest": oldest_ts, "limit": MAX_MSGS},
+                               headers, cookies, timeout=5)
             if not hdata.get("ok"):
-                return None
+                return None, hdata.get("error", "unknown")
             msgs = hdata.get("messages", [])
             if not msgs:
-                return None
+                return None, None
             msg_lines = []
             for m in reversed(msgs):
                 user = all_user_names.get(m.get("user", ""), m.get("user", "unknown"))
@@ -1182,10 +1206,11 @@ def slack_daily_recap(channels_skip, timezone_name):
                 if text:
                     msg_lines.append(f"  [{user}] {text}")
             if msg_lines:
-                return f"### {label} ({len(msgs)} messages)\n" + "\n".join(msg_lines)
+                return f"### {label} ({len(msgs)} messages)\n" + "\n".join(msg_lines), None
         except Exception as ex:
             log(f"Failed to fetch {label}: {ex}")
-        return None
+            return None, type(ex).__name__
+        return None, None
 
     # Fetch all channels + DMs in parallel
     fetch_futures = {}
@@ -1194,25 +1219,39 @@ def slack_daily_recap(channels_skip, timezone_name):
         for ch in target_channels:
             ch_id = ch["id"]
             ch_name = ch.get("name", ch_id)
-            fetch_futures[f"#{ch_name}"] = fetch_pool.submit(_fetch_channel, ch_id, f"#{ch_name}")
+            fetch_futures[ch_id] = fetch_pool.submit(_fetch_channel, ch_id, f"#{ch_name}")
         for ch in dm_channels:
             ch_id = ch["id"]
             dm_user = all_user_names.get(ch.get("user", ""), ch.get("user", "unknown"))
-            fetch_futures[f"DM:{dm_user}"] = fetch_pool.submit(_fetch_channel, ch_id, f"DM: {dm_user}")
+            fetch_futures[ch_id] = fetch_pool.submit(_fetch_channel, ch_id, f"DM: {dm_user}")
 
-        sections = []
-        for label, fut in fetch_futures.items():
+        # A conversation that could not be read is COUNTED, not dropped. Dropping it made a
+        # recap whose every fetch failed (rate limit, missing scope) read "No Slack activity
+        # today" — the same silence #479 found in the unreads.
+        sections, failed = [], {}
+        for ch_id, fut in fetch_futures.items():
             try:
-                result = fut.result(timeout=10)
-                if result:
-                    sections.append(result)
+                result, err = fut.result(timeout=10)
             except Exception as ex:
-                log(f"Recap future {label} timed out or failed: {ex}")
+                log(f"Recap future {ch_id} timed out or failed: {ex}")
+                result, err = None, "timeout"
+            if result:
+                sections.append(result)
+            if err:
+                failed[err] = failed.get(err, 0) + 1
+
+    n_failed = sum(failed.values())
+    failures = ", ".join(f"{e} ×{n}" for e, n in sorted(failed.items()))
+    if fetch_futures and n_failed == len(fetch_futures):
+        raise RuntimeError(f"could not read the Slack recap: all {n_failed} conversations failed ({failures})")
+    tail = f"_Could not read {n_failed} of {len(fetch_futures)} conversations: {failures}._" if failed else ""
 
     if not sections:
+        if tail:
+            return f"No Slack activity today in the conversations that could be read. {tail}"
         return "No Slack activity today in monitored channels."
 
-    return "\n\n".join(sections)
+    return "\n\n".join(sections + ([tail] if tail else []))
 
 
 def run_pipeline(command_name):
@@ -1442,7 +1481,7 @@ def run_pipeline(command_name):
     elif "slack" in errors:
         lines.extend(["## Slack Unreads",
                        f"❌ FAILED: {errors['slack']}",
-                       "Fix: Slack browser tokens expired. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to re-extract tokens from Chrome.", ""])
+                       f"Fix: {_slack_fix_hint()}", ""])
 
     # Slack daily recap (close-day only)
     if "slack_recap" in results:
@@ -1452,7 +1491,7 @@ def run_pipeline(command_name):
     elif "slack_recap" in errors:
         lines.extend(["## Slack Daily Recap",
                        f"❌ FAILED: {errors['slack_recap']}",
-                       "Fix: same as Slack Unreads — check tokens.", ""])
+                       f"Fix: {_slack_fix_hint()}", ""])
 
     lines.extend(["## Pipeline Status", *status, f"Total: {elapsed:.1f}s"])
 
