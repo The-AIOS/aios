@@ -135,6 +135,87 @@ fetched = {p["channel"] for p in called("conversations.history")}
 check("C2" in fetched, "the recap reads a conversation on page 2", sorted(fetched))
 check("C9" not in fetched, "the recap does not read a channel the operator never joined", sorted(fetched))
 
+print("── a browser session token is read exactly as before: counts from the list, nothing else ──")
+use_token("xoxc-browser")
+reset(**{
+    "conversations.list": paged_list([
+        {"id": "C1", "name": "general", "is_member": True, "unread_count": 2},
+        {"id": "D1", "is_im": True, "user": "U1", "unread_count": 1},
+        {"id": "C2", "name": "quiet", "is_member": True, "unread_count": 0},
+    ]),
+    "users.list": lambda p: USERS,
+})
+out, ex = run(mod.slack_unreads)
+check(out == "2 conversations with unreads:\n- general: 2 unread\n- Ana: 1 unread",
+      "same output as before for a browser token", repr(out) if ex is None else repr(ex))
+check(not called("search.messages") and not called("conversations.info") and not called("auth.test"),
+      "no search, info or auth call is made for a browser token", [m for m, _ in CALLS])
+
+print("── an app user token (no unread_count in the list) still reports unreads ──")
+use_token("xoxp-app")
+APP_LIST = paged_list(
+    [{"id": "C1", "name": "general", "is_member": True},
+     {"id": "C2", "name": "quiet", "is_member": True},
+     {"id": "CX", "name": "outsiders", "is_member": False}],
+    [{"id": "D1", "is_im": True, "user": "U1"}],
+)
+def msg(cid, ts, user="U1", reply=False):
+    link = f"https://x.slack.com/archives/{cid}/p{ts}" + (f"?thread_ts=100.0&cid={cid}" if reply else "")
+    return {"channel": {"id": cid}, "ts": ts, "user": user, "permalink": link}
+SEARCH_PAGES = [
+    [msg("C1", "105.0"), msg("C1", "106.0", user="UME"), msg("C1", "107.0", reply=True),
+     msg("C1", "103.0"), msg("D1", "200.0"), msg("CX", "300.0")],
+    [msg("C1", "108.0")],
+]
+def search(params):
+    i = int(params.get("page", 1)) - 1
+    return {"ok": True, "messages": {"matches": SEARCH_PAGES[i], "paging": {"pages": len(SEARCH_PAGES)}}}
+INFO = {
+    "C1": {"ok": True, "channel": {"id": "C1", "last_read": "104.0"}},
+    "D1": {"ok": True, "channel": {"id": "D1", "last_read": "150.0", "unread_count": 3, "unread_count_display": 3}},
+}
+APP_ROUTES = {
+    "conversations.list": APP_LIST,
+    "auth.test": lambda p: {"ok": True, "user_id": "UME"},
+    "search.messages": search,
+    "conversations.info": lambda p: INFO.get(p["channel"], {"ok": False, "error": "channel_not_found"}),
+    "users.list": lambda p: USERS,
+}
+reset(**APP_ROUTES)
+out, ex = run(mod.slack_unreads)
+check(ex is None, "app-token unreads run", repr(ex))
+out = out or ""
+check(not out.startswith("No unread"), "real unreads are not reported as none", out)
+check("- Ana: 3 unread" in out, "a DM uses the count conversations.info gives it", out)
+check("- general: 2 unread" in out,
+      "a channel counts others' top-level messages newer than last_read, across search pages", out)
+check(out.startswith("2 conversations with unreads"), "only conversations with unreads are listed", out)
+check(f"{mod.SLACK_UNREAD_WINDOW_DAYS} days" in out if hasattr(mod, "SLACK_UNREAD_WINDOW_DAYS") else False,
+      "the output names the window it could see", out)
+info_ids = sorted(p["channel"] for p in called("conversations.info"))
+check(info_ids == ["C1", "D1"],
+      "conversations.info runs only on joined conversations with recent messages", info_ids)
+
+print("── when the app-token path cannot tell, it says so instead of 'no unreads' ──")
+reset(**dict(APP_ROUTES, **{"search.messages": lambda p: {"ok": False, "error": "missing_scope", "needed": "search:read"}}))
+out, ex = run(mod.slack_unreads)
+check(out is None or not str(out).startswith("No unread"), "a failed search is not reported as no unreads", repr(out))
+check(ex is not None and "could not read Slack unreads" in str(ex) and "search:read" in str(ex),
+      "the failure names itself and the missing scope", repr(ex))
+
+reset(**dict(APP_ROUTES, **{"conversations.info": lambda p: (
+    Resp({"ok": False, "error": "ratelimited"}, status=429, headers={"Retry-After": "30"}) if p["channel"] == "D1"
+    else INFO[p["channel"]])}))
+out, ex = run(mod.slack_unreads)
+out = out or repr(ex)
+check("- general: 2 unread" in out and "ratelimited" in out,
+      "a conversation that could not be checked is reported, the rest still are", out)
+
+reset(**dict(APP_ROUTES, **{"conversations.info": lambda p: {"ok": False, "error": "missing_scope"}}))
+out, ex = run(mod.slack_unreads)
+check(ex is not None and "could not read Slack unreads" in str(ex),
+      "when no conversation could be checked, it is an error", repr(out))
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
 PY
