@@ -51,6 +51,33 @@ case "$(run "$T/never")" in "backup: stale (origin, 9d)") ok "a remote never pus
 cp -R "$T/none" "$T/none-before"; run "$T/none" >/dev/null
 [ -z "$(git -C "$T/none" remote)" ] && diff -rq "$T/none" "$T/none-before" >/dev/null && ok "it never creates a remote or changes the vault" || no "the probe changed the vault"
 
+echo "── the opt-out silences reminders, never a push that publishes (#463 review) ──"
+vault "$T/opt-fw"; printf -- '- **Vault backup:** none (Time Machine)\n' > "$T/opt-fw/USER.md"; G -C "$T/opt-fw" remote add origin https://github.com/The-AIOS/aios.git
+[ "$(run "$T/opt-fw")" = "backup: framework-origin (origin)" ] && ok "opted out, push remote = the framework: still warned" || no "opt-out hid the framework warning: $(run "$T/opt-fw")"
+vault "$T/opt-pub"; printf -- '- **Vault backup:** none (Time Machine)\n' > "$T/opt-pub/USER.md"; G -C "$T/opt-pub" remote add origin https://github.com/someone/my-vault.git
+[ "$(GH_PRIVATE=false run "$T/opt-pub")" = "backup: public (origin)" ] && ok "opted out, a public GitHub remote: still warned" || no "opt-out hid the public warning: $(GH_PRIVATE=false run "$T/opt-pub")"
+vault "$T/opt-stale" 20; printf -- '- **Vault backup:** none (Time Machine)\n' > "$T/opt-stale/USER.md"; git init -q --bare "$T/opt-stale.git"; G -C "$T/opt-stale" remote add origin "$T/opt-stale.git"
+[ "$(run "$T/opt-stale")" = "backup: opted-out" ] && ok "opted out and stale: the reminder stays silent" || no "opted out, stale: $(run "$T/opt-stale")"
+
+echo "── where pushes land: the upstream by its own name, and a remote never pushed to ──"
+vault "$T/renamed" 20; git init -q --bare "$T/renamed.git"; G -C "$T/renamed" remote add origin "$T/renamed.git"
+G -C "$T/renamed" push -q origin main:backup 2>/dev/null; G -C "$T/renamed" branch -q --set-upstream-to=origin/backup main 2>/dev/null
+G -C "$T/renamed" config push.default upstream
+[ "$(run "$T/renamed")" = "backup: ok" ] && ok "upstream named differently (main -> backup), all of it pushed: ok" || no "renamed upstream counted as unpushed: $(run "$T/renamed")"
+vault "$T/cloned" 300; git init -q --bare "$T/fw.git"; G -C "$T/cloned" remote add upstream "$T/fw.git"; G -C "$T/cloned" push -q upstream main 2>/dev/null
+echo mine >> "$T/cloned/note.md"; G -C "$T/cloned" add -A; G -C "$T/cloned" commit -qm today
+git init -q --bare "$T/mine.git"; G -C "$T/cloned" remote add origin "$T/mine.git"; G -C "$T/cloned" config remote.pushDefault origin
+case "$(run "$T/cloned")" in "backup: stale (origin, 300d)") no "a vault cloned from the framework counted the framework's 300-day history as unbacked" ;; "backup: ok") ok "configured, never pushed, only today's own commit new: not 300 days stale" ;; *) no "cloned: $(run "$T/cloned")" ;; esac
+
+echo "── a slow gh cannot stall /today ──"
+cat > "$T/bin-slow-gh" <<'SH'
+#!/bin/sh
+sleep 30; echo false
+SH
+mkdir -p "$T/slow"; cp "$T/bin-slow-gh" "$T/slow/gh"; chmod +x "$T/slow/gh"
+s=$(date +%s); out=$(AIOS_VAULT="$T/pub" AIOS_BACKUP_GH_TIMEOUT=2 PATH="$T/slow:$PATH" bash "$P"); e=$(( $(date +%s) - s ))
+[ "$e" -le 6 ] && [ "$out" != "backup: public (origin)" ] && ok "a gh that hangs is cut off (${e}s), and its silence is not read as public" || no "slow gh: ${e}s, '$out'"
+
 echo "── /today runs this script, and renders every warning it can print ──"
 TD="$ROOT/plugins/aios/commands/today.md"
 grep -F 'hooks/pipeline/vault-backup.sh' "$TD" >/dev/null && ok "/today's data step calls the script" || no "/today does not call vault-backup.sh"
