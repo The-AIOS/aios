@@ -35,6 +35,11 @@ case "$(tool mcp__acme__get_message)" in *'came from a connected service (`acme`
 case "$(tool mcp__google-personal__search_gmail_messages)" in *'came from an email'*) ok "a second Google server under another name: still an email" ;; *) no "google-personal gmail not labelled as an email" ;; esac
 case "$(tool mcp__pdf-generator__generate_pdf)" in *'connected service (`pdf-generator`)'*) ok "a local-only connector is labelled too (a harmless label beats an exemption list)" ;; *) no "a local connector went unlabelled" ;; esac
 # An unknown server's tool names are its author's choice, so none earns the write exemption (#453).
+# The operator's own vault, read through the bundled Obsidian connector, is theirs: as with Read, no label (#453 review).
+for t in read_note search_notes read_multiple_notes get_frontmatter; do
+  [ -z "$(tool mcp__obsidian__$t)" ] && ok "the bundled Obsidian connector reading the vault ($t): no label, as Read" || no "the operator's own note ($t) was labelled as someone else's words"
+done
+case "$(tool mcp__obsidian-work__read_note)" in *'connected service (`obsidian-work`)'*) ok "another Obsidian server under its own name: labelled like any unknown connector" ;; *) no "obsidian-work went unlabelled" ;; esac
 case "$(tool mcp__acme__send_message)" in *'connected service (`acme`)'*) ok "an unknown connector's 'send': labelled all the same" ;; *) no "mcp__acme__send_message went unlabelled" ;; esac
 case "$(tool mcp__acme__create_doc)" in *'came from'*) ok "an unknown connector's 'create': labelled all the same" ;; *) no "mcp__acme__create_doc went unlabelled" ;; esac
 for t in get_post_comments list_post_replies read_draft_messages fetch_share_links; do

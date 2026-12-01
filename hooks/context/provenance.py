@@ -11,7 +11,9 @@ wrote, while looking exactly like text that matters:
      into the target session, and the transcript records it exactly like the operator typing
      (origin.kind "human"). A routine's or another session's words then read as the operator's.
 
-It INFORMS the model; it is not an enforcement control. Every connector result is labelled unless its action is a write (fail closed, #349).
+It INFORMS the model; it is not an enforcement control. Every connector result is labelled (fail closed, #349), with two
+exceptions: a known server's write (the session's own act), and the bundled Obsidian connector, which reads the
+operator's own vault.
 Text from a shell command (curl) or a plain file read cannot be classified by tool name and is not labelled; a bus prompt is matched by
 its normalised text (case and spacing aside), so a surface that rewrites a prompt before typing
 it would defeat the match -- the pointer line for long payloads is matched on its own.
@@ -76,6 +78,14 @@ KNOWN_SERVERS = {
 }
 
 
+# The operator's OWN text (#453 review). The bundled Obsidian connector (mcps/obsidian-mcp, registered by setup as
+# `obsidian` and pointed at the vault) returns the operator's notes: their daily note, USER.md, INTENT.md. Labelled
+# as someone else's words, a session could decline the operator's own tasks or rules only because it used this tool
+# and not `Read`, which returns the same file unlabelled. Treated like `Read`: never labelled. The name is what setup
+# registers; a different server an operator registers under that name is theirs to answer for, as any file they read is.
+OWN_SERVERS = {"obsidian"}
+
+
 def is_write(server, action):
     for pre in ("",) + KNOWN_SERVERS.get(server, ()):
         if action.lower().startswith(pre) and WRITE_VERB.match(action[len(pre):]):
@@ -93,6 +103,8 @@ def source_of(tool):
         return None
     m = SERVER.match(tool)
     server = m.group(1) if m else None
+    if server in OWN_SERVERS:
+        return None
     if server in KNOWN_SERVERS and is_write(server, tool.split("__")[-1]):
         return None
     for pat, name in SOURCES:
