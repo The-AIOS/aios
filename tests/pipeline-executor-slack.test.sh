@@ -120,7 +120,8 @@ check(ex is None, "browser-token unreads run", repr(ex))
 out = out or ""
 check("- Ana: 1 unread" in out, "a conversation on page 2 is read", out)
 check("outsiders" not in out, "a public channel the operator never joined is ignored", out)
-check(out.startswith("2 conversations with unreads"), "the count covers both pages and nothing else", out)
+check(out == "2 conversations with unreads:\n- general: 2 unread\n- Ana: 1 unread",
+      "the list is both pages and nothing else", repr(out))
 
 print("── the recap fetches history only from joined conversations, on every page ──")
 reset(**{
