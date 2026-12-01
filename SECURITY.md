@@ -15,11 +15,11 @@ Four words, one sentence each, because everything below uses them:
 - **Boundary**: a control that holds even against a session that has been talked into misbehaving.
 - **Heuristic**: a control that helps a session that is honest but wrong.
 
-**The boundary is what Claude Code and your operating system enforce, and nothing else.**
+**The boundary is what Claude Code, your operating system, your git host and a verified signature enforce, and nothing else.**
 
 - **Claude Code's permission rules** (`deny`, `ask`), and for a headless run its tool list with `--permission-mode` (without it the list is advisory), as you configured them.
 - **Its OS sandbox, which covers Bash only.** MCP servers, hooks and the processes the AIOS App starts run outside it, with your account's full reach. Check yours with `/sandbox`.
-- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), cannot be talked into anything, **unless that session can write to `~/.aios/spawn-inbox/`**: the bus delivers what is written there to every live session, including one that holds the connector, where only a provenance label (a heuristic, below) stands between. For a contained worker, deny it Write on that folder.
+- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), is out of that session's reach only once your settings close two ways around it. **Its token**: connector tokens sit on your disk, readable by whatever runs as you (below), so a session that can `Read` that file, or run Bash outside the sandbox, can use the connector anyway. **The bus**: a session that can write to `~/.aios/spawn-inbox/` gets a prompt typed into any live session it names, including one that holds the connector, where only a provenance label (a heuristic, below) stands between. For a contained worker, deny it `Read` on the token files, Bash outside the sandbox, and `Write` on that folder.
 - **Your OS user account**: a session can reach what you can, and no more.
 - **Your git host's own rules** for what lives there (for example, blocking force pushes to `main`), which hold for every machine and every session.
 - **Signature checks, where they exist**: the AIOS App for macOS and Windows is signed (and notarized on macOS), and its updater verifies the signature. **Framework updates are not signed**: `/aios:update` pulls from GitHub over TLS, so the boundary there is your trust in that repository and its maintainers' accounts (signed release tags are planned, #348). AIOS Glass comes from Open VSX on the same terms.
