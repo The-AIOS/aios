@@ -97,7 +97,7 @@ Say `spawn {name}` to launch a named tab dedicated to that role, or `/agent {nam
 
 **Example:** `spawn lawyer "review NDA at ~/code/contracts/2026-03-mutual-nda.docx"` opens a new tab with the lawyer hat pre-loaded and the task primed as the first prompt.
 
-**Killing a spawned worker:** `spawn-kill {name}` cleanly terminates the worker — atomic process-group kill + closes the Terminal window (macOS). Avoids the orphan-Claude + "terminate?" modal pitfalls of SIGTERM or Cmd+W. Both `spawn` and `spawn-kill` are installed by `hooks/claude-identity/install-wrappers.sh`.
+**Killing a spawned worker:** `spawn-kill {name}` closes the session whose registry name is exactly `{name}` — its process group gets SIGTERM, then SIGKILL after 5 s if still up — and closes the Terminal window (macOS). Signalling the whole group keeps the respawn loop from re-launching it and avoids Cmd+W's "terminate?" modal. Both `spawn` and `spawn-kill` are installed by `hooks/claude-identity/install-wrappers.sh`.
 
 ---
 

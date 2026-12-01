@@ -50,6 +50,17 @@ printf -- '- [ ] keep going [[phase plan|the plan]]\n' > "$T/daily/01 - calendar
 out=$(run daily)
 [ "$out" = "unfinished-work: none" ] && ok "daily-note task → silent" || no "flagged despite a daily task: '$out'"
 
+echo "-- a daily note dated in the future is not today's: /7plan writes skeletons ahead --"
+mkdir -p "$T/daily/01 - calendar/2999-01"
+printf -- '- [ ] a planned day, nothing about the plan\n' > "$T/daily/01 - calendar/2999-01/2999-01-04.md"
+out=$(run daily)
+[ "$out" = "unfinished-work: none" ] && ok "a future note does not replace the newest note up to today" \
+  || no "read a future daily note instead of today's: '$out'" "/7plan's skeletons hide every task the real newest note holds"
+today=$(date +%F); mkdir -p "$T/daily/01 - calendar/${today%-*}"
+printf -- '- [ ] today, nothing about the plan\n' > "$T/daily/01 - calendar/${today%-*}/$today.md"
+out=$(run daily)
+case "$out" in *"reflections/phase plan.md"*) ok "CONTROL: today's own note counts as the newest" ;; *) no "today's note was not read: '$out'" ;; esac
+
 echo "-- CONTROL: closed statuses, quoted values and no frontmatter are ignored --"
 mk closed; note closed a merged; note closed b '"done"'; printf 'no frontmatter\nstatus: draft\n' > "$T/closed/00 - notes/reflections/c.md"
 out=$(run closed)
@@ -86,6 +97,25 @@ case "$out" in *"reflections/plan.md"*) ok "a prefix-only link still reports the
 printf -- '- [ ] ship it → [[plan#phase 2]]\n' > "$T/prefix/00 - notes/projects/p.md"
 out=$(run prefix)
 [ "$out" = "unfinished-work: none" ] && ok "CONTROL: [[plan#heading]] is a link to plan" || no "a heading link was not counted: '$out'"
+
+echo "-- a link by the note's path counts, not only by its basename --"
+mk pathlink; mkdir -p "$T/pathlink/00 - notes/reflections/books/one"
+printf -- '---\nstatus: draft\n---\nbody\n' > "$T/pathlink/00 - notes/reflections/books/one/_index.md"
+printf -- '- [ ] next chapter [[reflections/books/one/_index|the book]]\n' > "$T/pathlink/00 - notes/projects/p.md"
+out=$(run pathlink)
+[ "$out" = "unfinished-work: none" ] && ok "[[reflections/books/one/_index|…]] links the note" || no "a path link was not counted: '$out'" "Obsidian writes a path when basenames collide"
+printf -- '- [ ] next chapter [[00 - notes/reflections/books/one/_index#ch 2]]\n' > "$T/pathlink/00 - notes/projects/p.md"
+out=$(run pathlink)
+[ "$out" = "unfinished-work: none" ] && ok "a vault-root path with a heading links the note" || no "a full vault path was not counted: '$out'"
+printf -- '- [ ] next chapter [[one/_index]]\n' > "$T/pathlink/00 - notes/projects/p.md"
+out=$(run pathlink)
+[ "$out" = "unfinished-work: none" ] && ok "a shorter trailing path links the note" || no "a partial path was not counted: '$out'"
+printf -- '- [ ] next chapter [[books/two/_index]]\n' > "$T/pathlink/00 - notes/projects/p.md"
+out=$(run pathlink)
+case "$out" in *"reflections/books/one/_index.md"*) ok "CONTROL: a path to ANOTHER folder's _index does not count" ;; *) no "[[books/two/_index]] counted for books/one/_index: '$out'" ;; esac
+printf -- '- [ ] next chapter [[ne/_index]]\n' > "$T/pathlink/00 - notes/projects/p.md"
+out=$(run pathlink)
+case "$out" in *"reflections/books/one/_index.md"*) ok "CONTROL: a path matches whole folder names, never a partial one" ;; *) no "[[ne/_index]] counted for one/_index: '$out'" ;; esac
 
 echo
 echo "-- $PASS passed, $FAIL failed --"
