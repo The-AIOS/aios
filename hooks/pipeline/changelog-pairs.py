@@ -36,9 +36,11 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 KNOWN = ("aios-app", "aios-glass")
-ITEM = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*) ≥ (\d+\.\d+\.\d+)$")
+# Digits are ASCII [0-9], never \d: Python's \d also matches ١ or ０, which the App's JavaScript reader
+# rejects, and one grammar must read the same in both (#467 review).
+ITEM = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*) ≥ ([0-9]+\.[0-9]+\.[0-9]+)$")
 LINE = re.compile(r"^`pairs: (.+)`$")
-HEADING = re.compile(r"^## (?:\[?Unreleased\]?|(\d{4}-\d{2}-\d{2})\b.*)$", re.I)
+HEADING = re.compile(r"^## (?:\[?Unreleased\]?|([0-9]{4}-[0-9]{2}-[0-9]{2})\b.*)$", re.I)
 
 
 def parse_line(text):
@@ -108,7 +110,7 @@ def resolve(text, entry=None, log=lambda m: print("changelog-pairs: " + m, file=
 def vtuple(v):
     """A surface's own version, ordered as semver orders it: a pre-release (0.18.2-beta.1) sorts below
     its release (0.18.2), so a beta never reads as satisfying the release it precedes."""
-    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(-.+)?$", v or "")
+    m = re.match(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(-.+)?$", v or "")
     if not m:
         return None
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1)

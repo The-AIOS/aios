@@ -9,6 +9,8 @@
     {"line": "`pairs: aios-app ≥ 0.18.2-beta.1`", "valid": false, "why": "a pre-release version"},
     {"line": "`pairs: aios-app ≥ 0.18`", "valid": false, "why": "not x.y.z"},
     {"line": "`pairs: aios-app ≥ v0.18.1`", "valid": false, "why": "a v prefix"},
+    {"line": "`pairs: aios-app ≥ ١.18.1`", "valid": false, "why": "a non-ASCII digit (Arabic-Indic one): digits are ASCII 0-9 in every reader"},
+    {"line": "`pairs: aios-app ≥ ０.18.1`", "valid": false, "why": "a fullwidth digit: digits are ASCII 0-9 in every reader"},
     {"line": "`pairs: aios-app ≥ 0.18.1 · aios-app ≥ 0.18.2`", "valid": false, "why": "a surface named twice"},
     {"line": "`pairs: aios-app  ≥ 0.18.1`", "valid": false, "why": "two spaces before ≥"},
     {"line": "`pairs: aios-app ≥0.18.1`", "valid": false, "why": "no space after ≥"},
