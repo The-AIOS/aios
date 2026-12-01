@@ -142,16 +142,16 @@ def classify(entry, tool, pkg, pin, also):
         if "--from" in args and args.index("--from") + 1 < len(args):
             i = args.index("--from") + 1
             spec = args[i]
-            m = re.match(r"^%s(?:==|@)(.*)$" % re.escape(pkg), spec)
+            m = re.match(r"^%s(==|@|>=|<=|~=|!=|>|<)(.*)$" % re.escape(pkg), spec)
             if m or spec == pkg:
-                found = (i, m.group(1) if m else "")
+                found = (i, "" if not m else (m.group(2) if m.group(1) in ("==", "@") else m.group(1) + m.group(2)))
         else:
             for i, a in enumerate(args):
                 if a.startswith("-"):
                     continue
-                m = re.match(r"^%s(?:==|@)(.*)$" % re.escape(pkg), a)
+                m = re.match(r"^%s(==|@|>=|<=|~=|!=|>|<)(.*)$" % re.escape(pkg), a)
                 if m or a == pkg:
-                    found = (i, m.group(1) if m else "")
+                    found = (i, "" if not m else (m.group(2) if m.group(1) in ("==", "@") else m.group(1) + m.group(2)))
                 break
     if not found:
         return "other", -1, ""

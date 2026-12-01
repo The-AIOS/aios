@@ -216,6 +216,17 @@ gw '["--from","workspace-mcp==2.7.0","workspace-mcp","--single-user"]'
 case "$(GW --apply)" in *"! own  user"*"2.7.0"*) ok "an exact version the operator chose (2.7.0): left alone, reported" ;; *) no "uvx own: $(GW)" ;; esac
 gw '["workspace-mcp@2.6","--single-user"]'
 case "$(GW)" in *"pin   user  was: 2.6"*) ok "uvx workspace-mcp@2.6 (a range): floating" ;; *) no "uvx range: $(GW)" ;; esac
+for spec in '"--from","workspace-mcp@git+https://example.com/me/fork.git","workspace-mcp"' '"--from","workspace-mcp==2.9.0rc1","workspace-mcp"'; do
+  gw "[$spec,\"--single-user\"]"
+  out=$(GW --apply)
+  case "$out" in *"! own  user"*) ok "uvx $(printf '%s' "$spec" | cut -d, -f2): the operator's, never rewritten" ;; *) no "uvx $spec was not left alone: $out" ;; esac
+done
+gw '["--from","workspace-mcp>=2.0","workspace-mcp"]'
+case "$(GW)" in *"pin   user  was: >=2.0"*) ok "uvx --from workspace-mcp>=2.0 (a range): floating, moved to the pin" ;; *) no "uvx range op: $(GW)" ;; esac
+FG="$T/fwg"; mkdir -p "$FG/mcps/google-workspace-mcp"
+printf '{"id":"google-workspace","register":{"command":"uvx","args":["--from","workspace-mcp==2.8.*","workspace-mcp"]}}' > "$FG/mcps/google-workspace-mcp/connector.json"
+out=$(python3 "$H" google-workspace --framework "$FG" --vault "$HOME/aios" 2>&1); rc=$?
+[ "$rc" != 0 ] && case "$out" in *"pins no exact version"*) true ;; *) false ;; esac && ok "connector.json on ==2.8.* is refused as a pin" || no "==2.8.* accepted: rc=$rc $out"
 fixture '["-y","'$PKG'@0.8.2","/v"]' ''; gw '["workspace-mcp","--single-user"]'
 out=$(bash -c "$BLK" 2>&1 | grep -v ': none$')
 case "$out" in "google-workspace: pin   user  was: no version") ok "Step 6.86 finds a floating uvx registration too" ;; *) no "Step 6.86 with uvx printed: $out" ;; esac
