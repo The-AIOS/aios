@@ -151,14 +151,24 @@ function Test-LinkShown {
   return [bool](Get-Content $Tracker -ErrorAction SilentlyContinue | Where-Object { $_ -match '^star-link=shown' })
 }
 
+# The tracker is read by bash and Python as UTF-8 with LF, `repo=` at the start of line 1.
+# Windows PowerShell 5.1's Set-Content -Encoding UTF8 writes a BOM and CRLF, so after any rewrite
+# here `^repo=` stopped matching and a `\r` stayed on every value (#460). Write it as they do, to
+# the resolved path (.NET resolves a relative one against another directory than PowerShell's).
+function Write-Tracker([string[]]$Lines) {
+  $p = (Resolve-Path -LiteralPath $Tracker).ProviderPath
+  [System.IO.File]::WriteAllText($p, (($Lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
+}
+
 function Set-Shown {
   if (-not (Test-Path $Tracker)) {
     Write-Error "aios-star-check: no tracker at $Tracker -- nothing recorded"; exit 0
   }
   if (Test-LinkShown) { 'already recorded'; exit 0 }
-  $kept = Get-Content $Tracker | Where-Object { $_ -notmatch '^star-link=' }
+  # @(): a one-line tracker reads back as a string, and += would then glue the new line onto it.
+  $kept = @(Get-Content $Tracker | Where-Object { $_ -notmatch '^star-link=' })
   $kept += "star-link=shown:$(Get-Date -Format 'yyyy-MM-dd')"
-  Set-Content -Path $Tracker -Value $kept -Encoding UTF8
+  Write-Tracker $kept
   'recorded: star-link=shown -- the links will not be shown again'
   exit 0
 }
@@ -180,9 +190,9 @@ function Set-Decline {
   if ((Get-DeclineState) -eq 0) { 'already recorded'; exit 0 }
   # Writes ONLY the star-ask= line; never hash=, synced= or repo=. /aios:update owns hash=,
   # and hand-bumping it past un-pulled commits is what permanently orphans content.
-  $kept = Get-Content $Tracker | Where-Object { $_ -notmatch '^star-ask=' }
+  $kept = @(Get-Content $Tracker | Where-Object { $_ -notmatch '^star-ask=' })
   $kept += "star-ask=declined:$(Get-Date -Format 'yyyy-MM-dd')"
-  Set-Content -Path $Tracker -Value $kept -Encoding UTF8
+  Write-Tracker $kept
   'recorded: star-ask=declined -- this will not be asked again'
   exit 0
 }
