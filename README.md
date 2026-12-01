@@ -40,7 +40,7 @@ Claude first offers the [AIOS App](https://github.com/The-AIOS/aios-app/releases
 
 > **What it is.** A nature-inspired learning system your AI works inside: your context, your rules, your rituals, built to understand how you think, work and want to succeed. It remembers and never stops learning about you and your business. Not a second brain. Yours, amplified.
 >
-> **What it does.** It turns AI from a chat you prompt into an agentic team of A-players you orchestrate: many sessions side by side, each loading the right context, working by one culture, taking initiative, and cryptographically contained within your rules.
+> **What it does.** It turns AI from a chat you prompt into an agentic team of A-players you orchestrate: many sessions side by side, each loading the right context, working by one culture, taking initiative, and contained by the rules you set and the permissions Claude Code enforces.
 
 The AIOS turns AI into a team — a legal you, an accountant you, a marketing you, a software engineer you. You can run them all and be their orchestrator, or let one AI co-worker run the rest as your chief of staff who never sleeps and absorbs the coordination overhead with the best agentic culture.
 
