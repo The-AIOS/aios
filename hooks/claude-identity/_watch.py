@@ -35,7 +35,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _accounts  # noqa: E402
-from _fs import blob_token_state, pid_alive as _pid_alive, seat_generation, write_json_atomic  # noqa: E402
+from _fs import (blob_token_state, claude_json_path, config_dir, pid_alive as _pid_alive,  # noqa: E402
+                 seat_generation, swap_marker_path, write_json_atomic)
 
 # Text read from files (vault headings, request payloads, names) carries "→", "—" and
 # accents. On a Windows console stdout/stderr default to cp1252, so print() raises
@@ -48,14 +49,13 @@ for _stream in (sys.stdout, sys.stderr):
             pass  # a wrapped or redirected stream that cannot be reconfigured
 
 
-HOME = os.path.expanduser("~")
 # Claude Code relocates its whole config tree when CLAUDE_CONFIG_DIR is set, and
 # the documented safe way to add a second account depends on that: log the new
 # account into an ISOLATED config dir and capture from there, so the live
 # credentials are never touched and no logout fires. Hard-coding ~/.claude here
 # would make the watcher read one account's state while the operator works in
 # another — silently, since every path would still resolve.
-CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+CONFIG_DIR = config_dir()   # the rule lives in _fs.py, shared with the status line
 CACHE = os.path.join(CONFIG_DIR, "rate-limit-cache.json")
 LOG = os.path.join(CONFIG_DIR, "quota-watch.log")
 SWAP_LOG = os.path.join(CONFIG_DIR, "swap-log.jsonl")
@@ -72,6 +72,11 @@ SEAT_BUSY = 75  # claude-identity.sh: another switch holds the seat lock, or the
 # nothing and got no error. Two declarations of one value is one too many; the
 # one the consumer reads is the only one that exists now.
 DEFAULT_THRESHOLD_PCT = 98
+# The surfaces (App, Glass) offer a one-click account swap this many points BEFORE the rotation
+# threshold, in each window: a heads-up while the operator can still choose, not a second rotator.
+# They read the result from `availability()` (`swap_offer_at`) and hold no number of their own, so
+# the threshold and the margin each live here once.
+SWAP_OFFER_MARGIN_PCT = 3
 
 
 def _threshold(name: str) -> tuple:
@@ -97,6 +102,11 @@ def _threshold(name: str) -> tuple:
 def thresholds() -> tuple:
     """(5h, 7d) rotation thresholds actually in force."""
     return _threshold("CLAUDE_QUOTA_5H")[0], _threshold("CLAUDE_QUOTA_7D")[0]
+
+
+def swap_offer_at(t5: int, t7: int) -> tuple:
+    """(5h, 7d) usage at which a surface offers the swap button: each threshold minus the margin, never below 1."""
+    return max(1, t5 - SWAP_OFFER_MARGIN_PCT), max(1, t7 - SWAP_OFFER_MARGIN_PCT)
 
 
 def _swap_log_tail(limit: int = 40) -> list:
@@ -201,20 +211,16 @@ def notify(msg: str) -> None:
 
 
 def _read_active_email() -> str:
-    """Read the post-swap active Anthropic account email from ~/.claude.json.
+    """Read the post-swap active Anthropic account email from .claude.json.
     Used to fill the swap-notification marker's `to` field — the cache still
     has the OLD email at this point (it was the trigger). Empty string on any
     error so the marker write doesn't crash the watch tick."""
-    # Same beside-or-inside rule as the other components: .claude.json sits next
-    # to the config dir normally and inside it when relocated.
-    for p in (os.path.join(CONFIG_DIR, ".claude.json"),
-              os.path.join(HOME, ".claude.json")):
-        try:
-            with open(p, encoding="utf-8") as f:
-                return json.load(f).get("oauthAccount", {}).get("emailAddress", "")
-        except Exception:
-            continue
-    return ""
+    # The same beside-or-inside rule as every other component (_fs.claude_json_path).
+    try:
+        with open(claude_json_path(), encoding="utf-8") as f:
+            return json.load(f).get("oauthAccount", {}).get("emailAddress", "")
+    except Exception:
+        return ""
 
 
 # ── did the live session actually adopt the swap? ───────────────────────────
@@ -479,6 +485,12 @@ def availability(current: str) -> list:
     the usage is, so it wins over a cap. Dates come from the stored state, then from
     the last reading, so an account unused for weeks is still read correctly."""
     t5, t7 = thresholds()
+    o5, o7 = swap_offer_at(t5, t7)
+    # The pause is global, like the thresholds; repeated on every row because the answer is a list and the
+    # surfaces' parser refuses any other shape. A pause still being written (an empty marker seconds old) is
+    # not reported as one: it would only make a button flicker.
+    paused = paused_until()
+    paused = None if (not paused or PAUSE_WRITING) else int(paused)
     stored = _accounts.stored_state()
     now = time.time()
     rows = []
@@ -534,6 +546,9 @@ def availability(current: str) -> list:
             "weekly_renews_at": renews, "weekly_renewed_since_reading": renewed,
             "refresh_expires_at": expires, "refresh_expires_source": source,
             "reading_recorded_at": reading.get("recorded_at"),
+            "rotate_at": {"five_hour": t5, "seven_day": t7},
+            "swap_offer_at": {"five_hour": o5, "seven_day": o7},
+            "rotation_paused_until": paused,
         })
     return rows
 
@@ -832,7 +847,9 @@ def paused_until() -> float:
             until = datetime.fromisoformat(raw).timestamp()
         except Exception:
             until = 0.0
-    if until <= time.time():
+    # `float()` also reads "inf", "nan" and "1e400": none is a date. An infinite marker would pause the
+    # autopilot forever, the one thing a malformed marker must never do, so they are malformed too.
+    if not math.isfinite(until) or until <= time.time():
         return 0
     return until
 
@@ -1251,8 +1268,9 @@ def main(self_path: str) -> None:
         notify(f"swapped from {email}: {reason}")
 
         try:
-            marker = os.path.join(HOME, ".claude", "swap-notification.json")
-            write_json_atomic(marker, {
+            # In the config dir, like every other file this watcher writes. The
+            # banner also reads the old ~/.claude spot (see _fs.legacy_swap_marker_path).
+            write_json_atomic(swap_marker_path(), {
                 "from": email,
                 "to": _read_active_email(),
                 "ts": int(time.time()),
