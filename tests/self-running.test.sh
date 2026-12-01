@@ -150,8 +150,44 @@ O=$(python3 "$H" held --vault "$V")
 printf '%s' "$O" | grep -F "update-held: the whole update" >/dev/null && ok "a whole-update hold says so" || no "whole hold output: $O"
 python3 "$H" release --vault "$V"
 TD="$ROOT/plugins/aios/commands/today.md"
-grep -F 'self-running.py held' "$TD" >/dev/null && awk '/Held-update rendering/{f=1} f' "$TD" | grep -F 'Run `/aios:update` now' >/dev/null \
+grep -F 'self-running.py; r=~/aios/.aios-run/update-held.json; if [ -f "$f" ]; then uv run "$f" held' "$TD" >/dev/null && awk '/Held-update rendering/{f=1} f' "$TD" | grep -F 'Run `/aios:update` now' >/dev/null \
   && ok "/today runs the held check and its line names the one step (run /aios:update with you here)" || no "/today does not show the held line with its step"
+echo "── 10b. the hold is recorded, shown and released without the script; a Yes releases it (#452 review) ──"
+UPD="$ROOT/plugins/aios/commands/update.md"
+blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#/tmp/aios-update-check#$U#g"; }
+REC=$(blk '**Recording a hold.**'); REL=$(blk '**Releasing a hold.**')
+[ -n "$REC" ] && [ -n "$REL" ] || no "could not extract the record/release blocks from update.md"
+HC=$(python3 -c 'import re,sys; m=re.search(r"`Bash\((f=~/aios/hooks/install/self-running\.py.*?fi)\)`", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1) if m else "")' "$TD")
+[ -n "$HC" ] || no "could not extract /today's held check"
+mkdir -p "$T/bin"; printf '#!/bin/sh\n[ "$1" = run ] && shift; exec python3 "$@"\n' > "$T/bin/uv"; chmod +x "$T/bin/uv"
+today(){ HOME="$T/home" PATH="$T/bin:$PATH" bash -c "$HC" 2>&1; }
+HR="$V/.aios-run/update-held.json"; rm -f "$HR"
+# The bootstrap, unattended: no installed classifier, and the update ships it alongside a changed hook.
+mv "$V/hooks/install/self-running.py" "$T/sr.away"
+printf '%s\n' hooks/context/_prov_lib.py hooks/install/self-running.py README.md > "$V/.aios-run/update-files"
+step bash >/dev/null
+has "$(cat "$V/.aios-run/update-self-running")" hooks/install/self-running.py && ok "bootstrap: the classifier itself is in the held set (it is never installed unasked)" || no "bootstrap: the classifier was not held"
+HOME="$T/home" WHOLE=0 bash -c "$REC" >/dev/null 2>&1
+[ -f "$HR" ] && ok "bootstrap: the hold is recorded with no installed script" || no "bootstrap: no record written"
+O=$(today)
+printf '%s' "$O" | grep -F 'hooks/install/self-running.py' >/dev/null && printf '%s' "$O" | grep -F 'hooks/context/_prov_lib.py' >/dev/null \
+  && ok "bootstrap: /today's held check shows both held files with the script absent" || no "bootstrap: /today's check gave: $O"
+[ -f "$HR" ] && ok "bootstrap: Step 7's (c) is defined that run: the record exists, so hash= stays" || no "bootstrap: no record for Step 7 to read"
+# The next update, attended: Yes installs the classifier, then the spec's release runs.
+mv "$T/sr.away" "$V/hooks/install/self-running.py"
+O=$(python3 "$H" held --vault "$V")
+[ "$(printf '%s\n' "$O" | grep -c '^update-held: hooks/')" = 2 ] && ok "the record the spec wrote is the one the script reads (one format)" || no "the script cannot read the spec's record: $O"
+HOME="$T/home" bash -c "$REL"
+[ ! -f "$HR" ] && [ "$(today)" = "update-held: none" ] && ok "approved: released, /today is silent, Step 7 advances hash=" || no "after release: $(today)"
+# An unattended whole hold, then a Yes: the Yes must release it, or hash= never advances.
+printf '%s\n' hooks/context/_prov_lib.py > "$V/.aios-run/update-self-running"
+HOME="$T/home" WHOLE=1 bash -c "$REC" >/dev/null 2>&1
+python3 "$H" held --vault "$V" | grep -F "update-held: the whole update" >/dev/null && ok "an unattended run records a whole hold" || no "no whole hold recorded"
+awk '/^### 2\.4\./{f=1} /^### 2\.5\./{f=0} f && /^- \*\*Someone is present\*\*/' "$UPD" | grep -F '**Yes**' | grep -F 'release any earlier hold' | grep -F 'before Step 7' >/dev/null \
+  && ok "a Yes releases the earlier hold before Step 7 checks for one" || no "Step 2.4's Yes does not release an earlier hold: the tracker would never advance"
+HOME="$T/home" bash -c "$REL"; [ ! -f "$HR" ] && ok "after the Yes's release, nothing is held" || no "the whole hold survived the release"
+grep -F '(c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist' "$UPD" >/dev/null \
+  && ok "Step 7 reads the record file, which exists or not with or without the script" || no "Step 7 still depends on the script being installed"
 echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 

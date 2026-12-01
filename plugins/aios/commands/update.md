@@ -544,12 +544,35 @@ cat "$SR"
 
 (On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
 
-- **`$SR` is empty**: nothing that runs by itself changed. The update applies exactly as before, attended or not. If `self-running.py held` reports an earlier record, release it (`self-running.py release`).
-- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything. **No**: hold the set (below) and apply the rest under the spec already installed.
-- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9): silence is not consent. **Hold the whole update**: apply nothing, leave `hash=` where it is, record it with `python3 "$INSTALLED" hold --whole --upstream "$(git -C /tmp/aios-update-check rev-parse HEAD)" <the paths in $SR>`, skip to the report, and say: *"An update is waiting: it changes scripts that run by themselves, so it waits for you. Run `/aios:update` with you here."* The next `/today` shows the same line until it is decided.
+- **`$SR` is empty**: nothing that runs by itself changed. The update applies exactly as before, attended or not. If an earlier hold is recorded, **release it** (§ *Releasing a hold* below): what it held no longer differs.
+- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything; once Step 3 and Step 6.5 have applied it, **release any earlier hold** (§ *Releasing a hold*), before Step 7 checks for one. Without that release, a whole hold recorded by an unattended run outlives the Yes that decided it: Step 7 keeps `hash=` where it was, so the next run asks about the same files again and `/today` shows the 🔒 line for good. **No**: hold the set (below) and apply the rest under the spec already installed.
+- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9): silence is not consent. **Hold the whole update**: apply nothing, leave `hash=` where it is, record it with `WHOLE=1` (§ *Recording a hold*), skip to the report, and say: *"An update is waiting: it changes scripts that run by themselves, so it waits for you. Run `/aios:update` with you here."* The next `/today` shows the same line until it is decided.
   **The bootstrap, said plainly:** on the one run with no installed classifier (`WHY` names it), the governing spec is the one installed before this feature, which already switched to this one in Step 2.5. Then hold only the fallback set, as for a **No**, and apply the rest, so the `/today` and `/close-day` that show a hold arrive. From the next update on, the installed classifier decides, and an unattended run holds the whole update.
-- **Holding a set** (a **No**, or the bootstrap): skip each path in `$SR` in Step 3 and in Step 6.5, record them with `hold` (without `--whole`), and report *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the files it loads at the version it was written against.
+- **Holding a set** (a **No**, or the bootstrap): skip each path in `$SR` in Step 3 and in Step 6.5, record them (§ *Recording a hold*, `WHOLE=0`), and report *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the files it loads at the version it was written against.
 - **If `update.md` is held, Step 2.5 is Case A**: this run continues under the spec already installed.
+
+**Recording a hold.** The record is `~/aios/.aios-run/update-held.json`, the file `self-running.py held` reads. This spec writes it, never the script: on the bootstrap run the script is one of the held files, so no installed copy exists to write or read it (#452). It holds the paths in `$SR`; `WHOLE=1` marks an unattended run that applied nothing.
+
+```bash
+WHOLE="${WHOLE:-0}" UP="$(git -C /tmp/aios-update-check rev-parse HEAD 2>/dev/null)" python3 - "$HOME/aios/.aios-run/update-self-running" "$HOME/aios/.aios-run/update-held.json" <<'PY'
+import json, os, sys, time
+src, rec = sys.argv[1], sys.argv[2]
+with open(src, encoding="utf-8") as fh:
+    held = sorted({l.strip() for l in fh if l.strip()})
+os.makedirs(os.path.dirname(rec), exist_ok=True)
+with open(rec + ".tmp", "w", encoding="utf-8") as fh:
+    json.dump({"held": held, "upstream": os.environ.get("UP", ""), "at": time.strftime("%Y-%m-%d %H:%M"),
+               "whole": os.environ.get("WHOLE") == "1"}, fh, indent=1)
+os.replace(rec + ".tmp", rec)
+print("update-held: recorded %d file(s)" % len(held))
+PY
+```
+
+**Releasing a hold.** Removing the record is the whole release, so it needs no installed script either:
+
+```bash
+rm -f "$HOME/aios/.aios-run/update-held.json"
+```
 
 ### 2.5. Self-update guard (bootstrap-safe, auto-re-invokes)
 
@@ -1025,7 +1048,7 @@ done
 # detected here. See the iteration note at the top of Step 3.
 ```
 
-**A file held in Step 3 is not drift to recover.** Skip every path listed by `self-running.py held` and report it as held, never as recovered: recovering it here would apply, unasked, exactly what Step 3 held back.
+**A file held in Step 3 is not drift to recover.** Skip every path in the hold record (`~/aios/.aios-run/update-held.json`, its `held` list; Step 2.4) and report it as held, never as recovered: recovering it here would apply, unasked, exactly what Step 3 held back.
 
 For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a bundled file/dir present in the clone but **missing** from the vault — i.e. a `Files … differ` line or a clone-side `Only in /tmp/aios-update-check/…` line):
 - Apply it exactly like a Step-3 Tier-1 file (three-way backup decision, then overwrite/add; CRLF-normalize the compare).
@@ -1099,7 +1122,7 @@ On the answer:
 
 ### 7. Advance tracker (only on a clean, fully-applied run) and clean up
 
-**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held** (`self-running.py held` prints `update-held: none`): a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
+**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 
 **Then commit the framework-sync to the vault repo — the atomic apply→advance→commit that leaves the vault clean and pushable.** Without this, the vault sits *applied-but-uncommitted* after every update: un-pushable, and drifting from canonical for anyone who pulls the vault (e.g. a teammate on plain `git pull`). Commit **exactly the Tier-1 paths this run applied** (from Steps 3 + 6.5) plus `.aios-update`, via `aios-commit` — scoped, so the operator's in-flight vault *content* is untouched, and `aios-commit`'s plumbing bypasses the pre-commit guard by design:
 ```bash
