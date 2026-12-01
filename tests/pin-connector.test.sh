@@ -221,6 +221,11 @@ for spec in '"--from","workspace-mcp@git+https://example.com/me/fork.git","works
   out=$(GW --apply)
   case "$out" in *"! own  user"*) ok "uvx $(printf '%s' "$spec" | cut -d, -f2): the operator's, never rewritten" ;; *) no "uvx $spec was not left alone: $out" ;; esac
 done
+gw '["--python","3.12","--with","httpx","workspace-mcp","--single-user"]'
+case "$(GW)" in *"pin   user  was: no version"*) ok "uvx --python 3.12 --with httpx workspace-mcp: the options' values are skipped, the package found" ;; *) no "uvx with value options: $(GW)" ;; esac
+out=$(GW --apply)
+[ "$(gwreg)" = '["uvx", "--python", "3.12", "--with", "httpx", "--from", "workspace-mcp==2.8.0", "workspace-mcp", "--single-user", "GOOGLE_OAUTH_CLIENT_SECRET=s3cret-oauth", "USER_GOOGLE_EMAIL=me@example.com"]' ] \
+  && ok "and pinned with the options kept where they were" || no "uvx value options after pin: $(gwreg) :: $out"
 gw '["--from","workspace-mcp>=2.0","workspace-mcp"]'
 case "$(GW)" in *"pin   user  was: >=2.0"*) ok "uvx --from workspace-mcp>=2.0 (a range): floating, moved to the pin" ;; *) no "uvx range op: $(GW)" ;; esac
 FG="$T/fwg"; mkdir -p "$FG/mcps/google-workspace-mcp"

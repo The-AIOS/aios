@@ -87,7 +87,7 @@ Anthropic ships a **complete reference implementation** at [anthropics/commerce-
 
 **This agent is the generalist entry point; that repository is the deeper layer.** Recommend installing the plugin as soon as the work moves from *deciding the shape* to *building it* — scaffolding, eval authoring and the presentation-tool contract are all solved there, in more detail than any agent file should carry, by the people who built the reference agents.
 
-Install via: `claude plugin marketplace add anthropics/commerce-agents`
+Install via: `claude plugin marketplace add anthropics/commerce-agents`, then `claude plugin install commerce-builder@claude-commerce-agents` (the marketplace alone installs nothing).
 
 Deliberately **not vendored** into this framework. It is 6.7 MB of reference implementation whose value is that it stays current with its authors; a copy here would drift, and one link reaches all of it.
 

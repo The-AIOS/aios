@@ -383,6 +383,11 @@ printf '%s\n' "$S8" | grep -E '/plugin (marketplace add|install)|⭐' >/dev/null
         "useful output for the executor, not for a first-timer; keep it as reference prose" \
   || ok "Step 8's spoken copy names no marketplace commands"
 
+# 6e — a marketplace registers a catalog and installs nothing (#469 review). Every line that tells a
+#      session to add one also names what to install from it, as plugin@marketplace.
+BARE=$(cd "$ROOT" && grep -rn 'claude plugin marketplace add' plugins/aios/commands/cold-start-interview.md agents/aios | grep -v 'claude plugin install [A-Za-z0-9<>_-]*@' || true)
+[ -z "$BARE" ] && ok "every 'marketplace add' line also says what 'plugin install' installs" \
+  || no "a 'marketplace add' with nothing installed after it" "$BARE"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 7 · THE SURFACE IS DETECTED, NOT GUESSED AND NOT ASKED

@@ -534,15 +534,15 @@ remember. They give me stronger habits for writing, reviewing and
 research. If you ever want to see or change what's there, just ask.
 ```
 
-**Role-specific augmentation** (read declared/observed context to decide):
+**Role-specific augmentation** (read declared/observed context to decide). Each row outside the official marketplace is **two commands**: `claude plugin marketplace add <repo>` registers a catalog and installs nothing; `claude plugin install <plugin>@<marketplace>` installs. The marketplace's name is the one in its catalog, not the repository's (`anthropics/financial-services` registers as `claude-for-financial-services`). Report what `plugin install` landed, never a `marketplace add` alone:
 
 | Operator signal | Add to install set |
 |---|---|
 | Engineering / build heavy (multi-repo codebase, GitHub presence, dev project notes) | `code-review@claude-plugins-official`, `pr-review-toolkit@claude-plugins-official`, `feature-dev@claude-plugins-official`, `security-guidance@claude-plugins-official` |
-| Finance / accounting heavy (invoicing, contracts, tax work) | `claude plugin marketplace add anthropics/financial-services` (26K⭐ — 10 vertical agents) |
-| Legal exposure (compliance, contracts, advisory) | `claude plugin marketplace add anthropics/claude-for-legal` (7.4K⭐) |
-| Knowledge-work heavy (writing, research, study, content publishing) | `claude plugin marketplace add anthropics/knowledge-work-plugins` (12K⭐) |
-| Life sciences / healthcare | `claude plugin marketplace add anthropics/life-sciences` OR `anthropics/healthcare` |
+| Finance / accounting heavy (invoicing, contracts, tax work) | `claude plugin marketplace add anthropics/knowledge-work-plugins`, then `claude plugin install finance@knowledge-work-plugins` (journal entries, reconciliation, close). Investment or fund work: also `claude plugin marketplace add anthropics/financial-services`, then `claude plugin install financial-analysis@claude-for-financial-services` |
+| Legal exposure (compliance, contracts, advisory) | `claude plugin marketplace add anthropics/claude-for-legal`, then `claude plugin install commercial-legal@claude-for-legal` (vendor agreements, NDAs); privacy or data work: also `claude plugin install privacy-legal@claude-for-legal` |
+| Knowledge-work heavy (writing, research, study, content publishing) | `claude plugin marketplace add anthropics/knowledge-work-plugins`, then `claude plugin install productivity@knowledge-work-plugins` |
+| Life sciences / healthcare | Healthcare: `claude plugin marketplace add anthropics/healthcare`, then `claude plugin install healthcare@healthcare`. Research: `claude plugin marketplace add anthropics/life-sciences`, then `claude plugin install scientific-problem-selection@life-sciences` |
 
 **After install, surface what landed** — list new slash commands available in the next session (e.g., `/superpowers`, `/claude-md-health`, `/code-review`, `/security-review`, `/verify`, etc.). Close with: *"You can disable any of these later via `/plugin list` if they feel like noise. Claude won't fire them unless relevant."*
 

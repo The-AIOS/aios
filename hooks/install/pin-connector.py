@@ -127,6 +127,17 @@ def unwrap(entry):
     return cmd, args, 0
 
 
+# uvx options that take a value as the next argument: skipped before the package name is read, or
+# `uvx --python 3.12 workspace-mcp` would read 3.12 as the package (#469 review). `--opt=value` is one argument.
+UVX_VALUE_OPTIONS = {"--python", "-p", "--with", "-w", "--with-editable", "--with-requirements", "--constraints", "-c",
+                     "--overrides", "--build-constraints", "-b", "--index", "--default-index", "--index-url", "-i",
+                     "--extra-index-url", "--find-links", "-f", "--index-strategy", "--keyring-provider", "--resolution",
+                     "--prerelease", "--exclude-newer", "--link-mode", "--refresh-package", "--reinstall-package",
+                     "--upgrade-package", "-P", "--no-build-package", "--no-binary-package", "--config-setting", "-C",
+                     "--python-preference", "--cache-dir", "--config-file", "--directory", "--project", "--color",
+                     "--env-file", "--allow-insecure-host"}
+
+
 def classify(entry, tool, pkg, pin, also):
     """('pin'|'keep'|'own'|'other', index of the package spec in entry["args"] or -1, the version found)."""
     cmd, args, off = unwrap(entry)
@@ -146,8 +157,13 @@ def classify(entry, tool, pkg, pin, also):
             if m or spec == pkg:
                 found = (i, "" if not m else (m.group(2) if m.group(1) in ("==", "@") else m.group(1) + m.group(2)))
         else:
+            skip = False
             for i, a in enumerate(args):
+                if skip:                         # the value of an option before it (`--python 3.12`)
+                    skip = False
+                    continue
                 if a.startswith("-"):
+                    skip = a in UVX_VALUE_OPTIONS
                     continue
                 m = re.match(r"^%s(==|@|>=|<=|~=|!=|>|<)(.*)$" % re.escape(pkg), a)
                 if m or a == pkg:

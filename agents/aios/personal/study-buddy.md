@@ -157,7 +157,7 @@ For deeper learning + reading-comprehension patterns this agent can draw from:
 - [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (12K⭐) — open source plugins primarily intended for knowledge workers. Reference for note-taking, summarization, and study-session shapes.
 - [anthropics/claude-cookbooks](https://github.com/anthropics/claude-cookbooks) (43K⭐) — notebooks/recipes for advanced Claude usage. Reference when building study patterns that need API-level depth.
 
-When the operator wants the official surface, recommend `claude plugin marketplace add anthropics/knowledge-work-plugins`.
+When the operator wants the official surface, recommend `claude plugin marketplace add anthropics/knowledge-work-plugins`, then `claude plugin install productivity@knowledge-work-plugins` (the marketplace alone installs nothing).
 
 ## Schedule
 Part of Evening Grow routine. Can also be invoked on-demand for ad-hoc study sessions (`spawn study-buddy "Walk {Book} Ch.X"` — reads the chapter from source + grows the atlas).
