@@ -212,6 +212,9 @@ function Invoke-ClaudeWithRespawn {
     # pin rather than an inherit. tests/model-routing.test.sh fails if the two disagree.
     $modelToUse = if ($env:CLAUDE_MODEL) { $env:CLAUDE_MODEL } else { 'claude-opus-5-5[1m]' }
     $modelArgs = @('--model', $modelToUse)
+    # CLAUDE_INHERIT_MODEL=1 (spawn -InheritModel): no --model at all, so the session runs on the
+    # model the operator saved, as a plain `claude` does. $env:CLAUDE_MODEL is not consulted either.
+    if ($env:CLAUDE_INHERIT_MODEL -eq '1') { $modelArgs = @() }
     # Effort and advisor (optional; set by spawn -Effort/-Advisor or an inbox request). Unset ->
     # no flags, byte-identical to before. The advisor goes through a settings FILE: the claude
     # .cmd shim mangles quotes inside an argument, so inline JSON is not safe here.
@@ -357,9 +360,12 @@ function spawn {
         # .sh case block and with the bare-word guard below.
         [ValidateSet('frontier','judgment','scale','fast','mechanical')] [string] $Tier,
         # -Model <id> overrides -Tier; pins an explicit/specialist model (e.g.
-        # claude-fable-5-1) per-spawn with NO global env mutation (set for the call
+        # claude-fable-5-2) per-spawn with NO global env mutation (set for the call
         # only, then restored below).
         [string] $Model,
+        # -InheritModel -- start the worker with no --model at all: the model the operator saved,
+        # not this launcher's pin. Not with -Tier or -Model (they name a model; this names none).
+        [switch] $InheritModel,
         # -Effort low|medium|high|xhigh|max -- the worker's effort (Claude Code's --effort).
         [ValidateSet('low','medium','high','xhigh','max')] [string] $Effort,
         # -Advisor <rung|model> -- an advisor model for the worker; a rung resolves like -Tier,
@@ -380,7 +386,7 @@ function spawn {
     # an existing flag resolves to would change the cost and behaviour of work already
     # running. 'scale' is its successor for new work.
     $spawnModel = switch ($Tier) {
-        'frontier'   { 'claude-fable-5-1' }
+        'frontier'   { 'claude-fable-5-2' }
         'scale'      { 'claude-sonnet-5-5' }
         'fast'       { 'claude-haiku-5-5' }
         'mechanical' { 'claude-sonnet-4-6' }   # legacy alias -- do not remap
@@ -388,9 +394,12 @@ function spawn {
     }
     # -Model overrides -Tier: pin an explicit model outside the tier ladder.
     if ($Model) { $spawnModel = $Model }
+    if ($InheritModel -and ($Tier -or $Model)) {
+        Write-Error "spawn: -InheritModel starts the session with no model flag; it cannot be combined with -Tier or -Model"; return
+    }
     $spawnAdvisor = switch ($Advisor) {
         ''         { $null }
-        'frontier' { 'claude-fable-5-1' }
+        'frontier' { 'claude-fable-5-2' }
         'judgment' { 'claude-opus-5-5' }
         'scale'    { 'claude-sonnet-5-5' }
         'fast'     { 'claude-haiku-5-5' }
@@ -406,7 +415,7 @@ function spawn {
         Write-Host "[spawn] No name given -- using handle: $Name"
         Write-Host "[spawn] Tip: name a specific agent for matched expertise (e.g. ``spawn accountant``)."
         Write-Host "[spawn] Tip: -Tier fast (high-frequency) | scale (volume) | judgment (default: reasoning) | frontier (hardest, long-running autonomy)."
-        Write-Host "[spawn] Tip: add ``-Model <id>`` to pin a specific model (e.g. ``-Model claude-fable-5-1``) -- no global env hack."
+        Write-Host "[spawn] Tip: add ``-Model <id>`` to pin a specific model (e.g. ``-Model claude-fable-5-2``) -- no global env hack."
         Write-Host "[spawn] See agents/_index.md for the full list."
         Write-Host "[spawn] Opening session: $Name"
     }
@@ -607,13 +616,14 @@ function spawn {
     if ((-not $env:CLAUDECODE) -or $env:AIOS_GLASS_TERM) {
         # In-process path: set CLAUDE_MODEL for the call only, then restore (no leak).
         # Set the per-spawn variables for the call only, then restore them (no leak).
-        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS }
+        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL }
         if ($spawnModel)   { $env:CLAUDE_MODEL = $spawnModel }
+        $env:CLAUDE_INHERIT_MODEL = if ($InheritModel) { '1' } else { $null }
         if ($Effort)       { $env:CLAUDE_EFFORT = $Effort }
         if ($spawnAdvisor) { $env:CLAUDE_ADVISOR_MODEL = $spawnAdvisor }
         if ($AddDir)       { $env:CLAUDE_ADD_DIRS = ($AddDir -join "`n") }
         try { Invoke-ClaudeWithRespawn -Name $Name -BootstrapFile $taskFile }
-        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D }
+        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I }
         return
     }
 
@@ -629,6 +639,7 @@ function spawn {
     # Inject the model into the new shell's env before it launches (mirrors the
     # in-process path). Empty when no --tier override -> frontier default.
     $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = '$spawnModel'" } else { '' }
+    $inheritStmt = if ($InheritModel) { "`$env:CLAUDE_INHERIT_MODEL = '1'" } else { "`$env:CLAUDE_INHERIT_MODEL = `$null" }
     $effortStmt = if ($Effort) { "`$env:CLAUDE_EFFORT = '$Effort'" } else { '' }
     $advisorStmt = if ($spawnAdvisor) { "`$env:CLAUDE_ADVISOR_MODEL = '$spawnAdvisor'" } else { '' }
     # The folders reach the new shell as base64 DATA, never as code: PowerShell also reads the
@@ -641,6 +652,7 @@ function spawn {
     $inner = @"
 . `$PROFILE
 $modelStmt
+$inheritStmt
 $effortStmt
 $advisorStmt
 $addDirStmt
@@ -681,48 +693,82 @@ Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
 }
 
 function spawn-kill {
-    # Kill a spawned worker session cleanly on Windows.
+    # Close one named session on Windows (#417). The target is the session whose name in the session
+    # registry ($env:CLAUDE_CONFIG_DIR\sessions or ~\.claude\sessions, *.json only) is EXACTLY the
+    # name given. It used to be the first process whose command line matched
+    # "*--remote-control*--name*$Name*", so a longer name, or a prompt that mentioned the name, was
+    # enough to be killed, and a session started without --remote-control was never found.
     #
-    # Windows has no POSIX process groups, so the bash trick of `kill -KILL -- -PGID`
-    # doesn't translate. Strategy: kill the PARENT process (the launcher pwsh that
-    # holds the _claude_with_respawn loop) to take down the respawn cycle, then
-    # kill claude itself to mop up any orphan that didn't cascade.
-    #
-    # Note: Windows Terminal doesn't expose a per-tab close API -- the tab will
-    # remain visible after the agent process exits. The tab can be closed
-    # manually (Ctrl+Shift+W). The agent process itself is dead -- that's the
-    # part that matters for stopping work.
-    #
-    # Needs Windows validation on PS 5.1 + PS 7+. Untested on Windows as of
-    # 2026-05-18; bash version on macOS is the proven path.
+    # Two live sessions with the name: refuses and lists them. None: says so and removes nothing.
+    # Windows has no process groups: claude is stopped, and its parent too ONLY when the parent is the
+    # shell this wrapper's spawn opened for it (its -EncodedCommand runs Invoke-ClaudeWithRespawn for
+    # this name), so the respawn loop ends with it. Any other parent (an IDE terminal, a user's shell)
+    # is left alone. The session's files are removed only after it is gone.
     [CmdletBinding()]
     param([Parameter(Mandatory, Position=0)] [string] $Name)
 
-    # PowerShell doesn't expose process command lines via Get-Process -- use CIM.
-    # claude.exe on Windows is the Claude Code binary; node.exe is a possible
-    # fallback for some install paths.
-    $claudeProc = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-                  Where-Object {
-                    ($_.Name -eq 'claude.exe' -or $_.Name -eq 'node.exe') -and
-                    $_.CommandLine -like "*--remote-control*--name*$Name*"
-                  } | Select-Object -First 1
-
-    if (-not $claudeProc) {
-        Write-Warning "[spawn-kill] no claude process found for '$Name'"
-        Remove-Item -Force -ErrorAction SilentlyContinue "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1"
+    $cfg = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
+    $dir = Join-Path $cfg 'sessions'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        Write-Warning "[spawn-kill] cannot read the session registry ($dir); nothing was done."
         return
     }
-
-    $parentPid = $claudeProc.ParentProcessId
-    if ($parentPid) {
-        Stop-Process -Id $parentPid -Force -ErrorAction SilentlyContinue
+    try { $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction Stop) }
+    catch {
+        Write-Warning "[spawn-kill] cannot read the session registry ($dir); nothing was done."
+        return
     }
+    $hits = @()
+    foreach ($f in $files) {
+        if ($f.Extension -ne '.json') { continue }
+        try { $rec = Get-Content -Raw -LiteralPath $f.FullName -ErrorAction Stop | ConvertFrom-Json } catch { continue }
+        if ($null -eq $rec -or -not ($rec.name -is [string]) -or $rec.name -cne $Name) { continue }
+        $sp = 0
+        if (-not [int]::TryParse([string]$rec.pid, [ref]$sp) -or $sp -le 0) { continue }
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$sp" -ErrorAction SilentlyContinue
+        if (-not $proc -or ($proc.Name -ne 'claude.exe' -and $proc.Name -ne 'node.exe')) { continue }
+        # A pid is reused: a process created after the session registered is not that session. An entry
+        # or a process whose start cannot be read is not provably that session either.
+        $s = $rec.startedAt
+        if (-not ($s -is [int] -or $s -is [long] -or $s -is [double] -or $s -is [decimal])) { continue }
+        $started = [double]$s
+        if (-not ($started -gt 0 -and $started -lt 1e14) -or -not $proc.CreationDate) { continue }
+        $createdMs = ($proc.CreationDate.ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds
+        if ($createdMs -gt $started + 5000) { continue }
+        $hits += $proc
+    }
+    if ($hits.Count -eq 0) {
+        Write-Warning "[spawn-kill] no live session named '$Name'; nothing was done."
+        return
+    }
+    if ($hits.Count -gt 1) {
+        Write-Warning "[spawn-kill] $($hits.Count) live sessions are named '$Name'; refusing to choose. Close the right one from its own terminal:"
+        $hits | ForEach-Object { Write-Warning "  pid $($_.ProcessId)  started $($_.CreationDate)" }
+        return
+    }
+    $claudeProc = $hits[0]
+    $loop = $null
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($claudeProc.ParentProcessId)" -ErrorAction SilentlyContinue
+    if ($parent -and ($parent.Name -eq 'powershell.exe' -or $parent.Name -eq 'pwsh.exe') -and
+        $parent.CommandLine -match '-EncodedCommand\s+(\S+)') {
+        try {
+            $inner = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name '$Name' ")) { $loop = $parent }
+        } catch { $loop = $null }
+    }
+    if ($loop) { Stop-Process -Id $loop.ProcessId -Force -ErrorAction SilentlyContinue }
     Stop-Process -Id $claudeProc.ProcessId -Force -ErrorAction SilentlyContinue
-
-    Remove-Item -Force -ErrorAction SilentlyContinue "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1"
-
-    Write-Host "[ok] killed '$Name' (PID $($claudeProc.ProcessId), parent $parentPid)"
-    Write-Host "      Windows Terminal tab will remain open; close manually with Ctrl+Shift+W"
+    Wait-Process -Id $claudeProc.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $claudeProc.ProcessId -ErrorAction SilentlyContinue) {
+        Write-Warning "[spawn-kill] '$Name' (PID $($claudeProc.ProcessId)) is still running."
+        return
+    }
+    Remove-Item -LiteralPath "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1" -Force -ErrorAction SilentlyContinue
+    if ($loop) {
+        Write-Host "[ok] killed '$Name' (PID $($claudeProc.ProcessId) and its respawn shell $($loop.ProcessId))"
+    } else {
+        Write-Host "[ok] ended '$Name' (PID $($claudeProc.ProcessId); its parent was left alone: not a shell this wrapper opened for it)"
+    }
 }
 # Account commands. The aliases and the rotation order live in ~/.aios/accounts.json and are
 # resolved by the script. It is a bash script, so it runs under Git Bash: a bare `bash` here can

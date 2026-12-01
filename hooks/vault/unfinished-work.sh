@@ -18,8 +18,13 @@ CAL="$VAULT/01 - calendar"
 OPEN="${AIOS_OPEN_STATUSES:-proposal|proposed|draft|in progress|in-progress|wip|open|pending|partial}"
 [ -d "$NOTES" ] || { echo "unfinished-work: none (no notes folder at $NOTES)"; exit 0; }
 
-# Open tasks that can link a document: project notes + the newest daily note.
-newest=$(find "$CAL" -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md' 2>/dev/null | sort | tail -1)
+# Open tasks that can link a document: project notes + the newest daily note up to today.
+# A note dated later is not today's: /7plan writes skeletons for the days ahead, and the
+# newest file would then be a day that has not come. The names are ISO dates, so a
+# string comparison with today's is a date comparison.
+today=$(date +%F)
+newest=$(find "$CAL" -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md' 2>/dev/null \
+  | awk -F/ -v t="$today.md" '$NF <= t' | sort | tail -1)
 open_tasks=$( { cat "$NOTES/projects/"*.md 2>/dev/null; [ -n "$newest" ] && cat "$newest"; } | grep -E '^[[:space:]]*- \[ \]' )
 
 found=0
@@ -30,9 +35,17 @@ while IFS= read -r -d '' f; do
   # pointing at the whole file would be a second, competing status for all of them.
   awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} /^type:[[:space:]]*["'"'"']?roadmap/{f=1} END{exit !f}' "$f" && continue
   printf '%s\n' "$status" | grep -qiE "^($OPEN)\$" || continue
-  base=$(basename "$f" .md)
-  # The exact note, never a prefix: [[plan]] must not count as a link to plan-v2.
-  if ! printf '%s\n' "$open_tasks" | grep -qF -e "[[$base]]" -e "[[$base|" -e "[[$base#"; then
+  # A link names the note by its basename OR by any trailing part of its vault path:
+  # Obsidian writes [[reflections/books/one/_index|…]] when basenames collide, and a
+  # basename-only match never sees it. Whole folder names only, so [[ne/_index]] is
+  # not a link to one/_index. The exact note, never a prefix: [[plan]] must not count
+  # as a link to plan-v2.
+  rel="${f#$VAULT/}"; rel="${rel%.md}"; pats=()
+  while :; do
+    pats+=(-e "[[$rel]]" -e "[[$rel|" -e "[[$rel#")
+    case "$rel" in */*) rel="${rel#*/}" ;; *) break ;; esac
+  done
+  if ! printf '%s\n' "$open_tasks" | grep -qF "${pats[@]}"; then
     echo "unfinished-work: ${f#$NOTES/} (status: $status) — no open task links to it"
     found=$((found+1))
   fi
