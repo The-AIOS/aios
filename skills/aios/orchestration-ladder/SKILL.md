@@ -81,7 +81,7 @@ Every primitive lets you pick the worker's model — a third decision, orthogona
 |---|---|
 | **Subagent** (Agent tool) | `model` param (`opus` / `sonnet` / `haiku` / `fable`) and `effort` param, **per subagent**; `subagent_type` for a specialist. |
 | **Dynamic workflow** (`agent()`) | `agent(prompt, {model, effort})` **per stage** — cheap model + low `effort` for mechanical stages (grep, transform, sweep); frontier + high/`max` effort for the verify / judge / synthesis stages. Mixing tiers within one workflow is the norm, not the exception. |
-| **Spawn** (via the spawn-inbox) | `"model":"<id>"` **or** `"tier":"<rung>"` in the request JSON → the fulfilling surface passes `--model` / `--tier` to the worker. (Operator-typed: `spawn --model <id>` / `spawn --tier <rung>`, plus `--effort <level>` and `--advisor <rung\|model>`.) |
+| **Spawn** (via the spawn-inbox) | `"model":"<id>"` **or** `"tier":"<rung>"` in the request JSON → the fulfilling surface passes `--model` / `--tier` to the worker. **Neither field** → the worker starts on the operator's own default model, the one a plain `claude` starts, on either surface (a `spawn` typed with no flag still starts the launcher's pinned model). (Operator-typed: `spawn --model <id>` / `spawn --tier <rung>`, plus `--effort <level>` and `--advisor <rung\|model>`.) |
 
 **The rung names, the rung→model table, and how to verify an id resolves live in [`MODEL-ROUTING.md`](../../../MODEL-ROUTING.md) — not here.** This skill owns *which primitive* and *where the model goes* for each one; it deliberately does not name the rungs, because a second copy of that vocabulary is a second implementation of a fact that churns. (It used to name them, and went a version stale: it still offered a two-rung choice after the ladder had grown to four. A doc that does not restate a list cannot fall behind it.)
 
@@ -103,7 +103,7 @@ Two levers, and they are not interchangeable. **`spawn --profile <name>`** scope
 
 Three shapes that look like the fix and are not: `--allowedTools ""` is swallowed (the flag is variadic and eats a prompt that follows it, so put the prompt **first**) · `--permission-mode manual` does **not** block · `--disallowedTools` is a denylist, so `Write`, `Edit` and `Agent` survive it.
 
-**And you cannot verify any of this by asking the worker what tools it has.** Under a restrictive allowlist it still lists `Bash` and `Write` — it is describing its *schema*, not its permissions. **Only an absent side effect is evidence:** did a file appear, did the command run. `tests/headless-allowlist.test.sh` is that check; it skips loudly rather than passing where no `claude` binary exists.
+**And you cannot verify any of this by asking the worker what tools it has.** Under a restrictive allowlist it still lists `Bash` and `Write` — it is describing its *schema*, not its permissions. **Only an absent side effect is evidence:** did a file appear, did the command run. `tests/headless-allowlist.test.sh` is that check; it skips loudly rather than passing where no `claude` binary exists, and its live half (nine real `claude -p` sessions on the cheapest rung) runs only with `AIOS_LIVE_CHECKS=1`.
 
 Matters most when a delegated prompt carries text from **outside** the vault — a fetched page, an email body, a transcript. A published RCE against Claude Code came from a *"summarise this website"* request.
 

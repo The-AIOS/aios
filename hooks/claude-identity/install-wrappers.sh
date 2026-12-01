@@ -223,6 +223,12 @@ _claude_with_respawn() {
   # build if the two ever disagree, or if MODEL-ROUTING.md's judgment row names another model.
   local model_to_use="${CLAUDE_MODEL:-claude-opus-5-5[1m]}"
   local -a model_args=(--model "$model_to_use")
+  # CLAUDE_INHERIT_MODEL=1 (`spawn --inherit-model`): start with NO --model, so the session runs
+  # on the model the operator saved (`/model`, settings.json), as a plain `claude` does. A surface
+  # asks for this when a request names neither a tier nor a model: the AIOS App starts such a
+  # request with no flag, and the same request must not start another model here. $CLAUDE_MODEL is
+  # not consulted either: it is this launcher's variable, and a plain `claude` never reads it.
+  [ "${CLAUDE_INHERIT_MODEL:-}" = 1 ] && model_args=()
 
   # MCP profile (optional). $CLAUDE_MCP_PROFILE names a file in ~/.aios/mcp-profiles/;
   # the session then loads ONLY the servers that file declares. Unset → no flags at
@@ -588,13 +594,15 @@ spawn() {
   # so it auto-tracks as the model lineup evolves — no hard-coding the frontier).
   # `judgment` (or no flag) keeps the frontier default (_claude_with_respawn's
   # CLAUDE_MODEL fallback). --model <id> — optional, overrides --tier; pins an
-  # explicit/specialist model per-spawn (e.g. `--model claude-fable-5-1`) with NO
+  # explicit/specialist model per-spawn (e.g. `--model claude-fable-5-2`) with NO
   # global env mutation. Strip the flags first, THEN parse positionals so
   # `spawn name task` is byte-identical to before when no flag is passed.
   # --effort low|medium|high|xhigh|max — the worker's effort (Claude Code's --effort).
   # --advisor <rung|model> — an advisor model for the worker (a rung name resolves like --tier;
   # anything else is a model id). No rung has a default advisor. MODEL-ROUTING § Advisor.
-  local tier="" model="" profile="" effort="" advisor="" add_dirs=""
+  # --inherit-model — no value. Start the worker with no --model at all: the model the operator
+  # saved, not this launcher's pin. Not with --tier or --model (they name a model; this names none).
+  local tier="" model="" profile="" effort="" advisor="" add_dirs="" inherit_model=""
   local -a _args=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -602,6 +610,8 @@ spawn() {
       --tier=*)    tier="${1#*=}"; shift ;;
       --model)     [ $# -ge 2 ] || { echo "spawn: --model needs a value" >&2; return 2; }; model="$2"; shift 2 ;;
       --model=*)   model="${1#*=}"; shift ;;
+      --inherit-model) inherit_model=1; shift ;;
+      --inherit-model=*) echo "spawn: --inherit-model takes no value" >&2; return 2 ;;
       --profile)   [ $# -ge 2 ] || { echo "spawn: --profile needs a value" >&2; return 2; }; profile="$2"; shift 2 ;;
       --profile=*) profile="${1#*=}"; shift ;;
       --effort)    [ $# -ge 2 ] || { echo "spawn: --effort needs a value" >&2; return 2; }; effort="$2"; shift 2 ;;
@@ -677,7 +687,7 @@ ${1#*=}"; shift ;;
   # id, so mechanical has never been silently falling back to the frontier.)
   local spawn_model=""
   case "$tier" in
-    frontier)    spawn_model='claude-fable-5-1' ;;
+    frontier)    spawn_model='claude-fable-5-2' ;;
     judgment|"") spawn_model="" ;;
     scale)       spawn_model='claude-sonnet-5-5' ;;
     fast)        spawn_model='claude-haiku-5-5' ;;
@@ -685,11 +695,15 @@ ${1#*=}"; shift ;;
     *) echo "⚠️  spawn: unknown --tier '$tier' (use: frontier | judgment | scale | fast — 'mechanical' also still accepted)" >&2; return 1 ;;
   esac
   # --model <id> pins an explicit model (overrides --tier) — for a temporary or
-  # specialist model outside the tier ladder (e.g. --model claude-fable-5-1). It sets
+  # specialist model outside the tier ladder (e.g. --model claude-fable-5-2). It sets
   # spawn_model, which the launcher exports as CLAUDE_MODEL for THIS spawn only —
   # no global ~/.zshrc export (that hack risked leaving every future terminal
   # pinned to the model if the revert was ever missed).
   [ -n "$model" ] && spawn_model="$model"
+  # --inherit-model names no model, so it cannot travel with a flag that names one.
+  if [ -n "$inherit_model" ] && { [ -n "$tier" ] || [ -n "$model" ]; }; then
+    echo "⚠️  spawn: --inherit-model starts the session with no model flag; it cannot be combined with --tier or --model" >&2; return 1
+  fi
 
   local spawn_effort=""
   case "$effort" in
@@ -700,7 +714,7 @@ ${1#*=}"; shift ;;
   local spawn_advisor=""
   case "$advisor" in
     "") ;;
-    frontier) spawn_advisor='claude-fable-5-1' ;;
+    frontier) spawn_advisor='claude-fable-5-2' ;;
     judgment) spawn_advisor='claude-opus-5-5' ;;
     scale)    spawn_advisor='claude-sonnet-5-5' ;;
     fast)     spawn_advisor='claude-haiku-5-5' ;;
@@ -742,7 +756,7 @@ ${1#*=}"; shift ;;
     echo "[spawn] No name given — using handle: $name"
     echo "[spawn] Tip: name a specific agent for matched expertise (e.g. \`spawn accountant\`)."
     echo "[spawn] Tip: --tier fast (high-frequency) | scale (volume) | judgment (default: reasoning) | frontier (hardest, long-running autonomy)."
-    echo "[spawn] Tip: add \`--model <id>\` to pin a specific model (e.g. \`--model claude-fable-5-1\`) — no global env hack."
+    echo "[spawn] Tip: add \`--model <id>\` to pin a specific model (e.g. \`--model claude-fable-5-2\`) — no global env hack."
     echo "[spawn] Tip: --profile <name> loads only the MCP servers in ~/.aios/mcp-profiles/<name>.json."
     echo "[spawn] See agents/_index.md for the full list."
     echo "[spawn] Opening session: $name"
@@ -797,6 +811,7 @@ ${1#*=}"; shift ;;
   # surface (which never reads this file) get it too; this is the reinforcement on the wrapper path.
   { _spawn_task_preamble; printf '%s\n' "$task"; } > "$task_file"
   if [ -n "$spawn_advisor" ]; then
+    # (An --inherit-model worker has no spawn_model: its model is not known here, so no block.)
     case "$spawn_model" in *sonnet*|*haiku*) _spawn_advisor_block >> "$task_file" ;; esac
   fi
 
@@ -813,10 +828,14 @@ ${1#*=}"; shift ;;
     bash) _sh=/bin/bash; _rc="$HOME/.bashrc" ;;
     *)    _sh=/bin/zsh;  _rc="$HOME/.zshrc"  ;;
   esac
+  # Always one or the other, so a spawn made from inside an inheriting session does not inherit too.
+  local inherit_line="unset CLAUDE_INHERIT_MODEL"
+  [ -n "$inherit_model" ] && inherit_line="export CLAUDE_INHERIT_MODEL=1"
   cat > "$launcher" <<LAUNCHER
 #!$_sh
 [ -f "$_rc" ] && source "$_rc"
 ${spawn_model:+export CLAUDE_MODEL='$spawn_model'}
+$inherit_line
 ${spawn_profile:+export CLAUDE_MCP_PROFILE='$spawn_profile'}
 ${spawn_effort:+export CLAUDE_EFFORT='$spawn_effort'}
 ${spawn_advisor:+export CLAUDE_ADVISOR_MODEL='$spawn_advisor'}
@@ -835,6 +854,7 @@ LAUNCHER
   # terminal INHERITS $CLAUDECODE when the IDE itself was launched from a Claude session,
   # so we need the explicit Glass marker to force in-shell regardless. A plain shell
   # (no $CLAUDECODE) also goes in-shell. (2026-07-23)
+  local _spawn_t0; _spawn_t0=$(date +%s)   # the start check below wants a session started after this
   if [ -n "$CLAUDECODE" ] && [ -z "$AIOS_GLASS_TERM" ]; then
     (
       local lockdir="$run_dir/spawn.lock.d"
@@ -979,11 +999,17 @@ APPLESCRIPT
     # this `spawn` and Claude's auto-mode classifier gated it. Either way, say so
     # LOUDLY and name the real paths — never leave the caller staring at a dead red
     # dot thinking a session is coming. (2026-07-23)
-    local _spawned=0 _i
-    for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-      if pgrep -f "name $name" >/dev/null 2>&1; then _spawned=1; break; fi
-      sleep 1
-    done
+    # By the exact name in the session registry (#417): the pattern "name $name" also matched a
+    # longer name that starts with this one. No Python: the check is skipped, never guessed.
+    local _spawned=0 _i _py
+    if _py=$(_aios_py); then
+      for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        if _aios_pyrun "$_py" "$HOME/aios/hooks/claude-identity/_kill_target.py" exists "$name" "$_spawn_t0" 2>/dev/null; then _spawned=1; break; fi
+        sleep 1
+      done
+    else
+      _spawned=1
+    fi
     if [ "$_spawned" = "0" ]; then
       echo "⚠️  spawn: no worker '$name' appeared — the IDE palette drive didn't land." >&2
       echo "    If you are an AGENT (a Claude session): do NOT retry \`spawn\` — it's gated." >&2
@@ -1001,6 +1027,7 @@ APPLESCRIPT
     # operator's shell (the reason the old branch used an assignment prefix).
     (
       [ -n "$spawn_model" ]   && export CLAUDE_MODEL="$spawn_model"
+      if [ -n "$inherit_model" ]; then export CLAUDE_INHERIT_MODEL=1; else unset CLAUDE_INHERIT_MODEL; fi
       [ -n "$spawn_effort" ]  && export CLAUDE_EFFORT="$spawn_effort"
       [ -n "$spawn_advisor" ] && export CLAUDE_ADVISOR_MODEL="$spawn_advisor"
       [ -n "$add_dirs" ]      && export CLAUDE_ADD_DIRS="$add_dirs"
@@ -1020,62 +1047,94 @@ _spawn_clean_files() {
   return 0
 }
 
-spawn-kill() {
-  # Kill a spawned worker session cleanly.
-  #
-  # Why process-group kill (not single-PID kill): the spawn wrapper runs
-  # _claude_with_respawn inside a parent zsh that lives in the spawned tab.
-  # That zsh is the respawn loop body — if you SIGKILL only the named claude
-  # process, the loop respawns a fresh claude (defeating the kill), and if you
-  # close the window mid-loop, Terminal pops a "terminate running processes?"
-  # modal because the launcher zsh is still alive. If you click "Terminate" on
-  # that modal it kills the zsh but leaves claude as an orphan reparented to
-  # launchd — silent leak.
-  #
-  # Killing the process GROUP (PGID) takes down launcher-zsh + claude +
-  # recovery prompt + any descendants atomically. No respawn, no modal, no
-  # orphan. Per antifragile #50 (May 17) + #53 (May 18 — three-step plugin
-  # uninstall) — runtime state requires explicit teardown, not just a PID kill.
-  local name="${1:?Usage: spawn-kill <session-name>}"
-  local claude_pid pgid tty
+_aios_py() {
+  # A working Python 3, found the way claude-identity.sh finds it: on Windows `python3` is the Store
+  # stub, and under launchd /usr/bin/python3 can be the Command Line Tools stub. Prints the command
+  # (it may be two words, e.g. `py -3`, so callers use it unquoted), or nothing.
+  local _cand
+  for _cand in python3 python "py -3" /opt/homebrew/bin/python3 /usr/local/bin/python3 "$HOME/.local/bin/python3"; do
+    if _aios_pyrun "$_cand" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then printf '%s' "$_cand"; return 0; fi
+  done
+  return 1
+}
 
-  # NOTE: ".*" between "claude" and "--remote-control" tolerates flags injected
-  # between them (e.g. "--model claude-opus-5[1m]" from the model-selection
-  # block above). Without the wildcard, this pgrep silently fails to find any
-  # spawn launched after the model flag landed — leaving orphan processes.
-  # Caught 2026-05-22 during testing-day end-to-end run.
-  claude_pid=$(pgrep -f "claude .*--remote-control --name $name" | head -1)
-  if [ -z "$claude_pid" ]; then
-    echo "[spawn-kill] no claude process found for '$name'" >&2
+_aios_pyrun() {
+  # Run the Python _aios_py found ($1) with the remaining arguments. `py -3` is the one candidate of
+  # two words; everything else is a single path, run quoted (zsh does not split a variable, and a
+  # home folder may hold a space).
+  local _p="$1"; shift
+  if [ "$_p" = "py -3" ]; then py -3 "$@"; else "$_p" "$@"; fi
+}
+
+spawn-kill() {
+  # Close one named session (#417). The target is the session whose name in the session registry
+  # (~/.claude/sessions/*.json) is EXACTLY the name given -- never a pattern on a command line, which
+  # let `deploy` match `deploy-eu`. hooks/claude-identity/_kill_target.py decides; this sends signals.
+  #
+  # What is closed: the session's process GROUP when it is provably nothing more than the session --
+  # led by the session, or by the spawn wrapper's launcher or respawn loop. That takes the loop down
+  # with the session, so it does not start a new one (a signal to claude alone lets the loop respawn
+  # it; closing the window mid-loop pops Terminal's modal and can orphan claude). Anything else (a
+  # session inside an editor's or a script's group) gets one SIGTERM to its pid only.
+  # The group gets SIGTERM, then SIGKILL only if the session is still running five seconds later.
+  #
+  # Two sessions with the name: refuses and lists them. None: says so and removes nothing. The
+  # session's files are removed only after it is gone.
+  local name="${1:?Usage: spawn-kill <session-name>}"
+  local py helper line rc scope a b c d tty i
+  helper="$HOME/aios/hooks/claude-identity/_kill_target.py"
+  py=$(_aios_py) || { echo "[spawn-kill] no working Python found; nothing was done." >&2; return 1; }
+  [ -f "$helper" ] || { echo "[spawn-kill] $helper is missing; nothing was done." >&2; return 1; }
+  line=$(_aios_pyrun "$py" "$helper" resolve "$name"); rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  read -r scope a b c d <<< "$line"
+  if [ "$scope" = "group" ]; then           # a = pgid, b = pid, c = its start time, d = the leader's
+    # Before each signal: is the same process still at that pid? (A pid is reused within minutes.)
+    _aios_pyrun "$py" "$helper" running "$b" "$c" || { echo "[spawn-kill] '$name' ended before it was signalled; nothing was done." >&2; return 1; }
+    tty=$(ps -o tty= -p "$b" 2>/dev/null | tr -d ' ')
+    kill -TERM -- "-$a" 2>/dev/null
+    # Wait for the session AND the group's leader (the wrapper's loop, when it leads): a loop that
+    # survives SIGTERM (a trap in the user's rc) would start the session again a minute later.
+    i=0
+    while [ $i -lt 25 ] && { _aios_pyrun "$py" "$helper" running "$b" "$c" || _aios_pyrun "$py" "$helper" running "$a" "$d"; }; do
+      sleep 0.2; i=$((i + 1))
+    done
+    if _aios_pyrun "$py" "$helper" running "$b" "$c" || _aios_pyrun "$py" "$helper" running "$a" "$d"; then
+      kill -KILL -- "-$a" 2>/dev/null
+      sleep 0.3
+    fi
+    if _aios_pyrun "$py" "$helper" running "$b" "$c" || _aios_pyrun "$py" "$helper" running "$a" "$d"; then
+      echo "[spawn-kill] '$name' (PID $b, group $a) is still running after SIGTERM and SIGKILL." >&2
+      return 1
+    fi
+    # macOS: close the Terminal.app window that held it (modal-free now the group is gone). No-op on
+    # Linux or in an IDE terminal (the IDE manages its tabs).
+    if [ -n "$tty" ] && [ "$tty" != "??" ] && command -v osascript >/dev/null 2>&1; then
+      osascript -e "tell application \"Terminal\"
+        set wList to every window
+        repeat with w in wList
+          try
+            set t_tty to tty of (first tab of w)
+            if t_tty contains \"$tty\" then close w saving no
+          end try
+        end repeat
+      end tell" 2>/dev/null
+    fi
     _spawn_clean_files "$name"
+    echo "[ok] killed '$name' (PID $b, process group $a)"
+    return 0
+  fi
+  # pid only: a = pid, b = its start time, c and d = the reason the group was left alone.
+  _aios_pyrun "$py" "$helper" running "$a" "$b" || { echo "[spawn-kill] '$name' ended before it was signalled; nothing was done." >&2; return 1; }
+  kill -TERM "$a" 2>/dev/null
+  i=0
+  while [ $i -lt 25 ] && _aios_pyrun "$py" "$helper" running "$a" "$b"; do sleep 0.2; i=$((i + 1)); done
+  if _aios_pyrun "$py" "$helper" running "$a" "$b"; then
+    echo "[spawn-kill] sent SIGTERM to '$name' (PID $a) and it is still running. Only its pid was signalled: $c $d." >&2
     return 1
   fi
-
-  pgid=$(ps -o pgid= -p "$claude_pid" | tr -d ' ')
-  tty=$(ps -o tty= -p "$claude_pid" | tr -d ' ')
-
-  kill -KILL -- -"$pgid" 2>/dev/null
-  sleep 0.3
-
-  # macOS only: close the Terminal.app window for this TTY (modal-free now
-  # that the process group is gone). No-op on Linux or when the session ran
-  # inside an IDE-integrated terminal (the IDE manages tab lifecycle).
-  if command -v osascript >/dev/null 2>&1; then
-    osascript -e "tell application \"Terminal\"
-      set wList to every window
-      repeat with w in wList
-        try
-          set t_tty to tty of (first tab of w)
-          if t_tty contains \"$tty\" then close w saving no
-        end try
-      end repeat
-    end tell" 2>/dev/null
-  fi
-
-  # Clean tmp artifacts so the next \`spawn $name\` starts fresh
   _spawn_clean_files "$name"
-
-  echo "[ok] killed '$name' (PID $claude_pid, PGID $pgid, $tty)"
+  echo "[ok] ended '$name' (PID $a; its process group was left alone: $c $d)"
 }
 # Account commands. The aliases and the rotation order live in ~/.aios/accounts.json and are
 # resolved by the script, so there is nothing per-operator to keep in sync here.

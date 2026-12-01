@@ -1100,6 +1100,11 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
+      - name: spawn-kill closes the session named, by the registry, and no other (#417)
+        # It found its target with an unanchored pattern and took the first match, so `deploy`
+        # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.
+        run: bash tests/spawn-kill.test.sh
+
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
         # exported, no consumer in that file, and the hot path (statusLine ->
@@ -1401,6 +1406,12 @@ jobs:
         # and shipped-invocation half, which is where the class actually recurs.
         run: bash tests/headless-allowlist.test.sh
 
+      - name: the live headless checks start no session unless asked, and then on the cheapest rung
+        # tests/headless-allowlist.test.sh starts nine real claude -p sessions. Run by default they
+        # ran on every local full suite, on the operator's default model (#421). A stand-in claude
+        # on PATH records every call: none without AIOS_LIVE_CHECKS=1, each with --model <fast>.
+        run: bash tests/headless-live-opt-in.test.sh
+
       - name: the pre-push owner guard is inert until configured
         # Contributed in #92. The property that matters is INERTNESS: canonical ships
         # with no organisation names inside it, and a fresh clone must exit 0 until the
@@ -1495,6 +1506,14 @@ jobs:
         # that actually bind, and that close-day checks the silent direction unprompted.
         run: bash tests/agents-mirror-contract.test.sh
 
+      - name: the agents mirror means the same thing to its writer and its readers
+        # `/today` writes the section; the App and Glass parse it. The readers agreed with
+        # each other and not with the template: the line `/today` is told to write never
+        # matched its own task checked elsewhere, and a project wikilink in the task text
+        # was dispatched as the agent. The shared cases file is what all three answer to;
+        # this runs it against the reference reading and against the templates themselves.
+        run: bash tests/agents-can-handle-cases.test.sh
+
       - name: a changelog entry answers what-you-can-do and what-to-do, and stops
         # Every entry is read by every operator's session on every /aios:update, so a
         # sentence here is re-read forever. This file drifted to 5,000-word entries twice
@@ -1541,6 +1560,12 @@ jobs:
         # ignored AND removed. These import the shipped paused_until() rather than restating
         # its parsing, so the checks cannot pass while the real function drifts.
         run: bash tests/quota-watch-pause.test.sh
+
+      - name: --availability says the watcher's thresholds and the pause, and nothing else new
+        # The App and Glass offer the account swap where these fields say, with no number of their
+        # own: rotate_at, swap_offer_at (threshold minus the margin, floor 1), rotation_paused_until.
+        # Also pins the shape the surfaces parse (a list) and that a non-finite pause is malformed.
+        run: bash tests/availability-thresholds.test.sh
 
       - name: a paused quota watcher logs PAUSED once per pause, not once per tick
         # A long pause wrote the same line every few minutes (thousands in two weeks) and buried the
@@ -1692,7 +1717,8 @@ jobs:
         run: bash tests/suggest-agent-hint.test.sh
 
       - name: one rule decides what is an agent, and the bundled tree follows it
-        # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314).
+        # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314). The rule is the
+        # `agent` tag, the one the App and Glass apply; tests/fixtures/agent-rule.cases.json holds the shared cases (#418).
         run: bash tests/list-agents.test.sh
 
       - name: a team plan is checked, and launched only on the operator's yes
@@ -1806,6 +1832,13 @@ jobs:
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
 
+      - name: note-append --before reads a block path that contains backslashes
+        # The block path used to reach awk through -v, which escape-processes it, so a
+        # Windows temp path read as an empty block and the note was rewritten unchanged
+        # while the commit said "nothing to commit" (#361). A directory named with \t and
+        # \U sequences reproduces that on Linux.
+        run: bash tests/note-append-backslash-path.test.sh
+
       - name: routine health — a job that fails or stops running is reported
         # hooks/pipeline/aios-health.py: one file per scheduled job with a deadline. A job that
         # stops running writes nothing, so it can only be caught by its deadline passing; the
@@ -1814,9 +1847,16 @@ jobs:
         run: bash tests/aios-health.test.sh
 
       - name: the session-start identity check needs no permission prompt
-        # hooks/context/whoami resolves the name (env var, else the transcript) so CLAUDE.md's first action
-        # carries no `$` for Claude Code to refuse to pre-check.
+        # hooks/context/whoami resolves the name (the transcript's last record, else the env var) so
+        # CLAUDE.md's first action carries no `$` for Claude Code to refuse to pre-check.
         run: bash tests/whoami.test.sh
+
+      - name: a session has one name, whoever reads it
+        # The name a session answers to is the LAST agent-name record of its transcript. whoami (bash)
+        # and hooks/context/session_name.py (what the Python hooks import) are run over the same
+        # transcripts and must agree; the context-load audit and the account-swap resume use it, and
+        # the resume still addresses a wrapper's restart loop by the name the loop was started with.
+        run: bash tests/session-name.test.sh
 
       - name: transcripts are sorted, and only throwaways are archived, after verification
         run: bash tests/transcript-inventory.test.sh
@@ -2373,6 +2413,8 @@ jobs:
         run: /bin/bash tests/aios-health.test.sh
       - name: whoami under bash 3.2
         run: /bin/bash tests/whoami.test.sh
+      - name: one session name for every reader under bash 3.2 (BSD grep and sed)
+        run: /bin/bash tests/session-name.test.sh
       - name: transcript inventory under bash 3.2
         run: /bin/bash tests/transcript-inventory.test.sh
       - name: release new-command check under bash 3.2
@@ -2385,6 +2427,9 @@ jobs:
       - name: install-wrappers regression under bash 3.2
         # The installer writes to a *stock* Mac's shell rc, which is exactly where 3.2 lives.
         run: /bin/bash tests/install-wrappers.test.sh
+
+      - name: spawn-kill under bash 3.2, on macOS process groups (#417)
+        run: /bin/bash tests/spawn-kill.test.sh
 
       - name: helper artifacts stay out of a --vault commit under bash 3.2
         # The suite drives the real aios-commit --vault, whose shebang resolves to 3.2 here.
@@ -2686,6 +2731,71 @@ jobs:
           $n = (Select-String -Path $PROFILE -Pattern '^function spawn \{').Count
           if ($n -ne 1) { Write-Host "::error::Expected exactly 1 spawn definition after re-run, found $n"; exit 1 }
           Write-Host "ok: idempotent, still parses, exactly one spawn definition"
+
+      - name: spawn-kill closes only the session named, found in the session registry (#417)
+        # Executed, not inspected: the old function matched "*--remote-control*--name*$Name*" and
+        # was never run on Windows. Every session here is a TOY (a copy of ping.exe named claude.exe)
+        # registered in a throwaway registry; nothing else on the runner is signalled.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . $PROFILE
+          $root = Join-Path $env:RUNNER_TEMP 'sk'
+          New-Item -ItemType Directory -Force -Path (Join-Path $root 'cfg\sessions') | Out-Null
+          $env:CLAUDE_CONFIG_DIR = Join-Path $root 'cfg'
+          $toy = Join-Path $root 'claude.exe'
+          Copy-Item "$env:WINDIR\System32\PING.EXE" $toy
+          $toys = @()
+          function Start-Toy { $p = Start-Process -FilePath $toy -ArgumentList '-n','600','127.0.0.1' -WindowStyle Hidden -PassThru; $script:toys += $p.Id; $p.Id }
+          function Reg([int]$id, [string]$n) {
+            $rec = @{ pid = $id; name = $n; startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } | ConvertTo-Json
+            Set-Content -Path (Join-Path $env:CLAUDE_CONFIG_DIR "sessions\$id.json") -Value $rec -Encoding ASCII
+          }
+          function Alive([int]$id) { [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
+          function Fail([string]$m) { Write-Host "::error::$m"; $script:toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; exit 1 }
+          try {
+            $eu = Start-Toy; Reg $eu 'deploy-eu'
+            $out = spawn-kill deploy 3>&1 | Out-String
+            if ($out -notmatch "no live session named 'deploy'" -or -not (Alive $eu)) { Fail "a prefix matched: $out" }
+            Write-Host "ok: only deploy-eu live, 'deploy' finds nothing and deploy-eu lives"
+
+            $d = Start-Toy; Reg $d 'deploy'
+            $out = spawn-kill deploy 3>&1 | Out-String
+            Start-Sleep -Milliseconds 500
+            if ((Alive $d) -or -not (Alive $eu)) { Fail "deploy=$(Alive $d) deploy-eu=$(Alive $eu): $out" }
+            Write-Host "ok: 'deploy' ends deploy, deploy-eu lives, and this shell (its parent) was left alone"
+
+            $a = Start-Toy; $b = Start-Toy; Reg $a 'twin'; Reg $b 'twin'
+            $out = spawn-kill twin 3>&1 | Out-String
+            if ($out -notmatch '2 live sessions are named' -or -not (Alive $a) -or -not (Alive $b)) { Fail "twins: $out" }
+            Write-Host "ok: two sessions named twin: refused, both live"
+
+            $f = Join-Path $env:TEMP 'spawn-task-gone.md'; Set-Content -Path $f -Value 'x'
+            $out = spawn-kill gone 3>&1 | Out-String
+            if (-not (Test-Path $f)) { Fail "a session that was not found had its files removed" }
+            Write-Host "ok: no live session: nothing removed"
+
+            # The respawn shell this wrapper opens: its -EncodedCommand calls Invoke-ClaudeWithRespawn for
+            # the name. Closing the session closes that shell too, so its loop cannot start a new one.
+            $inner = "function Invoke-ClaudeWithRespawn { param(`$Name, `$BootstrapFile) & '$toy' -n 600 127.0.0.1 }`nInvoke-ClaudeWithRespawn -Name 'loopy' -BootstrapFile 'x'"
+            $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($inner))
+            # -NoExit, as spawn opens it: the shell outlives its session unless spawn-kill closes it.
+            $sh = Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-EncodedCommand',$enc -WindowStyle Hidden -PassThru
+            $toys += $sh.Id
+            $c = $null
+            for ($i = 0; $i -lt 50 -and -not $c; $i++) {
+              Start-Sleep -Milliseconds 200
+              $c = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sh.Id) AND Name='claude.exe'"
+            }
+            if (-not $c) { Fail "the toy respawn shell did not start its session" }
+            $toys += $c.ProcessId; Reg $c.ProcessId 'loopy'
+            $out = spawn-kill loopy 3>&1 | Out-String
+            Start-Sleep -Milliseconds 500
+            if ((Alive $c.ProcessId) -or (Alive $sh.Id)) { Fail "loop: session=$(Alive $c.ProcessId) shell=$(Alive $sh.Id): $out" }
+            Write-Host "ok: the session and the respawn shell this wrapper opened for it both end"
+          } finally {
+            $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+          }
 
       - name: aios-star-check.ps1 parses and fails closed
         # SAME REASON THIS LANE EXISTS. aios-star-check.ps1 was authored on a machine with no
