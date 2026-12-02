@@ -159,6 +159,15 @@ for sh in bash zsh; do
   got=$(HOME="$F" PATH="$F/bin:$PATH" $sh -c "$STEP" 2>&1)
   case "$got" in *NOTAREALTOKEN*) no "$sh · the step printed the token: '$got'" ;; *"<redacted>@github.com/someone/v"*) ok "$sh · a token-bearing URL is printed redacted" ;; *) no "$sh · unexpected: '$got'" ;; esac
 done
+# gh that cannot answer (not signed in, or the repository belongs to another account) prints GitHub's
+# error body on stdout and exits 1. The step must read that as unknown, never as the answer.
+git -C "$F/aios" remote set-url backup https://github.com/someone/v
+printf '#!/bin/sh\necho %s\nexit 1\n' "'{\"message\":\"Not Found\",\"status\":\"404\"}'" > "$F/bin/gh"
+for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  got=$(HOME="$F" PATH="$F/bin:$PATH" $sh -c "$STEP" 2>&1)
+  case "$got" in *"private: unknown)"*) ok "$sh · gh answers 404: the step says private: unknown" ;; *) no "$sh · a failed gh read as an answer: '$got'" ;; esac
+done
 grep -F 'aios.vaultRemote "$(git -C "$HOME/aios" remote get-url --push <the remote named>)"' plugins/aios/commands/update.md >/dev/null \
   && ok "the declare step takes the URL from git by the remote's name, never from the printed line" || no "the declare step still copies the printed URL"
 

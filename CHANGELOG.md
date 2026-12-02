@@ -59,7 +59,7 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` keeps to your backup
+## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` sends only to your backup
 
 `hash: ` · [#347](https://github.com/The-AIOS/aios/issues/347) · [#349](https://github.com/The-AIOS/aios/issues/349) · [#357](https://github.com/The-AIOS/aios/issues/357) · [#454](https://github.com/The-AIOS/aios/issues/454) · [#371](https://github.com/The-AIOS/aios/issues/371) · [#442](https://github.com/The-AIOS/aios/issues/442) · [#449](https://github.com/The-AIOS/aios/issues/449) · [#462](https://github.com/The-AIOS/aios/issues/462) · [#430](https://github.com/The-AIOS/aios/issues/430) · [#359](https://github.com/The-AIOS/aios/issues/359) · [#354](https://github.com/The-AIOS/aios/issues/354) · [#351](https://github.com/The-AIOS/aios/issues/351) · [#445](https://github.com/The-AIOS/aios/issues/445) · [#446](https://github.com/The-AIOS/aios/issues/446) · [#383](https://github.com/The-AIOS/aios/issues/383) · [#447](https://github.com/The-AIOS/aios/issues/447) · [#405](https://github.com/The-AIOS/aios/issues/405) · [#438](https://github.com/The-AIOS/aios/issues/438) · AIOS App 0.18.1 · AIOS Glass 0.5.19
 `pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19`
