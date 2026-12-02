@@ -1081,13 +1081,14 @@ The installer also prints `! link` when `~/aios` does not lead to the framework 
 ### 6.86. Connector pins: a registration still floating is moved to the version the framework pins
 
 ```bash
+if [ ! -f "$HOME/aios/hooks/install/pin-connector.py" ]; then echo "connector pins: held with the scripts; checked on the next update"; else
 for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins a version (npx pkg@x.y.z, uvx --from pkg==x.y.z)
   id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; a=r.get("args") or []; print(d.get("id","") if (r.get("command")=="npx" and any("@" in x[1:] and x.rsplit("@",1)[1][:1].isdigit() for x in a)) or (r.get("command")=="uvx" and "--from" in a and "==" in "".join(a[a.index("--from")+1:a.index("--from")+2])) else "")' "$c")
   [ -n "$id" ] && python3 "$HOME/aios/hooks/install/pin-connector.py" "$id" | sed "s/^/$id: /"
-done   # on Windows, the interpreter SETUP §10's probe picks
+done; fi   # on Windows, the interpreter SETUP §10's probe picks
 ```
 
-A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing), `! other`, or `pin … was: latest`.
+A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing), `! other` (a registration it does not recognise as that package, such as a fork or a local build: the same, one line, nothing changed), or `pin … was: latest`. When Step 2.4 held the scripts, `pin-connector.py` may not be installed yet: the check prints `held with the scripts` and says nothing more; it runs on the next update.
 
 - **`pin` lines, someone present**: the move re-registers the connector through `claude mcp` (`~/.claude.json`, or the vault's `.mcp.json`), keeping its scope, every other argument and its environment. Disclose it under the execution-disclosure protocol in `CHANGELOG.md`'s header (name the connector, the version it moves to and from, the file it writes) and recommend yes on what declining costs: the connector keeps running whatever its registry publishes next. On a yes, run `pin-connector.py <id> --apply` and relay its one result line. A session that is already connected keeps the old server until it restarts; say so last.
 - **`pin` lines, nobody present**: change nothing. The next run with the operator present offers it again, because this check runs every time.
@@ -1123,12 +1124,13 @@ fi
 ### 6.88. Paired surfaces: does this release need a newer App or Glass? (#438)
 
 ```bash
-python3 "$HOME/aios/hooks/pipeline/changelog-pairs.py" check   # on Windows, the interpreter SETUP §10's probe picks
+if [ -f "$HOME/aios/hooks/pipeline/changelog-pairs.py" ]; then python3 "$HOME/aios/hooks/pipeline/changelog-pairs.py" check   # on Windows, the interpreter SETUP §10's probe picks
+else echo "pairs: held with the scripts; checked on the next update"; fi
 ```
 
 A release's CHANGELOG entry can carry one `pairs:` line under its `hash:` line, naming the App and Glass versions it was released with (`` `pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19` ``). This reads the newest one that applies to what this run synced, and compares it with each surface's own announcement (`~/.aios/surfaces/<surface>.json`). It writes nothing.
 
-- **`pairs: none`**, or every line `ok` → say nothing.
+- **`pairs: none`**, `held with the scripts`, or every line `ok` → say nothing.
 - **`… is older than the … this release pairs with: update it`** → one line in the summary, and the same in the Action required you relay: *"This release pairs with {surface} {version}; yours is {have}. Take its update when it is offered."* Never update a surface from here: the App and Glass update themselves.
 - **`… not running here; this release expects ≥ …`** → only if the operator uses that surface (they have said so, or its folder exists): one line naming the version. Otherwise say nothing.
 - An invalid `pairs:` line is read as absent, never guessed; the script logs it.
