@@ -281,6 +281,14 @@ HOME="$TMP" CLAUDE_CONFIG_DIR="$TMP/cfg" USER_MD_PATH="$TMP/USER.md" python3 "$W
 ! recorded "$A" && logged "seat unreadable" && ok "no readable seat → no decision" \
   || no "the watcher acted without knowing the seat"
 
+echo "-- 12. a symlinked .claude.json stays a symlink through a switch (#462) --"
+fixture
+mkdir -p "$S/dotfiles"; mv "$S/cfg/.claude.json" "$S/dotfiles/claude.json"; ln -s "$S/dotfiles/claude.json" "$S/cfg/.claude.json"
+deadline 20 sw "$B" > "$S/link.out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ -L "$S/cfg/.claude.json" ] && grep -q "$B" "$S/dotfiles/claude.json" \
+  && ok "after the switch .claude.json is still a link, and its target holds the new account" \
+  || no "symlinked .claude.json: rc=$rc, $( [ -L "$S/cfg/.claude.json" ] && echo 'still a link' || echo 'REPLACED by a regular file')" "$(cat "$S/link.out")"
+
 echo
 echo "-- $PASS passed, $FAIL failed --"
 [ "$FAIL" -eq 0 ]
