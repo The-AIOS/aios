@@ -1119,6 +1119,9 @@ jobs:
       - name: install-wrappers writes the rc safely (symlink kept, unclosed block refused, rollback on any failure)
         # #442: three ways the installer damaged the file it exists to edit. End to end, throwaway HOMEs.
         run: bash tests/install-wrappers-rc.test.sh
+      - name: /today says when the vault has no backup, a public one, or one pushes stopped reaching
+        # #359: one line from git itself; silent when it cannot tell, or when the operator opted out.
+        run: bash tests/vault-backup.test.sh
 
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
