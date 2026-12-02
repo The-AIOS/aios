@@ -1105,6 +1105,10 @@ jobs:
         # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.
         run: bash tests/spawn-kill.test.sh
 
+      - name: install-wrappers writes the rc safely (symlink kept, unclosed block refused, rollback on any failure)
+        # #442: three ways the installer damaged the file it exists to edit. End to end, throwaway HOMEs.
+        run: bash tests/install-wrappers-rc.test.sh
+
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
         # exported, no consumer in that file, and the hot path (statusLine ->
@@ -2424,6 +2428,9 @@ jobs:
 
       - name: spawn-kill under bash 3.2, on macOS process groups (#417)
         run: /bin/bash tests/spawn-kill.test.sh
+
+      - name: install-wrappers writes the rc safely under bash 3.2
+        run: /bin/bash tests/install-wrappers-rc.test.sh
 
       - name: helper artifacts stay out of a --vault commit under bash 3.2
         # The suite drives the real aios-commit --vault, whose shebang resolves to 3.2 here.
