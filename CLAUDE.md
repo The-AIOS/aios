@@ -554,7 +554,7 @@ The rules:
 
 Deliverables (drafts, answers, generated content the user asked for) go in a **standalone message or a file — never as text between tool calls in the same turn**. Mid-turn interleaved text can silently drop on some surfaces (routines, bridge/remote sessions): it's in Claude's context but never renders or persists. Corollary: if the user says they didn't see something, verify against the on-disk transcript before defending — context is not evidence of delivery.
 
-**Text meant for another app goes on the clipboard through `hooks/media/clip`**, one message per write, said in one line. It forces UTF-8 and reads the copy back; if it exits non-zero, give the file path instead — never claim a copy that did not happen.
+**Text meant for another app goes on the clipboard through `hooks/media/clip`**, one message per write, said in one line. It forces UTF-8 and reads the copy back; if it exits non-zero, give the file path instead — never claim a copy that did not happen. **Paste-ready text is plain, never in a blockquote:** a terminal copies the `>` bar along with it (#383).
 
 ### Clickable file paths
 
