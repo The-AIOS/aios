@@ -2801,6 +2801,35 @@ jobs:
             Start-Sleep -Milliseconds 500
             if ((Alive $c.ProcessId) -or (Alive $sh.Id)) { Fail "loop: session=$(Alive $c.ProcessId) shell=$(Alive $sh.Id): $out" }
             Write-Host "ok: the session and the respawn shell this wrapper opened for it both end"
+
+            # #445: just before each Stop-Process the pid must still name the process resolved a moment
+            # ago. A reused pid is simulated by overriding the one function that re-reads the creation
+            # time, at this script's scope, where spawn-kill resolves it (the profile was dot-sourced here).
+            $realCreation = ${function:_aios_CreationDate}
+            $r = Start-Toy; Reg $r 'reused'
+            function _aios_CreationDate([int] $Id) { return [datetime]'2001-01-01' }
+            $out = spawn-kill reused 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            if (-not (Alive $r) -or $out -notmatch 'ended before it was signalled') { Fail "a reused session pid was signalled: alive=$(Alive $r): $out" }
+            Write-Host "ok: a session pid that no longer names the resolved process is not stopped (#445)"
+
+            # Only the respawn shell's pid reused: the session ends, the process now at the shell's pid is left alone.
+            $sh2 = Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-EncodedCommand',([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes(($inner -replace 'loopy','loopy2')))) -WindowStyle Hidden -PassThru
+            $toys += $sh2.Id
+            $c2 = $null
+            for ($i = 0; $i -lt 50 -and -not $c2; $i++) {
+              Start-Sleep -Milliseconds 200
+              $c2 = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sh2.Id) AND Name='claude.exe'"
+            }
+            if (-not $c2) { Fail "the second toy respawn shell did not start its session" }
+            $toys += $c2.ProcessId; Reg $c2.ProcessId 'loopy2'
+            $shellPid = $sh2.Id
+            function _aios_CreationDate([int] $Id) { if ($Id -eq $shellPid) { return [datetime]'2001-01-01' }; & $realCreation $Id }
+            $out = spawn-kill loopy2 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            Start-Sleep -Milliseconds 500
+            if ((Alive $c2.ProcessId) -or -not (Alive $sh2.Id)) { Fail "reused shell pid: session=$(Alive $c2.ProcessId) shell=$(Alive $sh2.Id): $out" }
+            Write-Host "ok: when only the respawn shell's pid was reused, the session ends and that pid is left alone (#445)"
           } finally {
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }

@@ -722,6 +722,15 @@ Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
     }
 }
 
+function _aios_CreationDate([int] $Id) {
+    # The creation time of the process at that pid now, or $null when there is none (#445). spawn-kill
+    # reads it again just before each Stop-Process: Windows reuses a pid, and the creation time is what
+    # tells the process resolved a moment ago from a new one that took its number.
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$Id" -ErrorAction SilentlyContinue
+    if ($p) { return $p.CreationDate }
+    return $null
+}
+
 function spawn-kill {
     # Close one named session on Windows (#417). The target is the session whose name in the session
     # registry ($env:CLAUDE_CONFIG_DIR\sessions or ~\.claude\sessions, *.json only) is EXACTLY the
@@ -786,10 +795,17 @@ function spawn-kill {
             if ($inner.Contains("Invoke-ClaudeWithRespawn -Name '$Name' ")) { $loop = $parent }
         } catch { $loop = $null }
     }
+    # Before each stop: is the same process still at that pid? (#445, as the bash wrapper re-checks.)
+    $sameAsResolved = { param($proc) $now = _aios_CreationDate $proc.ProcessId; [bool]($now -and $proc.CreationDate -and $now -eq $proc.CreationDate) }
+    if (-not (& $sameAsResolved $claudeProc)) {
+        Write-Warning "[spawn-kill] '$Name' ended before it was signalled; nothing was done."
+        return
+    }
+    if ($loop -and -not (& $sameAsResolved $loop)) { $loop = $null }   # its pid now names another process
     if ($loop) { Stop-Process -Id $loop.ProcessId -Force -ErrorAction SilentlyContinue }
-    Stop-Process -Id $claudeProc.ProcessId -Force -ErrorAction SilentlyContinue
+    if (& $sameAsResolved $claudeProc) { Stop-Process -Id $claudeProc.ProcessId -Force -ErrorAction SilentlyContinue }
     Wait-Process -Id $claudeProc.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
-    if (Get-Process -Id $claudeProc.ProcessId -ErrorAction SilentlyContinue) {
+    if (& $sameAsResolved $claudeProc) {
         Write-Warning "[spawn-kill] '$Name' (PID $($claudeProc.ProcessId)) is still running."
         return
     }
