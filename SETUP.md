@@ -495,10 +495,11 @@ cd ~/aios
 git remote get-url origin 2>/dev/null | grep -qiE 'github\.com[:/]the-aios/aios(\.git)?$' && git remote remove origin
 gh repo create {your-username}/aios --private --source=. \
   && gh api -X PUT repos/{your-username}/aios/actions/permissions -F enabled=false \
+  && git config aios.vaultRemote "$(git remote get-url origin)" \
   && git push -u origin HEAD
 ```
 
-> **Why the first line, and why `&&`:** `gh repo create --source=.` adds the new repo as `origin`, and it cannot while the clone's `origin` still points at the framework. It would create the repo, fail to add the remote, and a separate `git push -u origin HEAD` would then push your vault to the public framework repo. Removing that `origin` first is safe: `/aios:update` reads its source from `.aios-update`, never from `origin`. The `&&` chain stops at the first failure, so nothing is pushed anywhere unless the repo and its settings both succeeded.
+> **Why the first line, and why `&&`:** `gh repo create --source=.` adds the new repo as `origin`, and it cannot while the clone's `origin` still points at the framework. It would create the repo, fail to add the remote, and a separate `git push -u origin HEAD` would then push your vault to the public framework repo. Removing that `origin` first is safe: `/aios:update` reads its source from `.aios-update`, never from `origin`. The `&&` chain stops at the first failure, so nothing is pushed anywhere unless the repo and its settings both succeeded. The third line declares the new repo as the vault's backup remote (`aios.vaultRemote`): the vault's pre-push hook sends vault history to that URL and nowhere else, so the first push needs it.
 
 > **Why Actions go off before the first push:** the vault carries the framework's CI workflow, whose checks in a private vault (credential file names and content) `aios-commit` already makes locally before every commit, and which bills private-repo minutes on every push. A vault that commits all day uses up GitHub Free's allowance, and after that every push emails a failure you cannot act on — your notes still back up. Step 2 has the detail. Want CI back on? The same `gh api` line with `enabled=true`.
 
