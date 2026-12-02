@@ -104,6 +104,10 @@ jobs:
           command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
+      - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
+        # #347: an update to a hook or the status line asks first; unattended, it is held. bash + zsh.
+        run: bash tests/self-running.test.sh
+
       - name: close-session idempotency gate stays falsifiable
         run: |
           set -e
