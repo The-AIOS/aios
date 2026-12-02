@@ -531,12 +531,12 @@ jobs:
             fi
           done
 
-          # The four verdicts are the contract the surfaces switch on.
-          for v in starred unstarred declined unknown; do
+          # The five verdicts are the contract the surfaces switch on (link added in #351).
+          for v in starred unstarred declined unknown link; do
             grep -q "$v" "$SH" || { echo "::error::$SH lost verdict '$v'"; exit 1; }
             grep -q "$v" "$PS" || { echo "::error::$PS lost verdict '$v'"; exit 1; }
           done
-          echo "OK: star-check implementations agree — repos [$R_SH] and all four verdicts present in both"
+          echo "OK: star-check implementations agree — repos [$R_SH] and all five verdicts present in both"
 
   manifests:
     name: Plugin manifests
@@ -2922,6 +2922,62 @@ jobs:
             exit 1
           }
           Write-Host "ok: decline recorded, hash= untouched, verdict=declined thereafter"
+          # #460: the rewrite is the tracker's own format. The fixture above was written with a BOM
+          # (as the old writer left it): after -Decline it is healed, line 1 is repo= with no BOM or CR.
+          $b = [System.IO.File]::ReadAllBytes($t)
+          if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { Write-Host "::error::-Decline left a BOM before repo=: the bash reader's ^repo= no longer matches"; exit 1 }
+          if ($b -contains 13) { Write-Host "::error::-Decline wrote CRLF: a \r stays on every value the bash reader takes"; exit 1 }
+          if (-not ([System.Text.Encoding]::UTF8.GetString($b).StartsWith("repo=x`n"))) { Write-Host "::error::line 1 is not repo=x after -Decline"; exit 1 }
+          Write-Host "ok: -Decline writes UTF-8 with no BOM and LF; repo= is line 1 (a BOM tracker is healed)"
+          # A one-line tracker stays two lines: without @(), += glued the record onto repo=.
+          $one = Join-Path $env:TEMP 'star-one-line.aios-update'
+          [System.IO.File]::WriteAllText($one, "repo=x`n", (New-Object System.Text.UTF8Encoding $false))
+          $env:AIOS_TRACKER = $one
+          & .\hooks\pipeline\aios-star-check.ps1 -Decline | Out-Null
+          $l = [System.IO.File]::ReadAllText($one).TrimEnd("`n").Split("`n")
+          if ($l.Count -ne 2 -or $l[0] -ne 'repo=x' -or $l[1] -notmatch '^star-ask=declined:') { Write-Host "::error::a one-line tracker after -Decline: $($l -join ' | ')"; exit 1 }
+          Write-Host "ok: a one-line tracker gets its record on a line of its own"
+
+          # #351: with gh signed out, an aged vault gets `link` (once), the asking surface first.
+          $env:GH_CONFIG_DIR = Join-Path $env:TEMP 'no-gh-config'; New-Item -ItemType Directory -Force -Path $env:GH_CONFIG_DIR | Out-Null
+          Remove-Item Env:\GH_TOKEN, Env:\GITHUB_TOKEN -ErrorAction SilentlyContinue
+          $mkv = {
+            param([string]$dir, [string]$when)
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            # As bash and Python write it: UTF-8, no BOM, LF.
+            [System.IO.File]::WriteAllText((Join-Path $dir '.aios-update'), "repo=x`nhash=abc123`n", (New-Object System.Text.UTF8Encoding $false))
+            git -C $dir init -q
+            $env:GIT_AUTHOR_DATE = $when; $env:GIT_COMMITTER_DATE = $when
+            git -C $dir -c user.email=t@t -c user.name=t add .aios-update
+            git -C $dir -c user.email=t@t -c user.name=t commit -qm init
+            Remove-Item Env:\GIT_AUTHOR_DATE, Env:\GIT_COMMITTER_DATE
+          }
+          $aged = Join-Path $env:TEMP 'star-link-aged'; & $mkv $aged '2025-01-01T00:00:00Z'
+          $env:AIOS_TRACKER = Join-Path $aged '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 -Surface app 2>$null) -join ' '
+          if ($out -notmatch "verdict='link'" -or $out -notmatch "repos='The-AIOS/aios-app The-AIOS/aios" -or $out -notmatch "urls='https://github.com/The-AIOS/aios-app") {
+            Write-Host "::error::gh signed out, aged vault, -Surface app must give link with the App first and its URL. Got: $out"; exit 1
+          }
+          Write-Host "ok: no gh sign-in, aged vault -> link, the App's repo and URL first"
+          & .\hooks\pipeline\aios-star-check.ps1 -Shown | Out-Null
+          $c = Get-Content $env:AIOS_TRACKER
+          if (-not ($c | Where-Object { $_ -match '^star-link=shown' }) -or -not ($c | Where-Object { $_ -eq 'hash=abc123' })) {
+            Write-Host "::error::-Shown must record star-link= and leave hash= alone. Got: $($c -join ' | ')"; exit 1
+          }
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'already shown') { Write-Host "::error::after -Shown the links must not be shown again. Got: $out"; exit 1 }
+          Write-Host "ok: -Shown recorded once; the links are not shown again"
+          $b = [System.IO.File]::ReadAllBytes($env:AIOS_TRACKER)
+          $txt = [System.Text.Encoding]::UTF8.GetString($b)
+          if (($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB) -or ($b -contains 13) -or -not $txt.StartsWith("repo=x`n")) {
+            Write-Host "::error::after -Shown the tracker must still read as bash does (no BOM, LF, repo= on line 1). Got bytes: $(($b[0..5] | ForEach-Object { '{0:X2}' -f $_ }) -join ' ')"; exit 1
+          }
+          Write-Host "ok: after -Shown, repo= is still line 1, with no BOM and no CR"
+          $young = Join-Path $env:TEMP 'star-link-young'; & $mkv $young ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+          $env:AIOS_TRACKER = Join-Path $young '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'waits for') { Write-Host "::error::a vault under 7 days must get no link. Got: $out"; exit 1 }
+          Write-Host "ok: under 7 days -> no link (the tenure gate the bash sibling has)"
 
   explain:
     name: What to do about a failed check

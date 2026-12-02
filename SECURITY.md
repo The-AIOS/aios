@@ -216,6 +216,7 @@ These are the controls you inherit without configuring anything — worth knowin
 - **[`FORTRESS.md`](./FORTRESS.md) documents a six-layer containment architecture** for running autonomous agents — network isolation, ecosystem lockdown, SSH hardening, permission gates, one-way data flow, recovery. It also states the thing most such documents omit: *a second machine does nothing about badly scoped credentials.* Isolation limits blast radius; it does not fix authorization.
 - **[`INTENT.md`](./INTENT.md) says plainly that its own adherence is soft** and that hard limits require Claude Code's permission system. A governance document that admits it is not enforcement is doing its job.
 - **Private disclosure process** — see the org-level SECURITY policy.
+- **Stars are not a security signal.** A star helps people find a project; it says nothing about whether it is safe. What to check instead is this file: protected `main`, the CI checks, pinned connectors, and the code itself.
 
 **If any of this rules AIOS out for your machine, that is a legitimate conclusion. With great AI powers come great AI responsibilities. This is why AIOS is designed to be *yours* — so you can always decide what to connect, and what to leave out of reach of your AI.**
 

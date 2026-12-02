@@ -1125,33 +1125,33 @@ fi
 
 **Runs ONLY when this sync actually applied something.** If zero Tier-1 files changed and the reconcile was clean, skip this step entirely and say nothing. *"Already up to date — by the way, star us"* is asking to be paid for nothing, and it is the difference between a request and a nag.
 
-**Runs ONLY once the operator has actually used AIOS.** The check itself withholds the verdict until the vault is at least 7 days old (`AIOS_STAR_MIN_DAYS`, dated from the tracker's first commit). Nothing to do here — it is enforced inside `hooks/pipeline/aios-star-check` so all three callers agree — but it is why a fresh install never sees this step. Asking on day one asks someone to vouch publicly for software they have not used, which is the same objection as asking on a no-op sync.
+**Runs ONLY once the operator has actually used AIOS.** The check itself withholds the verdict until the vault is at least 7 days old (`AIOS_STAR_MIN_DAYS`, dated from the tracker's first commit). Nothing to do here — it is enforced inside `hooks/pipeline/aios-star-check` so every caller agrees — but it is why a fresh install never sees this step. Asking on day one asks someone to vouch publicly for software they have not used, which is the same objection as asking on a no-op sync.
 
 **Runs ONLY when a human is in the loop.** `/aios:update` auto-fires from `/today` and `/close-day`, and those run in scheduled routines with nobody present. A prompt nobody sees cannot be answered, and **silence must never read as yes.** If this run was auto-fired, or you are executing in a routine / cron / bridge context, skip the step and set `AIOS_STAR_ASK=never` so the check itself agrees with you.
 
 ```bash
 # Verdict only — this never prompts and never writes. See hooks/pipeline/aios-star-check.
-eval "$(bash "$HOME/aios/hooks/pipeline/aios-star-check")"   # sets verdict= repos= reason=
+eval "$(bash "$HOME/aios/hooks/pipeline/aios-star-check" --surface cli)"   # sets verdict= repos= reason= (and urls= for link)
 ```
 
 Act on `$verdict`, and on **nothing else**:
 
-- **`starred`** · **`declined`** · **`unknown`** → **say nothing at all.** Not a note, not a "we checked" line. `unknown` means the check could not complete (no network, no `gh`, no auth, rate-limited, tracker unreadable) and it is deliberately indistinguishable from `starred` in behaviour: nagging someone who already starred tells them the software does not notice what they did.
+- **`starred`** · **`declined`** · **`unknown`** → **say nothing at all.** Not a note, not a "we checked" line. `unknown` means the check could not complete (no network, rate-limited, tracker unreadable, or no `gh` when a link was already shown or the vault is too young) and it is deliberately indistinguishable from `starred` in behaviour: nagging someone who already starred tells them the software does not notice what they did.
 - **`unstarred`** → show the ask **once**, naming every repo in `$repos`:
 
 ```
 ⭐ One ask — and whatever you answer, never again.
 
-AIOS is free and open source. The star count is the first thing someone
-checks before trusting an unknown repo enough to install it, so it's the
-main thing that gets this in front of the next person who'd use it.
-Costs you nothing, takes effect right here.
+AIOS is free and open source. If it has been useful, a star helps other
+people find it. Costs you nothing, takes effect right here.
 
 Star the AIOS repos you're using?
   {one line per repo in $repos, each with what it is to this operator}
 
   [y] yes   [n] no thanks — and don't ask again
 ```
+
+- **`link`** → `gh` is not installed or not signed in, so the star state cannot be read. Show the links **once**, in the same words without the `[y]/[n]`: *"AIOS is free and open source. If it has been useful, a star helps other people find it:"* then one line per repo with its URL from `$urls`, its own repo first. Then run `bash "$HOME/aios/hooks/pipeline/aios-star-check" --shown`, so they are never shown again. Star nothing yourself.
 
 **Name every repo.** *"the AIOS repositories"* is real consent but underspecified — stars land on a public profile, and the operator is entitled to know which ones before they appear there. It costs one line and makes the ask unimpeachable.
 
