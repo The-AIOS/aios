@@ -1120,6 +1120,18 @@ fi
 - **`private: true`** → it is the operator's private repository on GitHub: declare it **by the remote's name**, so the URL (which may carry a token) never passes through the conversation: `git -C "$HOME/aios" config aios.vaultRemote "$(git -C "$HOME/aios" remote get-url --push <the remote named>)"`, and say one line: *"Your vault's backup remote is now declared (`<url>`); vault history goes there and nowhere else."*
 - **`private: false`** → never declare a public repository. Say once: *"Your vault's backup `<url>` is a public repository; pushes now wait until you make it private (its Settings → Change visibility) or say **set up my vault backup**."*
 - **`private: unknown`** (not GitHub, or `gh` cannot answer, e.g. the repository belongs to a GitHub account other than the one `gh` is signed in as): **someone present** → ask once, plainly: *"Is `<url>` a private repository of yours? Your vault's history will be pushed there and nowhere else."* Declare it on a yes, by the remote's name as above. **Nobody present** → change nothing; Step 7's push is refused by the hook and the commit waits on this machine, and the next run with the operator present asks.
+### 6.88. Paired surfaces: does this release need a newer App or Glass? (#438)
+
+```bash
+python3 "$HOME/aios/hooks/pipeline/changelog-pairs.py" check   # on Windows, the interpreter SETUP §10's probe picks
+```
+
+A release's CHANGELOG entry can carry one `pairs:` line under its `hash:` line, naming the App and Glass versions it was released with (`` `pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19` ``). This reads the newest one that applies to what this run synced, and compares it with each surface's own announcement (`~/.aios/surfaces/<surface>.json`). It writes nothing.
+
+- **`pairs: none`**, or every line `ok` → say nothing.
+- **`… is older than the … this release pairs with: update it`** → one line in the summary, and the same in the Action required you relay: *"This release pairs with {surface} {version}; yours is {have}. Take its update when it is offered."* Never update a surface from here: the App and Glass update themselves.
+- **`… not running here; this release expects ≥ …`** → only if the operator uses that surface (they have said so, or its folder exists): one line naming the version. Otherwise say nothing.
+- An invalid `pairs:` line is read as absent, never guessed; the script logs it.
 
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 

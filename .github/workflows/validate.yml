@@ -110,6 +110,9 @@ jobs:
       - name: a floating connector registration moves to the pinned version, keeping everything else
         # #357: the pin reaches existing installs; @latest -> pinned, an operator's own version kept. bash + zsh.
         run: bash tests/pin-connector.test.sh
+      - name: the pairs line parses by the grammar the App shares, and check names an older surface
+        # #438: one fixture both repos test against; an invalid line is absent, never guessed.
+        run: bash tests/changelog-pairs.test.sh
 
       - name: close-session idempotency gate stays falsifiable
         run: |
