@@ -1078,6 +1078,21 @@ Every AIOS hook is guarded so that a missing file is skipped instead of blocking
 
 The installer also prints `! link` when `~/aios` does not lead to the framework it runs from (every hook would be skipped). It cannot appear here, because this step runs the installer through `~/aios` itself; it is for a run by the install's own path (SETUP, the App), where the fix to offer is `ln -sn "<install path>" ~/aios`, on a yes, after checking nothing is at `~/aios`.
 
+### 6.86. Connector pins: a registration still floating is moved to the version the framework pins
+
+```bash
+for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins an npm version
+  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; print(d.get("id","") if r.get("command")=="npx" and any("@" in a[1:] and a.rsplit("@",1)[1][:1].isdigit() for a in r.get("args") or []) else "")' "$c")
+  [ -n "$id" ] && python3 "$HOME/aios/hooks/install/pin-connector.py" "$id" | sed "s/^/$id: /"
+done   # on Windows, the interpreter SETUP §10's probe picks
+```
+
+A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing), `! other`, or `pin … was: latest`.
+
+- **`pin` lines, someone present**: the move re-registers the connector through `claude mcp` (`~/.claude.json`, or the vault's `.mcp.json`), keeping its scope, every other argument and its environment. Disclose it under the execution-disclosure protocol in `CHANGELOG.md`'s header (name the connector, the version it moves to and from, the file it writes) and recommend yes on what declining costs: the connector keeps running whatever its registry publishes next. On a yes, run `pin-connector.py <id> --apply` and relay its one result line. A session that is already connected keeps the old server until it restarts; say so last.
+- **`pin` lines, nobody present**: change nothing. The next run with the operator present offers it again, because this check runs every time.
+- A pin **bump** (canonical moving from one pinned version to the next) is its release's CHANGELOG action: `pin-connector.py <id> --from <previous pin> --apply`, so the old pin is moved and any other version stays the operator's.
+
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 
 **Runs ONLY when this sync actually applied something.** If zero Tier-1 files changed and the reconcile was clean, skip this step entirely and say nothing. *"Already up to date — by the way, star us"* is asking to be paid for nothing, and it is the difference between a request and a nag.

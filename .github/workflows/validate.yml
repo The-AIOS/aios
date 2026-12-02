@@ -107,6 +107,9 @@ jobs:
       - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
         # #347: an update to a hook or the status line asks first; unattended, it is held. bash + zsh.
         run: bash tests/self-running.test.sh
+      - name: a floating connector registration moves to the pinned version, keeping everything else
+        # #357: the pin reaches existing installs; @latest -> pinned, an operator's own version kept. bash + zsh.
+        run: bash tests/pin-connector.test.sh
 
       - name: close-session idempotency gate stays falsifiable
         run: |

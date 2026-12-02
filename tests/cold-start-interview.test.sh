@@ -113,7 +113,7 @@ else
 fi
 
 echo "── 5. A2 · the vault connector is registered silently, never asked ──"
-grep -q 'mcp-obsidian@latest' "$F" && ok "obsidian registration is present" || no "obsidian registration missing"
+grep -q 'mcp-obsidian@0.8.2' "$F" && ok "obsidian registration is present" || no "obsidian registration missing"
 grep -q 'Never ask the operator about it' "$F" && ok "explicitly marked never-ask" || no "not marked never-ask"
 awk '/^### Step 11/,/^## Output/' "$F" | grep -i 'obsidian' >/dev/null \
   && no "obsidian is listed as a connector — it is infrastructure, must not appear" \

@@ -31,6 +31,7 @@ separate question that this lint does not touch and must not be read as answerin
 Run:  python3 tests/lint-mcp-pinning.py
 """
 import os
+import json
 import re
 import sys
 from pathlib import Path
@@ -40,15 +41,21 @@ FAIL: list[str] = []
 NOTE: list[str] = []
 
 # Files that instruct an operator or a script to fetch and run third-party code.
-SCANNED = ["SETUP.md", "mcps/setup.sh", "mcps/_index.md", "README.md", "CHEATSHEET.md"]
+SCANNED = ["SETUP.md", "mcps/setup.sh", "mcps/_index.md", "README.md", "CHEATSHEET.md",
+           "plugins/aios/commands/cold-start-interview.md"]
+# Plus every connector README (globbed below): each shows the operator a registration command, except a
+# README vendored byte for byte from upstream: it is their text, not our instruction, and its registration
+# is checked where it lives, in connector.json (scan_connectors).
+VENDORED_README = {"mcps/slack-mcp/README.md"}
 
 # An invocation is PINNED when it carries an explicit version:
 #   npx pkg@1.2.3 · npx @scope/pkg@1.2.3 · uvx pkg==1.2.3 · uvx 'pkg==1.2.3'
 # `@latest`, `@next`, a caret/tilde range, or no version at all are all floating.
 NPX = re.compile(r"\bnpx\s+(?:-y\s+)?(?P<pkg>@?[\w.@/-]+)")
 UVX = re.compile(r"\buvx\s+(?:--\S+\s+)*(?P<pkg>[\w.-]+)")
-PINNED_NPX = re.compile(r"@\d+\.\d+")
-PINNED_UVX = re.compile(r"==\s*\d+\.\d+")
+# EXACT x.y.z release, digits only: @0.8 or @1.x is a range to npm, and a pre-release is not a release (#455).
+PINNED_NPX = re.compile(r"@\d+\.\d+\.\d+(?![\w.-])")
+PINNED_UVX = re.compile(r"==\s*\d+\.\d+\.\d+(?![\w.-])")
 
 # Modules that ship with Python — importing one owes no manifest entry.
 STDLIB = {
@@ -73,7 +80,9 @@ STDLIB = {
 # The last two joined when the `--help` escape came out of PROSE below. They were always
 # there; the lint simply could not see them.
 KNOWN_UNPINNED = {
-    "@mauricio.wolff/mcp-obsidian",
+    # `npx plugins add …` in cold-start-interview.md's plugin table: surfaced 2026-11-30 when that
+    # file joined the scan (#357). Recorded, not fixed there; pinning it is a follow-up.
+    "plugins",
     "@_davideast/stitch-mcp",
     "workspace-mcp",
 }
@@ -90,8 +99,39 @@ KNOWN_UNPINNED = {
 PROSE = re.compile(r"npx-based|neither uvx|nor uvx|pkg_hint|uvx resolves|via uvx|uvx,|npx at runtime")
 
 
+def scan_connectors() -> None:
+    """Each mcps/*/connector.json `register` block the App and Glass execute. Its command and its
+    arguments are separate JSON values, so the line scan above could never see a floating version
+    here (#357: obsidian's said @latest while every doc was checked)."""
+    for p in sorted(REPO.glob("mcps/*/connector.json")):
+        rel = p.relative_to(REPO).as_posix()
+        try:
+            reg = json.loads(p.read_text()).get("register") or {}
+        except (ValueError, AttributeError):
+            FAIL.append(f"{rel} is not a JSON object with a register block")
+            continue
+        cmd, args = reg.get("command"), [str(a) for a in reg.get("args") or []]
+        if cmd not in ("npx", "uvx"):
+            continue
+        pkgs = [a for a in args if not a.startswith("-") and "{" not in a and not a.startswith("/")]
+        pkg = pkgs[0] if pkgs else ""
+        if cmd == "uvx" and "--from" in args:
+            pkg = args[args.index("--from") + 1] if args.index("--from") + 1 < len(args) else ""
+        pinned = PINNED_NPX.search(pkg.lstrip("@")) if cmd == "npx" else PINNED_UVX.search(pkg)
+        if pinned:
+            continue
+        bare = re.split(r"@(?=latest|next|\^|~)|==", pkg)[0]
+        if cmd == "npx":
+            bare = pkg[0] + pkg[1:].split("@")[0] if pkg.startswith("@") else pkg.split("@")[0]
+        if bare in KNOWN_UNPINNED:
+            NOTE.append(f"{rel} — {bare} is known-unpinned (allowlisted).")
+            continue
+        FAIL.append(f"{rel}: register runs `{cmd} {pkg}` with no pinned version")
+
+
 def scan_invocations() -> None:
-    for rel in SCANNED:
+    for rel in SCANNED + sorted(r for r in (p.relative_to(REPO).as_posix() for p in REPO.glob("mcps/*/README.md"))
+                                if r not in VENDORED_README):
         p = REPO / rel
         if not p.is_file():
             continue
@@ -211,6 +251,7 @@ def scan_dangling_policy_refs() -> None:
 
 
 scan_invocations()
+scan_connectors()
 scan_manifests()
 scan_dangling_policy_refs()
 

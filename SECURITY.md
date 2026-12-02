@@ -144,8 +144,9 @@ These folders hold configuration and documentation; **the program that actually 
 |---|---|---|
 | `atlassian-mcp` | `uvx mcp-atlassian==0.23.1` at runtime | **pinned** — the version verified against a live Jira, 2026-09-25 |
 | Google Workspace server | `uvx workspace-mcp` at runtime | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
-| `obsidian-mcp` | `npx @mauricio.wolff/mcp-obsidian@latest` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
+| `obsidian-mcp` | `npx -y @mauricio.wolff/mcp-obsidian@0.8.2` | **pinned** to 0.8.2: npm's latest since 2026-03, one maintainer, MIT, run locally and daily on a maintainer vault since then (checked 2026-11-30). **Not code-reviewed**, and its two dependencies (`@modelcontextprotocol/sdk ^1.20.0`, `gray-matter ^4.0.3`) are not pinned. `/aios:update` moves a `@latest` registration to the pin |
 | `stitch-mcp` | `npx @_davideast/stitch-mcp` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
+| `plugins` CLI | `npx plugins add …`, suggested in `/aios:cold-start-interview`'s plugin table | **unpinned** — recorded 2026-11-30 when the pinning lint began scanning that file; pinning it, with Google Workspace and Stitch, is #454 |
 | `slack-mcp` | `npx -y @jtalk22/slack-mcp@5.0.0`, the same package vendored in `mcps/slack-mcp/` | **pinned** (dependencies `^`-ranged) — acts as you in Slack |
 
 **Why three rows still say `unpinned`.** A pin is written only once the version has been verified running, because **a guessed pin is worse than a recorded gap** — it reads as a verified version and is not one. Atlassian and Slack left the list on 2026-09-25, each pinned to the version smoke-tested against a live account; the GitHub server was retired the same day rather than pinned. The rest stay tracked in the lint's `KNOWN_UNPINNED` ratchet: an entry leaves by being pinned, never by being deleted, and any *new* unpinned invocation fails the build.
