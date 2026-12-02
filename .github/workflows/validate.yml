@@ -1107,6 +1107,10 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
+      - name: the claude-identity helpers find their siblings when loaded through a file symlink
+        # #446: abspath looked beside the link; realpath finds the real folder.
+        run: bash tests/helpers-through-symlink.test.sh
+
       - name: spawn-kill closes the session named, by the registry, and no other (#417)
         # It found its target with an unanchored pattern and took the first match, so `deploy`
         # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.

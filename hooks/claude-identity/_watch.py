@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _accounts  # noqa: E402
 from _fs import (blob_token_state, claude_json_path, config_dir, pid_alive as _pid_alive,  # noqa: E402
                  seat_generation, swap_marker_path, write_json_atomic)
@@ -1281,7 +1281,7 @@ def main(self_path: str) -> None:
 
         if os.environ.get("CLAUDE_AUTOSWAP_RESPAWN") == "1":
             resume_script = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "_resume.py"
+                os.path.dirname(os.path.realpath(__file__)), "_resume.py"
             )
             if os.path.exists(resume_script):
                 try:
@@ -1373,7 +1373,7 @@ def record_health() -> None:
         log(f"rotation check failed: {type(e).__name__}: {e}")
     try:
         import importlib.util
-        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
         spec = importlib.util.spec_from_file_location("aios_health", os.path.join(here, "pipeline", "aios-health.py"))
         if spec is None or spec.loader is None:
             return

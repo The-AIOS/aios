@@ -53,7 +53,7 @@ HOT_ZONE_PCT = 85           # above this, tick fast
 def config_dir() -> str:
     """Claude Code's config root. The rule lives in _fs.config_dir(); honouring
     CLAUDE_CONFIG_DIR is what makes the isolated-config account capture possible."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from _fs import config_dir as _config_dir
     return _config_dir()
 
@@ -61,7 +61,7 @@ def config_dir() -> str:
 def current_gen():
     """The seat generation, read BEFORE the payload (see update). None when unreadable."""
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
         from _fs import seat_generation
         return seat_generation()
     except Exception:
@@ -84,7 +84,7 @@ def update(payload: str, gen=None) -> None:
     home = os.path.expanduser("~")
     cfg = config_dir()
     cache_path = os.path.join(cfg, "rate-limit-cache.json")
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from _fs import claude_json_path
     claude_json = claude_json_path()
 
@@ -92,7 +92,7 @@ def update(payload: str, gen=None) -> None:
     # this process holds a payload, the sample carries the older generation and
     # the watcher discards it, instead of it being published under the new
     # account's email with a fresh timestamp.
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from _fs import seat_generation, write_json_atomic
     if gen is None:
         gen = seat_generation()
@@ -162,7 +162,7 @@ def load_watch():
     """The watcher module, loaded from beside this file. Its writers are the
     single implementation for every file both scripts publish."""
     import importlib.util
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.realpath(__file__))
     spec = importlib.util.spec_from_file_location("aios_watch", os.path.join(here, "_watch.py"))
     watch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(watch)
@@ -212,7 +212,7 @@ def kick_watcher(home: str, worst_pct: float = 0) -> None:
         except OSError:
             pass
 
-    self_dir = os.path.dirname(os.path.abspath(__file__))
+    self_dir = os.path.dirname(os.path.realpath(__file__))
     watcher = os.path.join(self_dir, "_watch.py")
     self_sh = os.path.join(self_dir, "claude-identity.sh")
     if not os.path.exists(watcher) or not os.path.exists(self_sh):
