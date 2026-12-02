@@ -12,7 +12,12 @@
 # 4. Appends the canonical wrapper block (Invoke-ClaudeWithRespawn + spawn).
 # 5. Dot-sources the profile in-place to apply.
 # 6. Verifies by content check (looks for canonical markers in the profile).
-# 7. Auto-rolls back to backup on verification failure.
+# 7. Restores the backup on a failed verification, and on any error after the
+#    first write to the profile (#449).
+#
+# Every write goes THROUGH the profile path with .NET file calls, never by
+# replacing the file, so a symlinked $PROFILE (dotfiles kept in a repo) stays a
+# link and the file it points to is the one updated -- on 5.1 and on 7 alike.
 #
 # Safe to re-run. The wrapper logic itself is byte-identical to what's been
 # stable since the W19 cross-platform expansion bundle (b3bbb05), so re-running
@@ -107,7 +112,8 @@ if (-not (Test-Path $RC)) {
 
 # ---- Backup ----
 $BACKUP = "$RC.bak.$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-Copy-Item -Path $RC -Destination $BACKUP -Force
+# Bytes through the path, not Copy-Item: the backup holds what the profile's TARGET holds.
+[System.IO.File]::WriteAllBytes($BACKUP, [System.IO.File]::ReadAllBytes($RC))
 Write-Host "[ok] Backup: $BACKUP"
 
 # ---- Strip old wrapper content ----
@@ -118,41 +124,65 @@ Write-Host "[ok] Backup: $BACKUP"
 # system ANSI codepage, and pwsh 7's -Encoding UTF8 writes NO BOM -- so an
 # install under pwsh followed by one under 5.1 would decode this file wrong
 # and rewrite the damage back to disk, compounding on every run.
-$content = Get-Content $RC -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-if (-not $content) { $content = '' }
+# A profile that already starts with a BOM keeps it, and Windows PowerShell 5.1 still gets one
+# (its Set-Content -Encoding UTF8 always wrote one, and 5.1 needs it to read non-ASCII right).
+$raw = [System.IO.File]::ReadAllBytes($RC)
+$hadBom = $raw.Length -ge 3 -and $raw[0] -eq 0xEF -and $raw[1] -eq 0xBB -and $raw[2] -eq 0xBF
+$content = [System.IO.File]::ReadAllText($RC, [System.Text.Encoding]::UTF8)
+$writeEnc  = New-Object System.Text.UTF8Encoding($hadBom -or $PSVersionTable.PSVersion.Major -lt 6)
+$appendEnc = New-Object System.Text.UTF8Encoding($false)   # never a BOM in the middle of the file
 
-# Strip banner block: # ==== claude-spawn-wrappers ... # ==== END claude-spawn-wrappers
-$content = [regex]::Replace(
-    $content,
-    '(?s)# ==== claude-spawn-wrappers.*?# ==== END claude-spawn-wrappers ====\r?\n?',
-    ''
-)
-
-# Strip banner block: # ==== claude-primary-session ... # ==== END claude-primary-session
-# Banner-wrapping the dynamic primary-session function lets re-installs cleanly
-# strip it regardless of the previous primary-session name -- handles rename
-# N->N+1 without leaving orphan function definitions in the profile.
-$content = [regex]::Replace(
-    $content,
-    '(?s)# ==== claude-primary-session.*?# ==== END claude-primary-session ====\r?\n?',
-    ''
-)
-
-# Strip inline function defs (no banner) -- only matches well-formed function blocks.
-# These are the legacy-strip pass for any old installs that didn't use banners
-# yet. Safe no-op if not present.
-$stripFns = @('Invoke-ClaudeWithRespawn', 'spawn', 'spawn-kill')
-foreach ($fn in $stripFns) {
-    $content = [regex]::Replace(
-        $content,
-        "(?sm)^function\s+$fn\s*\{.*?^\}\r?\n?",
-        ''
-    )
+# One pass, line by line, that knows which block it is in:
+#   - banner block  # ==== claude-spawn-wrappers ...   through  # ==== END claude-spawn-wrappers ====
+#   - banner block  # ==== claude-primary-session ...  through  # ==== END claude-primary-session ====
+#     (its own banner, so a re-install strips it whatever the previous primary name was)
+#   - inline function defs from a first-time manual install (Invoke-ClaudeWithRespawn, spawn,
+#     spawn-kill), through the first line that starts with a closing brace.
+# A block whose end never comes used to be read as ending at the NEXT run's END line, deleting
+# every line in between (#449, the PowerShell side of #442). Now an unclosed block is refused
+# before anything is written, and the operator is told which block to repair.
+$kept = New-Object System.Text.StringBuilder
+$state = 0; $what = ''; $at = 0; $n = 0
+foreach ($line in [regex]::Split($content, '(?<=\n)')) {
+    if ($line -eq '') { continue }
+    $n++
+    if ($state -eq 0) {
+        if ($line -cmatch '^# ==== claude-spawn-wrappers')  { $state = 1; $what = 'claude-spawn-wrappers banner'; $at = $n; continue }
+        if ($line -cmatch '^# ==== claude-primary-session') { $state = 2; $what = 'claude-primary-session banner'; $at = $n; continue }
+        if ($line -cmatch '^function\s+(Invoke-ClaudeWithRespawn|spawn|spawn-kill)\s*\{') {
+            $state = 3; $what = "$($Matches[1]) function"; $at = $n; continue
+        }
+        [void]$kept.Append($line)
+        continue
+    }
+    if ($state -eq 1) { if ($line -cmatch '^# ==== END claude-spawn-wrappers')  { $state = 0 }; continue }
+    if ($state -eq 2) { if ($line -cmatch '^# ==== END claude-primary-session') { $state = 0 }; continue }
+    if ($line -cmatch '^\}') { $state = 0 }
+}
+if ($state -ne 0) {
+    Write-Host "[warn] $RC has a $what starting at line $at that never ends." -ForegroundColor Yellow
+    Write-Host "    Stripping it would delete every line after it, so nothing was changed." -ForegroundColor Yellow
+    Write-Host "    Add its END line (or closing '}') by hand, or remove that block, then re-run this script." -ForegroundColor Yellow
+    exit 1
 }
 
 # Trim trailing blank lines so the appended banner block starts cleanly.
-$content = $content -replace '(\r?\n)+$', "`n"
-Set-Content -Path $RC -Value $content -NoNewline -Encoding UTF8
+$content = $kept.ToString() -replace '(\r?\n)+$', "`n"
+
+# From the first write on, ANY way out but success restores the backup: under
+# $ErrorActionPreference = 'Stop' a failure between the strip and the append used to stop the
+# script with the profile stripped and nothing restored, because the only restore was the verify's
+# own else-branch (#449). An error reaches `catch`; Ctrl+C (a stopped pipeline) skips `catch` and
+# runs only `finally`, so `finally` restores whatever was not finished or already restored.
+$script:installDone = $false
+$script:profileRestored = $false
+function Restore-Profile {
+    [System.IO.File]::WriteAllBytes($RC, [System.IO.File]::ReadAllBytes($BACKUP))
+    $script:profileRestored = $true
+    Write-Host "    Restored $RC from $BACKUP" -ForegroundColor Yellow
+}
+try {
+[System.IO.File]::WriteAllText($RC, $content, $writeEnc)
 Write-Host "[ok] Stripped old wrapper content (banner blocks + inline functions, if any)"
 
 # ---- Append new wrapper block ----
@@ -797,7 +827,7 @@ function claude-switch { Invoke-ClaudeIdentity switch @args }
 # ==== END claude-spawn-wrappers ====
 '@
 
-Add-Content -Path $RC -Value $WRAPPER -Encoding UTF8
+[System.IO.File]::AppendAllText($RC, $WRAPPER + [Environment]::NewLine, $appendEnc)
 
 # ---- Append the dynamic primary-session function ----
 # Operators get a shell function matching their declared primary session
@@ -822,7 +852,7 @@ function $PRIMARY_NAME {
 # ==== END claude-primary-session ====
 "@
 
-Add-Content -Path $RC -Value $PRIMARY_FN -Encoding UTF8
+[System.IO.File]::AppendAllText($RC, $PRIMARY_FN + [Environment]::NewLine, $appendEnc)
 
 Write-Host "[ok] Appended new wrapper block + $PRIMARY_NAME() shorthand to $RC"
 
@@ -881,10 +911,17 @@ if ($PARSE_OK -eq 1 -and $RESPAWN_FN_OK -eq 1 -and $SPAWN_FN_OK -eq 1 -and $RESP
     Write-Host "      . `$PROFILE"
     Write-Host "  - New PowerShell windows pick up the new wrappers automatically."
     Write-Host "  - Backup at $BACKUP if you need to roll back."
+    $script:installDone = $true
     exit 0
 } else {
     Write-Host "[warn] Verification failed. Restoring backup and exiting." -ForegroundColor Yellow
-    Copy-Item -Path $BACKUP -Destination $RC -Force
-    Write-Host "    Restored $RC from $BACKUP" -ForegroundColor Yellow
+    Restore-Profile
     exit 1
+}
+} catch {
+    Write-Host "[fail] The install stopped partway: $($_.Exception.Message)" -ForegroundColor Red
+    Restore-Profile
+    exit 1
+} finally {
+    if (-not $script:installDone -and -not $script:profileRestored) { Restore-Profile }
 }
