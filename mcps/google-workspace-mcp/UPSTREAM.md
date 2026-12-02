@@ -2,7 +2,7 @@
 
 - **Package:** [`workspace-mcp`](https://pypi.org/project/workspace-mcp/) (PyPI) · [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
 - **License:** MIT · **Author:** taylorwilsdon
-- **How we consume it:** `uvx workspace-mcp` — resolved from PyPI at launch. **We vendor none of it.**
+- **How we consume it:** `uvx --from workspace-mcp==2.8.0 workspace-mcp` — the pinned release, fetched from PyPI. **We vendor none of it.**
 
 ## Why we stopped vendoring (2026-07-28)
 
@@ -27,9 +27,32 @@ pin, it's a freeze.** Pinning is only safer than floating if something reliably 
 Nothing did, so "pinned to a known-good version" silently became "stuck on a stale, broken one" —
 strictly worse than floating, because it also felt deliberate.
 
-So the default is now **unpinned `uvx`**: upstream ships frequently and maintains OAuth actively,
-and staying current has empirically been the lower risk (this vault ran unpinned across ~25
+So the default became **unpinned `uvx`**: upstream ships frequently and maintains OAuth actively,
+and staying current had empirically been the lower risk (a maintainer vault ran unpinned across ~25
 releases without incident).
+
+## Pins
+
+**Pinned again on 2026-11-30 (#454), and why this pin is not that freeze.** The old pin broke OAuth
+because it was a *copy*: the vendored tree froze at 1.15.0 while upstream shipped seven versions of
+OAuth fixes, and nothing could raise it short of re-vendoring by hand, which nobody did. This pin is
+a *version number*, `workspace-mcp==2.8.0` in `connector.json`, and the code still comes from PyPI.
+Raising it is one line: a maintainer bumps it in `connector.json` on a workspace-mcp release (the
+pinning lint checks every place it is written), and the release's CHANGELOG action,
+`pin-connector.py google-workspace --from <old pin> --apply`, moves every operator's registration
+while keeping its OAuth environment (client, secret, credentials folder) exactly as it was, so
+nobody signs in again. We pin because this server reads Gmail and Drive as you, and a release that
+nobody has looked at running it on every launch is the larger risk (#357).
+
+**What raises it: every framework release, from v0.8.22.** The release checks PyPI for
+`workspace-mcp` and npm for the Obsidian connector; if a newer release has run on a maintainer
+account, it raises the pin in `connector.json` and the guides and says so in its CHANGELOG entry.
+That is the bump discipline the lesson above asks for.
+
+**What it still costs, said plainly:** the check is a person's job, done at each release, so an
+upstream OAuth fix can wait up to one release before operators get it; when OAuth breaks on the
+pinned version, bump it the same day rather than waiting. A follow-up (#470) makes `/aios:update`
+say when a pinned connector has a newer release, which automates that check.
 
 ## If you want determinism anyway
 
@@ -37,7 +60,7 @@ Pinning is legitimate — for a fortress machine, a shared team install, or afte
 in the registration itself, not by copying code:
 
 ```bash
-claude mcp add google-workspace … -- uvx workspace-mcp@1.22.2 --single-user --permissions …
+claude mcp add google-workspace … -- uvx --from workspace-mcp==2.8.0 workspace-mcp --single-user --permissions …
 ```
 
 **If you pin, own the bump.** Put a recurring check somewhere you actually read, and compare against

@@ -48,7 +48,7 @@ MCPs come from two places: **vendored** from an upstream open-source repo (we tr
 
 | MCP | Origin | Upstream | License |
 |---|---|---|---|
-| Google Workspace | **PyPI at runtime** (`uvx workspace-mcp`) — not vendored, no code redistributed | [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp) | MIT (upstream's own; we ship none of it) |
+| Google Workspace | **PyPI at runtime** (`uvx --from workspace-mcp==2.8.0 workspace-mcp`, pinned in `connector.json`) — not vendored, no code redistributed | [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp) | MIT (upstream's own; we ship none of it) |
 | Slack | vendored | [jtalk22/slack-mcp-server](https://github.com/jtalk22/slack-mcp-server) | MIT |
 | Atlassian | vendored | [sooperset/mcp-atlassian](https://github.com/sooperset/mcp-atlassian) | MIT |
 | NotebookLM | vendored | [teng-lin/notebooklm-py](https://github.com/teng-lin/notebooklm-py) | MIT |

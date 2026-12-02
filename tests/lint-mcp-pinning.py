@@ -80,11 +80,7 @@ STDLIB = {
 # The last two joined when the `--help` escape came out of PROSE below. They were always
 # there; the lint simply could not see them.
 KNOWN_UNPINNED = {
-    # `npx plugins add …` in cold-start-interview.md's plugin table: surfaced 2026-11-30 when that
-    # file joined the scan (#357). Recorded, not fixed there; pinning it is a follow-up.
-    "plugins",
     "@_davideast/stitch-mcp",
-    "workspace-mcp",
 }
 
 # Prose mentions the word without invoking anything — "npx-based MCPs need it".

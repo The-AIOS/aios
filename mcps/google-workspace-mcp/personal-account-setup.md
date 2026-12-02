@@ -150,7 +150,7 @@ claude mcp add google-workspace --scope user \
   --env GOOGLE_CLIENT_SECRET_PATH="$HOME/.google_workspace_mcp/client_secret.json" \
   --env OAUTHLIB_INSECURE_TRANSPORT=1 \
   --env OAUTHLIB_RELAX_TOKEN_SCOPE=1 \
-  -- uvx workspace-mcp --single-user --permissions <from connector.json>
+  -- uvx --from workspace-mcp==2.8.0 workspace-mcp --single-user --permissions <from connector.json>
 ```
 
 - **`--single-user`** = bypass multi-user session mapping; use the one token in the credentials dir.

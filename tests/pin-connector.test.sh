@@ -150,7 +150,7 @@ mkdir -p "$HOME/aios/mcps" "$HOME/aios/hooks/install"; cp -R "$ROOT/mcps/obsidia
 fixture '["-y","'$PKG'@latest","/v"]' ''; cp "$HOME/.claude.json" "$T/before"
 for sh in bash zsh; do
   command -v $sh >/dev/null || { echo "  - $sh not installed, skipped"; continue; }
-  out=$($sh -c "$BLK" 2>&1)
+  out=$($sh -c "$BLK" 2>&1 | grep -v ': none$')
   case "$out" in "obsidian: pin   user  was: latest") ok "$sh: the step names obsidian's floating registration, and only it" ;; *) no "$sh: step printed: $out" ;; esac
 done
 cmp -s "$T/before" "$HOME/.claude.json" && [ ! -e "$HOME/claude-calls.log" ] && ok "the step itself changes nothing" || no "the read-only step wrote something"
@@ -194,6 +194,47 @@ echo "── 8. the read-back is what makes it say 'pinned' ──"
 fixture '["-y","'$PKG'@latest","/v"]' ''
 out=$(FAKE_ADD_VERSION=9.9.9 run --apply); rc=$?
 [ "$rc" = 1 ] && case "$out" in *"read-back does not show"*) true ;; *) false ;; esac && ok "an add that lands another version: exit 1, and it does not claim 'pinned'" || no "a wrong read-back passed: rc=$rc $out"
+
+echo "── 9. uvx (Google Workspace, #454): pinned with --from, OAuth environment kept ──"
+gw(){ python3 - "$1" <<'PY'
+import json,os,sys
+p=os.path.join(os.environ["HOME"],".claude.json")
+d={"mcpServers":{"google-workspace":{"type":"stdio","command":"uvx","args":json.loads(sys.argv[1]),"env":{"GOOGLE_OAUTH_CLIENT_SECRET":"s3cret-oauth","USER_GOOGLE_EMAIL":"me@example.com"}}}}
+json.dump(d,open(p,"w")); open(os.path.join(os.environ["HOME"],"claude-calls.log"),"w").close()
+PY
+}
+gwreg(){ python3 -c 'import json,os; e=json.load(open(os.path.join(os.environ["HOME"],".claude.json")))["mcpServers"]["google-workspace"]; print(json.dumps([e["command"]]+e["args"]+sorted("%s=%s"%kv for kv in e["env"].items())))'; }
+GW(){ python3 "$H" google-workspace --vault "$HOME/aios" "$@" 2>&1; }
+gw '["workspace-mcp","--single-user","--permissions","gmail:full"]'
+case "$(GW)" in *"pin   user  was: no version"*) ok "uvx workspace-mcp with no version: floating" ;; *) no "uvx floating: $(GW)" ;; esac
+out=$(GW --apply); rc=$?
+[ "$rc" = 0 ] && [ "$(gwreg)" = '["uvx", "--from", "workspace-mcp==2.8.0", "workspace-mcp", "--single-user", "--permissions", "gmail:full", "GOOGLE_OAUTH_CLIENT_SECRET=s3cret-oauth", "USER_GOOGLE_EMAIL=me@example.com"]' ] \
+  && ok "pinned as --from workspace-mcp==2.8.0, every other argument and the OAuth environment kept" || no "uvx pin: rc=$rc $(gwreg) :: $out"
+case "$out" in *s3cret-oauth*) no "an OAuth secret was printed" ;; *) ok "the OAuth secret is never printed" ;; esac
+case "$(GW)" in *"= keep user"*) ok "run again: kept" ;; *) no "uvx not idempotent: $(GW)" ;; esac
+gw '["--from","workspace-mcp==2.7.0","workspace-mcp","--single-user"]'
+case "$(GW --apply)" in *"! own  user"*"2.7.0"*) ok "an exact version the operator chose (2.7.0): left alone, reported" ;; *) no "uvx own: $(GW)" ;; esac
+gw '["workspace-mcp@2.6","--single-user"]'
+case "$(GW)" in *"pin   user  was: 2.6"*) ok "uvx workspace-mcp@2.6 (a range): floating" ;; *) no "uvx range: $(GW)" ;; esac
+for spec in '"--from","workspace-mcp@git+https://example.com/me/fork.git","workspace-mcp"' '"--from","workspace-mcp==2.9.0rc1","workspace-mcp"'; do
+  gw "[$spec,\"--single-user\"]"
+  out=$(GW --apply)
+  case "$out" in *"! own  user"*) ok "uvx $(printf '%s' "$spec" | cut -d, -f2): the operator's, never rewritten" ;; *) no "uvx $spec was not left alone: $out" ;; esac
+done
+gw '["--python","3.12","--with","httpx","workspace-mcp","--single-user"]'
+case "$(GW)" in *"pin   user  was: no version"*) ok "uvx --python 3.12 --with httpx workspace-mcp: the options' values are skipped, the package found" ;; *) no "uvx with value options: $(GW)" ;; esac
+out=$(GW --apply)
+[ "$(gwreg)" = '["uvx", "--python", "3.12", "--with", "httpx", "--from", "workspace-mcp==2.8.0", "workspace-mcp", "--single-user", "GOOGLE_OAUTH_CLIENT_SECRET=s3cret-oauth", "USER_GOOGLE_EMAIL=me@example.com"]' ] \
+  && ok "and pinned with the options kept where they were" || no "uvx value options after pin: $(gwreg) :: $out"
+gw '["--from","workspace-mcp>=2.0","workspace-mcp"]'
+case "$(GW)" in *"pin   user  was: >=2.0"*) ok "uvx --from workspace-mcp>=2.0 (a range): floating, moved to the pin" ;; *) no "uvx range op: $(GW)" ;; esac
+FG="$T/fwg"; mkdir -p "$FG/mcps/google-workspace-mcp"
+printf '{"id":"google-workspace","register":{"command":"uvx","args":["--from","workspace-mcp==2.8.*","workspace-mcp"]}}' > "$FG/mcps/google-workspace-mcp/connector.json"
+out=$(python3 "$H" google-workspace --framework "$FG" --vault "$HOME/aios" 2>&1); rc=$?
+[ "$rc" != 0 ] && case "$out" in *"pins no exact version"*) true ;; *) false ;; esac && ok "connector.json on ==2.8.* is refused as a pin" || no "==2.8.* accepted: rc=$rc $out"
+fixture '["-y","'$PKG'@0.8.2","/v"]' ''; gw '["workspace-mcp","--single-user"]'
+out=$(bash -c "$BLK" 2>&1 | grep -v ': none$')
+case "$out" in "google-workspace: pin   user  was: no version") ok "Step 6.86 finds a floating uvx registration too" ;; *) no "Step 6.86 with uvx printed: $out" ;; esac
 
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"
 [ "$FAIL" = 0 ]

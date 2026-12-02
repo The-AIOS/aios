@@ -1081,8 +1081,8 @@ The installer also prints `! link` when `~/aios` does not lead to the framework 
 ### 6.86. Connector pins: a registration still floating is moved to the version the framework pins
 
 ```bash
-for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins an npm version
-  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; print(d.get("id","") if r.get("command")=="npx" and any("@" in a[1:] and a.rsplit("@",1)[1][:1].isdigit() for a in r.get("args") or []) else "")' "$c")
+for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins a version (npx pkg@x.y.z, uvx --from pkg==x.y.z)
+  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; a=r.get("args") or []; print(d.get("id","") if (r.get("command")=="npx" and any("@" in x[1:] and x.rsplit("@",1)[1][:1].isdigit() for x in a)) or (r.get("command")=="uvx" and "--from" in a and "==" in "".join(a[a.index("--from")+1:a.index("--from")+2])) else "")' "$c")
   [ -n "$id" ] && python3 "$HOME/aios/hooks/install/pin-connector.py" "$id" | sed "s/^/$id: /"
 done   # on Windows, the interpreter SETUP §10's probe picks
 ```

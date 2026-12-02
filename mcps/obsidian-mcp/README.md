@@ -38,7 +38,8 @@ and has run daily on a maintainer's vault since March. It was not code-reviewed,
 pinned: `npx` resolves them when it installs the package. `connector.json` is the one home of the pin (the App reads it);
 `/aios:update` moves a registration still on `@latest`, or on no version, to it with `hooks/install/pin-connector.py`,
 keeping your vault path and scope. A pin is changed only by a PR that shows the package diff, the dependency changes
-and that the new version runs.
+and that the new version runs. Every framework release, from v0.8.22, checks npm for a newer version and raises the pin
+when one has run on a maintainer account, saying so in its CHANGELOG entry: a pin nothing raises is a freeze.
 
 `{framework}` is the **resolved** framework root. Never write a literal `~/aios` here — it is a symlink
 on some machines, so a hardcoded path documents something different from what works, and the mismatch is

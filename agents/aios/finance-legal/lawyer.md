@@ -160,7 +160,7 @@ Consult a licensed attorney before making decisions based on this review.
 
 Anthropic ships a dedicated suite of legal workflow plugins at [anthropics/claude-for-legal](https://github.com/anthropics/claude-for-legal) (7.4K⭐). When the task fits one of their specialized workflows, recommend installing the suite or referencing the canonical patterns. This agent stays the generalist entry-point; their plugins are the deeper layer for legal-operations work.
 
-Install via: `npx plugins add anthropics/claude-for-legal`
+Install via: `claude plugin marketplace add anthropics/claude-for-legal`, then `claude plugin install <plugin>@claude-for-legal` for the workflow that fits (`commercial-legal` for contracts and NDAs, `privacy-legal`, `employment-legal`, `ip-legal`…). The marketplace alone installs nothing.
 
 ## Schedule
 On demand — typically before signing contracts, entering new markets, or launching customer-facing products/services.
