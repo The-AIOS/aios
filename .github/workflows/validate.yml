@@ -2199,6 +2199,14 @@ jobs:
         # a generic message makes you look, a wrong specific one makes you work.
         run: bash tests/pipeline-executor-status.test.sh
 
+      - name: Slack in the daily plan says what is true for the operator's token type
+        # #479. The Slack readers assumed a browser session token, where conversations.list
+        # carries `unread_count`. A Slack app's user token answers the same call with no such
+        # field, so /today printed "No unread conversations." over real unreads. The list was
+        # also read one page deep, and public channels never joined were read as monitored.
+        # Every Slack response is fabricated: no network, no token.
+        run: bash tests/pipeline-executor-slack.test.sh
+
       - name: calendar times render in the operator's timezone, not the wire format
         # Google returns an owned calendar's start time with a local offset and a SUBSCRIBED
         # one (an Outlook / M365 mirror) normalized to UTC. The renderer sliced the string,
