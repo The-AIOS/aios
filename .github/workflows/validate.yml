@@ -1696,6 +1696,11 @@ jobs:
         # Two ingests at once shared /tmp/ingest-source.md, so one could file the other's source. (#297)
         run: bash tests/ingest-temp-paths.test.sh
 
+      - name: an Intel Mac is not routed to the Apple-Silicon-only transcriber
+        # transcribe.py runs mlx-whisper (arm64 only); /aios:ingest sent every Mac to it and the
+        # script answered an Intel Mac with a pip install that cannot succeed. (#487)
+        run: bash tests/transcribe-apple-silicon-only.test.sh
+
       - name: rotation notifies once per capped stretch, not every 5 minutes
         # With every account capped and the machine idle, each decline used to log and notify. (#298)
         run: bash tests/quota-decline-once.test.sh
