@@ -45,7 +45,9 @@ adddir_wakes(){ before_clone "$1" | grep -F '/add-dir <path>' | has 'then type *
 # the framework origin so a vault commit can never target the public repo.
 github_optional(){ step2 "$1" | has 'No GitHub → continue' && step2 "$1" | has 'remote remove origin'; }
 # ...and the warning is re-derived from the remote every morning, not left to a marker.
-backup_probe(){ grep -qF 'remote get-url --push' "$1" && grep -qF 'backup: none' "$1" && grep -qF 'Backup warning rendering' "$1"; }
+# The probe lives in hooks/pipeline/vault-backup.sh (#359): /today must call it and render its lines.
+backup_probe(){ grep -qF 'hooks/pipeline/vault-backup.sh' "$1" && grep -qF 'backup: none' "$1" && grep -qF 'Backup warning rendering' "$1" \
+  && grep -qF 'remote get-url --push' hooks/pipeline/vault-backup.sh; }
 win_block_runs(){
   "$PY" - "$1" <<'PY'
 import io, json, sys
@@ -113,14 +115,17 @@ win_block_runs "$M" && no "Windows block check passed with python3 reintroduced"
 
 sed '/remote remove origin/d' SETUP.md > "$M"
 github_optional "$M" && no "GitHub fallback check passed with the fallback removed" "" || ok "GitHub fallback check fires without the fallback"
-sed '/remote get-url --push/d' plugins/aios/commands/today.md > "$TMP/today.md"
+sed '/vault-backup.sh/d' plugins/aios/commands/today.md > "$TMP/today.md"
 backup_probe "$TMP/today.md" && no "backup probe check passed with the probe removed" "" || ok "backup probe check fires without the probe"
 
 echo "-- 3. the /today backup probe answers right for every remote setup (bash + zsh) --"
 # It runs for EVERY existing operator every morning, so a false "not backed up" is a
 # daily wrong alarm on a setup that works. Seven real shapes, each with its expected answer.
 PROBE="$TMP/probe.sh"
-grep -o '`Bash(g(){[^`]*`' plugins/aios/commands/today.md | sed 's/^`Bash(//; s/)`$//' > "$PROBE"
+# The probe is hooks/pipeline/vault-backup.sh (#359); /today must call it for this to count.
+: > "$PROBE"; grep -qF 'Bash(bash ~/aios/hooks/pipeline/vault-backup.sh)' plugins/aios/commands/today.md && cp hooks/pipeline/vault-backup.sh "$PROBE"
+# A gh that cannot answer: these remotes are fixtures, and a signed-in gh would look them up for real.
+mkdir -p "$TMP/nogh"; printf '#!/bin/sh\nexit 1\n' > "$TMP/nogh/gh"; chmod +x "$TMP/nogh/gh"
 if [ ! -s "$PROBE" ]; then no "cannot extract the backup probe from today.md" "the probe line changed shape — re-aim the grep"
 else
   R="$TMP/remotes"
@@ -140,7 +145,7 @@ else
       c="${pair%%:*}"; want="backup: ${pair#*:}"
       # framework-origin names the remote it found, so the operator removes the right one
       [ "${pair#*:}" = framework-origin ] && want="backup: framework-origin (origin)"
-      got="$(HOME="$R/$c" "$sh" "$PROBE" 2>&1)"
+      got="$(HOME="$R/$c" PATH="$TMP/nogh:$PATH" "$sh" "$PROBE" 2>&1)"
       [ "$got" = "$want" ] && ok "$sh · $c → $want" || no "$sh · $c gave '$got'" "expected '$want'"
     done
   done

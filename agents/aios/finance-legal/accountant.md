@@ -159,7 +159,7 @@ When the business is a SaaS or marketplace startup, apply the operator-grade uni
 
 ## See also — vertical specialists (Anthropic-official)
 
-If the operator's work falls into a specialized financial services vertical, Anthropic ships dedicated managed-agent templates at [anthropics/financial-services](https://github.com/anthropics/financial-services) (26K⭐). These are deeper than this generalist accountant agent and worth consulting (or installing via `npx plugins add anthropics/financial-services`) when the task fits:
+If the operator's work falls into a specialized financial services vertical, Anthropic ships dedicated managed-agent templates at [anthropics/financial-services](https://github.com/anthropics/financial-services) (26K⭐). These are deeper than this generalist accountant agent and worth consulting (or installing one: `claude plugin marketplace add anthropics/financial-services`, then `claude plugin install <plugin>@claude-for-financial-services`, for example `fund-admin` or `month-end-closer`; the marketplace alone installs nothing) when the task fits:
 
 - **Month-end close** → [`month-end-closer`](https://github.com/anthropics/financial-services/tree/main/managed-agent-cookbooks/month-end-closer) — accruals, roll-forwards, variance commentary
 - **GL reconciliation** → [`gl-reconciler`](https://github.com/anthropics/financial-services/tree/main/managed-agent-cookbooks/gl-reconciler) — finds breaks, traces root cause, routes for sign-off

@@ -104,6 +104,16 @@ jobs:
           command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
+      - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
+        # #347: an update to a hook or the status line asks first; unattended, it is held. bash + zsh.
+        run: bash tests/self-running.test.sh
+      - name: a floating connector registration moves to the pinned version, keeping everything else
+        # #357: the pin reaches existing installs; @latest -> pinned, an operator's own version kept. bash + zsh.
+        run: bash tests/pin-connector.test.sh
+      - name: the pairs line parses by the grammar the App shares, and check names an older surface
+        # #438: one fixture both repos test against; an invalid line is absent, never guessed.
+        run: bash tests/changelog-pairs.test.sh
+
       - name: close-session idempotency gate stays falsifiable
         run: |
           set -e
@@ -524,12 +534,12 @@ jobs:
             fi
           done
 
-          # The four verdicts are the contract the surfaces switch on.
-          for v in starred unstarred declined unknown; do
+          # The five verdicts are the contract the surfaces switch on (link added in #351).
+          for v in starred unstarred declined unknown link; do
             grep -q "$v" "$SH" || { echo "::error::$SH lost verdict '$v'"; exit 1; }
             grep -q "$v" "$PS" || { echo "::error::$PS lost verdict '$v'"; exit 1; }
           done
-          echo "OK: star-check implementations agree — repos [$R_SH] and all four verdicts present in both"
+          echo "OK: star-check implementations agree — repos [$R_SH] and all five verdicts present in both"
 
   manifests:
     name: Plugin manifests
@@ -1100,10 +1110,21 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
+      - name: the claude-identity helpers find their siblings when loaded through a file symlink
+        # #446: abspath looked beside the link; realpath finds the real folder.
+        run: bash tests/helpers-through-symlink.test.sh
+
       - name: spawn-kill closes the session named, by the registry, and no other (#417)
         # It found its target with an unanchored pattern and took the first match, so `deploy`
         # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.
         run: bash tests/spawn-kill.test.sh
+
+      - name: install-wrappers writes the rc safely (symlink kept, unclosed block refused, rollback on any failure)
+        # #442: three ways the installer damaged the file it exists to edit. End to end, throwaway HOMEs.
+        run: bash tests/install-wrappers-rc.test.sh
+      - name: /today says when the vault has no backup, a public one, or one pushes stopped reaching
+        # #359: one line from git itself; silent when it cannot tell, or when the operator opted out.
+        run: bash tests/vault-backup.test.sh
 
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
@@ -1566,6 +1587,12 @@ jobs:
         # own: rotate_at, swap_offer_at (threshold minus the margin, floor 1), rotation_paused_until.
         # Also pins the shape the surfaces parse (a list) and that a non-finite pause is malformed.
         run: bash tests/availability-thresholds.test.sh
+
+      - name: the rotation threshold and the on/off switch are a stored setting, with the environment still winning
+        # #430: `claude-identity.sh rotation [--set]` is the one writer of quota-rotation.json; the watcher,
+        # --threshold and --availability read it. A bad stored value is ignored and reported, never honoured,
+        # and only a literal false turns rotation off. Includes a watcher tick with rotation off and on.
+        run: bash tests/quota-rotation-setting.test.sh
 
       - name: a paused quota watcher logs PAUSED once per pause, not once per tick
         # A long pause wrote the same line every few minutes (thousands in two weeks) and buried the
@@ -2425,6 +2452,9 @@ jobs:
       - name: spawn-kill under bash 3.2, on macOS process groups (#417)
         run: /bin/bash tests/spawn-kill.test.sh
 
+      - name: install-wrappers writes the rc safely under bash 3.2
+        run: /bin/bash tests/install-wrappers-rc.test.sh
+
       - name: helper artifacts stay out of a --vault commit under bash 3.2
         # The suite drives the real aios-commit --vault, whose shebang resolves to 3.2 here.
         run: /bin/bash tests/gitignore-helper-artifacts.test.sh
@@ -2787,9 +2817,56 @@ jobs:
             Start-Sleep -Milliseconds 500
             if ((Alive $c.ProcessId) -or (Alive $sh.Id)) { Fail "loop: session=$(Alive $c.ProcessId) shell=$(Alive $sh.Id): $out" }
             Write-Host "ok: the session and the respawn shell this wrapper opened for it both end"
+
+            # #445: just before each Stop-Process the pid must still name the process resolved a moment
+            # ago. A reused pid is simulated by overriding the one function that re-reads the creation
+            # time, at this script's scope, where spawn-kill resolves it (the profile was dot-sourced here).
+            $realCreation = ${function:_aios_CreationDate}
+            $r = Start-Toy; Reg $r 'reused'
+            function _aios_CreationDate([int] $Id) { return [datetime]'2001-01-01' }
+            $out = spawn-kill reused 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            if (-not (Alive $r) -or $out -notmatch 'ended before it was signalled') { Fail "a reused session pid was signalled: alive=$(Alive $r): $out" }
+            Write-Host "ok: a session pid that no longer names the resolved process is not stopped (#445)"
+
+            # Only the respawn shell's pid reused: the session ends, the process now at the shell's pid is left alone.
+            $sh2 = Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-EncodedCommand',([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes(($inner -replace 'loopy','loopy2')))) -WindowStyle Hidden -PassThru
+            $toys += $sh2.Id
+            $c2 = $null
+            for ($i = 0; $i -lt 50 -and -not $c2; $i++) {
+              Start-Sleep -Milliseconds 200
+              $c2 = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sh2.Id) AND Name='claude.exe'"
+            }
+            if (-not $c2) { Fail "the second toy respawn shell did not start its session" }
+            $toys += $c2.ProcessId; Reg $c2.ProcessId 'loopy2'
+            $shellPid = $sh2.Id
+            function _aios_CreationDate([int] $Id) { if ($Id -eq $shellPid) { return [datetime]'2001-01-01' }; & $realCreation $Id }
+            $out = spawn-kill loopy2 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            Start-Sleep -Milliseconds 500
+            if ((Alive $c2.ProcessId) -or -not (Alive $sh2.Id)) { Fail "reused shell pid: session=$(Alive $c2.ProcessId) shell=$(Alive $sh2.Id): $out" }
+            Write-Host "ok: when only the respawn shell's pid was reused, the session ends and that pid is left alone (#445)"
           } finally {
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
+
+      - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
+        # #449, the PowerShell side of #442: each case fails on the installer before the fix.
+        # Installs run in child processes with $PROFILE pointed at scratch files, so the
+        # profile the steps above installed is never touched.
+        shell: powershell
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same cases under PowerShell 7
+        # Whether a write or Copy-Item keeps a symlinked profile a link differs between
+        # editions, so the cases run under both, and this one runs even when 5.1 failed.
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
 
       - name: aios-star-check.ps1 parses and fails closed
         # SAME REASON THIS LANE EXISTS. aios-star-check.ps1 was authored on a machine with no
@@ -2851,6 +2928,62 @@ jobs:
             exit 1
           }
           Write-Host "ok: decline recorded, hash= untouched, verdict=declined thereafter"
+          # #460: the rewrite is the tracker's own format. The fixture above was written with a BOM
+          # (as the old writer left it): after -Decline it is healed, line 1 is repo= with no BOM or CR.
+          $b = [System.IO.File]::ReadAllBytes($t)
+          if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { Write-Host "::error::-Decline left a BOM before repo=: the bash reader's ^repo= no longer matches"; exit 1 }
+          if ($b -contains 13) { Write-Host "::error::-Decline wrote CRLF: a \r stays on every value the bash reader takes"; exit 1 }
+          if (-not ([System.Text.Encoding]::UTF8.GetString($b).StartsWith("repo=x`n"))) { Write-Host "::error::line 1 is not repo=x after -Decline"; exit 1 }
+          Write-Host "ok: -Decline writes UTF-8 with no BOM and LF; repo= is line 1 (a BOM tracker is healed)"
+          # A one-line tracker stays two lines: without @(), += glued the record onto repo=.
+          $one = Join-Path $env:TEMP 'star-one-line.aios-update'
+          [System.IO.File]::WriteAllText($one, "repo=x`n", (New-Object System.Text.UTF8Encoding $false))
+          $env:AIOS_TRACKER = $one
+          & .\hooks\pipeline\aios-star-check.ps1 -Decline | Out-Null
+          $l = [System.IO.File]::ReadAllText($one).TrimEnd("`n").Split("`n")
+          if ($l.Count -ne 2 -or $l[0] -ne 'repo=x' -or $l[1] -notmatch '^star-ask=declined:') { Write-Host "::error::a one-line tracker after -Decline: $($l -join ' | ')"; exit 1 }
+          Write-Host "ok: a one-line tracker gets its record on a line of its own"
+
+          # #351: with gh signed out, an aged vault gets `link` (once), the asking surface first.
+          $env:GH_CONFIG_DIR = Join-Path $env:TEMP 'no-gh-config'; New-Item -ItemType Directory -Force -Path $env:GH_CONFIG_DIR | Out-Null
+          Remove-Item Env:\GH_TOKEN, Env:\GITHUB_TOKEN -ErrorAction SilentlyContinue
+          $mkv = {
+            param([string]$dir, [string]$when)
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            # As bash and Python write it: UTF-8, no BOM, LF.
+            [System.IO.File]::WriteAllText((Join-Path $dir '.aios-update'), "repo=x`nhash=abc123`n", (New-Object System.Text.UTF8Encoding $false))
+            git -C $dir init -q
+            $env:GIT_AUTHOR_DATE = $when; $env:GIT_COMMITTER_DATE = $when
+            git -C $dir -c user.email=t@t -c user.name=t add .aios-update
+            git -C $dir -c user.email=t@t -c user.name=t commit -qm init
+            Remove-Item Env:\GIT_AUTHOR_DATE, Env:\GIT_COMMITTER_DATE
+          }
+          $aged = Join-Path $env:TEMP 'star-link-aged'; & $mkv $aged '2025-01-01T00:00:00Z'
+          $env:AIOS_TRACKER = Join-Path $aged '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 -Surface app 2>$null) -join ' '
+          if ($out -notmatch "verdict='link'" -or $out -notmatch "repos='The-AIOS/aios-app The-AIOS/aios" -or $out -notmatch "urls='https://github.com/The-AIOS/aios-app") {
+            Write-Host "::error::gh signed out, aged vault, -Surface app must give link with the App first and its URL. Got: $out"; exit 1
+          }
+          Write-Host "ok: no gh sign-in, aged vault -> link, the App's repo and URL first"
+          & .\hooks\pipeline\aios-star-check.ps1 -Shown | Out-Null
+          $c = Get-Content $env:AIOS_TRACKER
+          if (-not ($c | Where-Object { $_ -match '^star-link=shown' }) -or -not ($c | Where-Object { $_ -eq 'hash=abc123' })) {
+            Write-Host "::error::-Shown must record star-link= and leave hash= alone. Got: $($c -join ' | ')"; exit 1
+          }
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'already shown') { Write-Host "::error::after -Shown the links must not be shown again. Got: $out"; exit 1 }
+          Write-Host "ok: -Shown recorded once; the links are not shown again"
+          $b = [System.IO.File]::ReadAllBytes($env:AIOS_TRACKER)
+          $txt = [System.Text.Encoding]::UTF8.GetString($b)
+          if (($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB) -or ($b -contains 13) -or -not $txt.StartsWith("repo=x`n")) {
+            Write-Host "::error::after -Shown the tracker must still read as bash does (no BOM, LF, repo= on line 1). Got bytes: $(($b[0..5] | ForEach-Object { '{0:X2}' -f $_ }) -join ' ')"; exit 1
+          }
+          Write-Host "ok: after -Shown, repo= is still line 1, with no BOM and no CR"
+          $young = Join-Path $env:TEMP 'star-link-young'; & $mkv $young ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+          $env:AIOS_TRACKER = Join-Path $young '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'waits for') { Write-Host "::error::a vault under 7 days must get no link. Got: $out"; exit 1 }
+          Write-Host "ok: under 7 days -> no link (the tenure gate the bash sibling has)"
 
   explain:
     name: What to do about a failed check

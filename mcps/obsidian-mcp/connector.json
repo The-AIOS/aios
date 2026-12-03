@@ -10,7 +10,7 @@
     "command": "npx",
     "args": [
       "-y",
-      "@mauricio.wolff/mcp-obsidian@latest",
+      "@mauricio.wolff/mcp-obsidian@0.8.2",
       "{framework}/vault"
     ],
     "env": {}

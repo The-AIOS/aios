@@ -256,5 +256,40 @@ case "$OUT" in
   *) bad "control FAILED: the tenure gate does not actually gate" "the three assertions above prove nothing" ;;
 esac
 
+echo "── #351: the surface in use first, a link without gh, shown once, never past a decline ──"
+# Sandboxed PATH without gh (built above as SBIN) plus git, which the tenure gate needs.
+for c in git dirname basename mv cp rm; do ln -sf "$(command -v $c)" "$SBIN/$c" 2>/dev/null; done
+NOGH(){ PATH="$SBIN" "$BASH_ABS" "$SCRIPT" "$@" 2>/dev/null; }
+mk_vault "$TMP/linkv" 400
+OUT=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH)
+check "no gh, an aged vault, never declined → link" link "$OUT"
+case "$OUT" in *"urls='https://github.com/The-AIOS/aios"*) ok "the link verdict carries each repo's web address" ;; *) bad "no urls in the link verdict" "$OUT" ;; esac
+J=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH --json)
+printf '%s' "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["verdict"]=="link" and d["urls"][0]=="https://github.com/The-AIOS/aios" and len(d["urls"])==len(d["repos"])' \
+  && ok "--json link: urls beside repos, one each" || bad "--json link shape" "$J"
+OUT=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH --surface app)
+case "$OUT" in *"repos='The-AIOS/aios-app The-AIOS/aios"*) ok "--surface app: the App's repo is named first, even before it announced itself" ;; *) bad "--surface app ordering" "$OUT" ;; esac
+OUT=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH --surface glass)
+case "$OUT" in *"repos='The-AIOS/aios-glass The-AIOS/aios"*) ok "--surface glass: Glass's repo first" ;; *) bad "--surface glass ordering" "$OUT" ;; esac
+OUT=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH --surface cli)
+case "$OUT" in *"repos='The-AIOS/aios"*) ok "--surface cli: the framework first" ;; *) bad "--surface cli ordering" "$OUT" ;; esac
+H0=$(grep '^hash=' "$TMP/linkv/.aios-update")
+AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH --shown >/dev/null
+grep -q '^star-link=shown:' "$TMP/linkv/.aios-update" && [ "$(grep '^hash=' "$TMP/linkv/.aios-update")" = "$H0" ] \
+  && ok "--shown records star-link=shown and leaves hash= alone" || bad "--shown record" "$(cat "$TMP/linkv/.aios-update")"
+OUT=$(AIOS_TRACKER="$TMP/linkv/.aios-update" NOGH)
+check_reason "after --shown the links are not shown again" unknown "already shown" "$OUT"
+mk_vault "$TMP/linkdecl" 400; printf 'star-ask=declined:2026-01-01\n' >> "$TMP/linkdecl/.aios-update"
+for sf in app glass cli; do
+  OUT=$(AIOS_TRACKER="$TMP/linkdecl/.aios-update" NOGH --surface $sf)
+  check "a decline silences the $sf surface too, link included" declined "$OUT"
+done
+mk_vault "$TMP/linkyoung" 2
+OUT=$(AIOS_TRACKER="$TMP/linkyoung/.aios-update" NOGH)
+check_reason "no gh and under 7 days: no link either, and the reason names gh first" unknown "gh not installed; vault is 2d old" "$OUT"
+# CONTROL: the link path is a real branch — with gh present and signed in it is never taken.
+OUT=$(PATH="$GHSTUB:$PATH" AIOS_TRACKER="$TMP/aged/.aios-update" bash "$SCRIPT" 2>/dev/null)
+case "$OUT" in *"verdict='link'"*) bad "control FAILED: link was offered although gh can read the star state" ;; *) ok "control: with gh signed in, the verdict is read from GitHub, never link" ;; esac
+
 printf '\nRESULT: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
