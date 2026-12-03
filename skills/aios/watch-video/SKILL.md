@@ -58,7 +58,7 @@ Everything else (`--scene-threshold`, `--max-frames`, `--sample-every`, `--max-w
 
 ## Platform reality — state it, don't hit it
 
-Both hooks are **macOS / Apple Silicon** (`mlx-whisper`, Apple Vision via `hooks/media/ocr-image.swift`). On Linux or Windows, say so and fall back to **MarkItDown**, which handles YouTube captions and short audio cross-platform. Don't let an operator watch a command fail to learn this.
+`transcribe.py` needs an **Apple Silicon Mac** (`mlx-whisper`; `uname -m` prints `arm64`). `video-watch.py` needs **macOS** (Apple Vision via `hooks/media/ocr-image.swift`), Intel or Apple Silicon. On an Intel Mac, take the transcript from **MarkItDown** and still layer `video-watch.py` on it; on Linux or Windows, say so and fall back to **MarkItDown** alone, which handles YouTube captions and short audio cross-platform. Don't let an operator watch a command fail to learn this.
 
 ## Set expectations before you burn the time
 
