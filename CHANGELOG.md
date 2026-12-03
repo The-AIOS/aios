@@ -61,7 +61,7 @@
 
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
-`hash: ` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464)
+`hash: 58284e1 · 1ed60f8` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464)
 
 > **What you can now do.** Switch accounts twice in a few seconds and have each session typed `/remote-control` once per drop, not once per run, with no false dead letters in `/today` afterwards. Read your Slack unreads in `/today` with a Slack app's user token, not only a browser session, and see a failure named as a failure. Link a hook file from anywhere and have it find its own folder.
 
