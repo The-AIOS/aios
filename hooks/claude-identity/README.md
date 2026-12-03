@@ -369,6 +369,8 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 | `.switch-*.{lock,gen,pending}` (in `~/.claude/` on macOS, `$CLAUDE_CONFIG_DIR/.switch.*` elsewhere) | Switch lock, seat generation, interrupted-swap marker | 644 |
 | `~/.claude/quota-rotation.json` | The stored rotation setting: thresholds and on/off. Written only by `claude-identity.sh rotation --set` | 600 |
 | `~/.claude/quota-watch.paused` | **Operator-written** — future expiry that suspends rotation; ignored once past, never deleted by the watcher | 644 |
+| `~/.claude/rc-reconnect.lock` | Held by `rc-reconnect` for its whole run, so a second account change waits for the first re-attach instead of typing into the same sessions (#474) | 600 |
+| `~/.claude/rc-reconnect.sent.json` | Which sessions were sent `/remote-control` in the last 5 minutes, and for which account (a hash, not the address), so none is sent it twice for one drop (#474) | 600 |
 | `~/.claude.json.bak-claude-switch` | Rollback snapshot of last swap | 644 |
 
 None of these should ever be committed — `~/.claude/` and `~/.aios/` are outside the vault by design.

@@ -72,6 +72,9 @@ export AIOS_QUOTA_NOTIFY=0
 # The settle hold (15 s after a drop in real use) and the 30 s confirmation are timing for
 # live sessions; here they are set short so each case is fast, and 5f tests the hold itself.
 export AIOS_RC_SETTLE=0 AIOS_RC_CONFIRM_SECS=3   # the watcher must never raise a real desktop notification from a test
+# The cases below re-run the script over the same names on purpose; the 5-minute record of
+# what was sent (5g) would make every later case a no-op. 5g turns it on for itself.
+export AIOS_RC_RESEND_SECS=0
 mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$AIOS_HOME/spawn-inbox" "$AIOS_HOME/surfaces"
 
 # A session registry entry: $1 name, $2 pid, $3 status, $4 "no" = Remote Control NOT attached
@@ -223,6 +226,60 @@ mksession "fresh" "$LIVE_PID" "idle" no; clear_reqs
 out=$("$SCRIPT" --only fresh --settle 0 --wait-drop 5 2>&1); wait "$h"
 case "$out" in *"PANEL  fresh"*) ok "a panel is reported, and nothing is pressed" ;; *) bad "panel not reported -- $out" ;; esac
 rm -f "$CLAUDE_CONFIG_DIR/sessions/fresh.json"; clear_reqs
+
+echo "== 5g. TWO RUNS AT ONCE (two account changes seconds apart): one request per session =="
+# Measured live: a switch A->B and back B->A 20 s later started two fan-outs. The second
+# saw sessions the first had just typed into as still dropped (they were reconnecting) and
+# typed /remote-control into them again. Each case below is red without the run lock and
+# the record of what was sent.
+export AIOS_RC_RESEND_SECS=300
+seat() { $PYBIN -c "
+import json,sys; json.dump({'oauthAccount':{'emailAddress':sys.argv[1]}}, open(sys.argv[2],'w'))
+" "$1" "$CLAUDE_CONFIG_DIR/.claude.json"; }
+nreq() { ls "$AIOS_HOME/spawn-inbox"/ | grep -c "^rc-reconnect-$1-" || true; }
+two_runs() {   # run 1, and half a second later run 2, over the same two sessions
+  "$SCRIPT" --only g1,g2 --wait-drop 4 --settle 1 >"$FIX/g-run1.out" 2>&1 & r1=$!
+  sleep 0.5
+  "$SCRIPT" --only g1,g2 --wait-drop 4 --settle 1 >"$FIX/g-run2.out" 2>&1 & r2=$!
+  wait "$r1" "$r2"
+}
+seat "seat-a@example.com"
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no
+( sleep 3; mksession "g1" "$LIVE_PID" "idle"; mksession "g2" "$LIVE_PID" "idle" ) & flip=$!   # run 1's command lands
+two_runs; wait "$flip"
+chk "reconnecting: g1 got one request, not one per run" "$(nreq g1)" "1"
+chk "reconnecting: g2 got one request, not one per run" "$(nreq g2)" "1"
+
+# The same race with the record OFF: only the run lock can keep it to one. The second run
+# waits for the first, then reads the registry afresh and finds both reconnected.
+export AIOS_RC_RESEND_SECS=0
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no
+( sleep 3; mksession "g1" "$LIVE_PID" "idle"; mksession "g2" "$LIVE_PID" "idle" ) & flip=$!
+two_runs; wait "$flip"
+chk "lock alone: g1 got one request" "$(nreq g1)" "1"
+chk "lock alone: g2 got one request" "$(nreq g2)" "1"
+case "$(cat "$FIX/g-run2.out")" in *"waited "*"for another rc-reconnect run"*) ok "the second run says it waited" ;; *) bad "second run did not wait -- $(cat "$FIX/g-run2.out")" ;; esac
+export AIOS_RC_RESEND_SECS=300
+
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no   # stay dropped: the surface holds the request
+two_runs
+chk "still dropped after run 1 sent: g1 is not sent again" "$(nreq g1)" "1"
+chk "still dropped after run 1 sent: g2 is not sent again" "$(nreq g2)" "1"
+case "$(cat "$FIX/g-run2.out")" in *"already  g1"*) ok "the second run names what it did not resend" ;; *) bad "second run report -- $(cat "$FIX/g-run2.out")" ;; esac
+
+# The record must not swallow a NEW drop: after another account change the session needs
+# the command again, however recent the last one was.
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+"$SCRIPT" --only g1 --wait-drop 2 --settle 0 >/dev/null 2>&1
+seat "seat-b@example.com"
+"$SCRIPT" --only g1 --wait-drop 2 --settle 0 >/dev/null 2>&1
+chk "after the account changed again, g1 is sent again" "$(nreq g1)" "2"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/g1.json" "$CLAUDE_CONFIG_DIR/sessions/g2.json" "$CLAUDE_CONFIG_DIR/.claude.json" \
+      "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"
+clear_reqs; export AIOS_RC_RESEND_SECS=0
 
 # ── the account-change trigger ──────────────────────────────────────────────
 # A stub rc-reconnect that records each invocation, so a fan-out is countable.
