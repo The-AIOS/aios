@@ -53,7 +53,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 SHELLS = {"sh", "zsh", "bash", "dash", "fish", "ksh"}
 LAUNCHER = re.compile(r"(^|[/\s])spawn-launch-[^/\s]+\.sh(\s|$)")
 LOOP_VARS = ("CLAUDE_RESPAWN_CAPABLE", "CLAUDE_AGENT_NAME")
