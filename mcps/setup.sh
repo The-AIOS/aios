@@ -186,7 +186,7 @@ have_chrome() {
   esac
 }
 
-# --- Google Workspace MCP: NOTHING TO INSTALL (runtime is `uvx workspace-mcp`, from PyPI) ---
+# --- Google Workspace MCP: NOTHING TO INSTALL (runtime is `uvx --from workspace-mcp==2.8.0 workspace-mcp`, from PyPI) ---
 # This used to `python -m venv .venv && pip install -e .` against a vendored copy of the
 # upstream server. It built ~196MB per operator for code that the registration never ran:
 # SETUP.md registered the vendored tree, setup.sh's own summary advertised uvx, and

@@ -151,7 +151,8 @@ After Tier 1 replace lands, execute any updated script that **produces operator-
 | **Installer / state-producer** | Idempotent scripts that write to `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`, etc. — running them is the whole point | **Auto-run** |
 | **Plugin sync target** | Markdown command files that need to land in `~/.claude/plugins/{marketplaces,cache}/...` to be active | **Auto-sync** (cp to both locations) |
 | **Dep-installer** | Scripts that install system packages or write to shared paths (e.g. `mcps/setup.sh` installs venvs + Node deps) | **Flag as manual step** — operator decides which MCPs need refresh; running blindly is expensive |
-| **Library code** | Scripts invoked by other commands (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
+| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`), the vault's git hooks (`core.hooksPath`), the MCP servers registered by a path in the vault, this spec and the classifier itself, plus the `hooks/` files those load. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before anything is applied** (Step 2.4, decided by the installed classifier). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
+| **Library code** | Scripts invoked by other commands and NOT in the class above (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
 
 Concrete rules for what's currently in the framework (the operator-environment-state class):
 
@@ -519,9 +520,63 @@ git -C "$CLONE" diff --no-renames {stored_hash}..HEAD --name-only -- \
 
 If no Tier 1 files changed in the tracker-diff → **still run the completeness reconcile (§ Step 6.5)** before declaring "current." The tracker-diff (`stored..HEAD`) is an *optimization*, NOT the source of truth — if the stored hash over-claims (e.g. a prior manual edit, or a previous run that advanced the tracker without fully applying), genuinely-missing files are *ancestors* of stored and invisible to this diff. The reconcile is the tracker-independent backstop. Only advance the tracker after the reconcile is clean.
 
+### 2.4. What runs by itself: decided by the INSTALLED classifier, before anything is applied (#347, #452)
+
+This step comes **before** Step 2.5 on purpose. Step 2.5 switches this run to an incoming `update.md`, so a hold decided any later could be rewritten by the very update it should hold, and the same run would obey the rewrite. The trust root is what is already installed: the running `/aios:update` is the pre-update copy, so the classifier that decides is the vault's copy, never the clone's.
+
+```bash
+L="$HOME/aios/.aios-run/update-files"; SR="$HOME/aios/.aios-run/update-self-running"; WHY=""
+INSTALLED="$HOME/aios/hooks/install/self-running.py"
+# The fallback class, a FIXED list that does not come from the update: every changed file a session,
+# git or Claude Code could run by itself (hooks/, MCP server code, this spec). Used when the installed
+# classifier is missing (the bootstrap) or cannot answer (fail closed).
+fallback(){ grep -E '^(hooks/.*\.(py|sh|ps1)|hooks/[^.]*|mcps/[^/]+/.*\.(py|js|mjs|cjs|ts|sh)|plugins/aios/commands/update\.md)$' "$L" | grep -vE '(^|/)custom/|(^|/)(\.venv|node_modules)/' ; }
+if [ ! -f "$INSTALLED" ]; then
+  WHY="this is the first update that ships the classifier, so no installed copy can be trusted yet"
+  fallback > "$SR"
+elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root /tmp/aios-update-check > "$SR" 2> "$SR.err"; then
+  WHY="the classifier could not answer: $(tail -1 "$SR.err")"
+  fallback > "$SR"
+fi
+[ -n "$WHY" ] && echo "held by the fixed list: $WHY"
+cat "$SR"
+```
+
+(On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
+
+- **`$SR` is empty**: nothing that runs by itself changed. The update applies exactly as before, attended or not. If an earlier hold is recorded, **release it** (§ *Releasing a hold* below): what it held no longer differs.
+- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything; once Step 3 and Step 6.5 have applied it, **release any earlier hold** (§ *Releasing a hold*), before Step 7 checks for one. Without that release, a whole hold recorded by an unattended run outlives the Yes that decided it: Step 7 keeps `hash=` where it was, so the next run asks about the same files again and `/today` shows the 🔒 line for good. **No**: hold the set (below) and apply the rest under the spec already installed.
+- **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9): silence is not consent. **Hold the whole update**: apply nothing, leave `hash=` where it is, record it with `WHOLE=1` (§ *Recording a hold*), skip to the report, and say: *"An update is waiting: it changes scripts that run by themselves, so it waits for you. Run `/aios:update` with you here."* The next `/today` shows the same line until it is decided.
+  **The bootstrap, said plainly:** on the one run with no installed classifier (`WHY` names it), the governing spec is the one installed before this feature, which already switched to this one in Step 2.5. Then hold only the fallback set, as for a **No**, and apply the rest, so the `/today` and `/close-day` that show a hold arrive. From the next update on, the installed classifier decides, and an unattended run holds the whole update.
+- **Holding a set** (a **No**, or the bootstrap): skip each path in `$SR` in Step 3 and in Step 6.5, record them (§ *Recording a hold*, `WHOLE=0`), and report *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the files it loads at the version it was written against.
+- **If `update.md` is held, Step 2.5 is Case A**: this run continues under the spec already installed.
+
+**Recording a hold.** The record is `~/aios/.aios-run/update-held.json`, the file `self-running.py held` reads. This spec writes it, never the script: on the bootstrap run the script is one of the held files, so no installed copy exists to write or read it (#452). It holds the paths in `$SR`; `WHOLE=1` marks an unattended run that applied nothing.
+
+```bash
+WHOLE="${WHOLE:-0}" UP="$(git -C /tmp/aios-update-check rev-parse HEAD 2>/dev/null)" python3 - "$HOME/aios/.aios-run/update-self-running" "$HOME/aios/.aios-run/update-held.json" <<'PY'
+import json, os, sys, time
+src, rec = sys.argv[1], sys.argv[2]
+with open(src, encoding="utf-8") as fh:
+    held = sorted({l.strip() for l in fh if l.strip()})
+os.makedirs(os.path.dirname(rec), exist_ok=True)
+with open(rec + ".tmp", "w", encoding="utf-8") as fh:
+    json.dump({"held": held, "upstream": os.environ.get("UP", ""), "at": time.strftime("%Y-%m-%d %H:%M"),
+               "whole": os.environ.get("WHOLE") == "1"}, fh, indent=1)
+os.replace(rec + ".tmp", rec)
+print("update-held: recorded %d file(s)" % len(held))
+PY
+```
+
+**Releasing a hold.** Removing the record is the whole release, so it needs no installed script either:
+
+```bash
+rm -f "$HOME/aios/.aios-run/update-held.json"
+```
+
 ### 2.5. Self-update guard (bootstrap-safe, auto-re-invokes)
 
-**Before processing anything else, content-compare local `plugins/aios/commands/update.md` against the cloned upstream version.** This is the bootstrap-safety check: when `update.md` itself changes, the current run is executing OLD spec — we need the NEW spec to land + re-process everything, without operator action.
+**If Step 2.4 held `update.md`, this is Case A and nothing below runs.** Otherwise, **before processing anything else, content-compare local `plugins/aios/commands/update.md` against the cloned upstream version.** This is the bootstrap-safety check: when `update.md` itself changes, the current run is executing OLD spec — we need the NEW spec to land + re-process everything, without operator action.
 
 ```bash
 # Streaming-hash compare — same primitives + same reasoning as § Backup-on-divergence.
@@ -588,7 +643,9 @@ Report to operator at the end: *"`/aios:update` self-updated and continued under
 >
 > Never `for f in $(git diff --name-only …)` and never `for f in $UNQUOTED_LIST`. The same rule applies anywhere this command turns a path list into a loop.
 
-For each changed Tier 1 file:
+**Skip every path Step 2.4 held** (listed in `$HOME/aios/.aios-run/update-self-running` when it held them): they keep their current version.
+
+For each changed Tier 1 file (skipping held ones):
 
 1. **Diff local vs upstream HEAD.** If byte-identical, skip (no work needed — operator already has this version somehow).
 2. **Three-way compare to decide on backup** (see § Backup-on-divergence above):
@@ -991,6 +1048,8 @@ done
 # detected here. See the iteration note at the top of Step 3.
 ```
 
+**A file held in Step 3 is not drift to recover.** Skip every path in the hold record (`~/aios/.aios-run/update-held.json`, its `held` list; Step 2.4) and report it as held, never as recovered: recovering it here would apply, unasked, exactly what Step 3 held back.
+
 For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a bundled file/dir present in the clone but **missing** from the vault — i.e. a `Files … differ` line or a clone-side `Only in /tmp/aios-update-check/…` line):
 - Apply it exactly like a Step-3 Tier-1 file (three-way backup decision, then overwrite/add; CRLF-normalize the compare).
 - Sync any recovered command file to the plugin pipeline (marketplace + cache).
@@ -1019,37 +1078,95 @@ Every AIOS hook is guarded so that a missing file is skipped instead of blocking
 
 The installer also prints `! link` when `~/aios` does not lead to the framework it runs from (every hook would be skipped). It cannot appear here, because this step runs the installer through `~/aios` itself; it is for a run by the install's own path (SETUP, the App), where the fix to offer is `ln -sn "<install path>" ~/aios`, on a yes, after checking nothing is at `~/aios`.
 
+### 6.86. Connector pins: a registration still floating is moved to the version the framework pins
+
+```bash
+if [ ! -f "$HOME/aios/hooks/install/pin-connector.py" ]; then echo "connector pins: held with the scripts; checked on the next update"; else
+for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins a version (npx pkg@x.y.z, uvx --from pkg==x.y.z)
+  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; a=r.get("args") or []; print(d.get("id","") if (r.get("command")=="npx" and any("@" in x[1:] and x.rsplit("@",1)[1][:1].isdigit() for x in a)) or (r.get("command")=="uvx" and "--from" in a and "==" in "".join(a[a.index("--from")+1:a.index("--from")+2])) else "")' "$c")
+  [ -n "$id" ] && python3 "$HOME/aios/hooks/install/pin-connector.py" "$id" | sed "s/^/$id: /"
+done; fi   # on Windows, the interpreter SETUP §10's probe picks
+```
+
+A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing), `! other` (a registration it does not recognise as that package, such as a fork or a local build: the same, one line, nothing changed), or `pin … was: latest`. When Step 2.4 held the scripts, `pin-connector.py` may not be installed yet: the check prints `held with the scripts` and says nothing more; it runs on the next update.
+
+- **`pin` lines, someone present**: the move re-registers the connector through `claude mcp` (`~/.claude.json`, or the vault's `.mcp.json`), keeping its scope, every other argument and its environment. Disclose it under the execution-disclosure protocol in `CHANGELOG.md`'s header (name the connector, the version it moves to and from, the file it writes) and recommend yes on what declining costs: the connector keeps running whatever its registry publishes next. On a yes, run `pin-connector.py <id> --apply` and relay its one result line. A session that is already connected keeps the old server until it restarts; say so last.
+- **`pin` lines, nobody present**: change nothing. The next run with the operator present offers it again, because this check runs every time.
+- A pin **bump** (canonical moving from one pinned version to the next) is its release's CHANGELOG action: `pin-connector.py <id> --from <previous pin> --apply`, so the old pin is moved and any other version stays the operator's.
+### 6.87. The vault's backup remote is declared before this run pushes (#371)
+
+The vault's pre-push hook sends vault history only to the URL in `git config aios.vaultRemote`, and refuses every other push that carries it, `origin` included: on a fresh clone `origin` is the public framework, and on a vault installed from a fork it is the operator's own public fork. A vault set up before the hook existed has nothing declared, so Step 7's push would be refused. This step runs first:
+
+```bash
+V="$HOME/aios"; g(){ git -C "$V" "$@"; }
+if [ -z "$(g config --get aios.vaultRemote)" ] && [ -n "$(g remote)" ]; then
+  b=$(g symbolic-ref --short -q HEAD)
+  # The remote a bare `git push` uses (aios-commit's), in git's own order: pushRemote, pushDefault, the branch's remote.
+  r=$(g config "branch.$b.pushRemote" || g config remote.pushDefault || g config "branch.$b.remote" || { [ "$(g remote | wc -l | tr -d ' ')" -eq 1 ] && g remote; } || echo origin)
+  u=$(g remote get-url --push "$r" 2>/dev/null)
+  shown=$(printf '%s' "$u" | sed -E 's#^([a-z+]+://)[^@/]+@#\1<redacted>@#')   # never print a token-bearing URL
+  # owner/repo from any https://, ssh:// or scp-style URL; an SSH host ALIAS (git@github-work:me/vault,
+  # the usual multi-account setup) is resolved with `ssh -G`, which reads ~/.ssh/config and connects to nothing.
+  host=$(printf '%s' "$u" | sed -nE 's#^https://([^/]+)/.*#\1#p; s#^ssh://([^@/]+@)?([^:/]+)[:/].*#\2#p; s#^[^@/:]+@([^:/]+):.*#\1#p')
+  rp=$(printf '%s' "$u" | sed -E 's#^(https://[^/]+/|ssh://[^/]+/|[^@/:]+@[^:/]+:)##; s#/+$##; s#\.git$##')   # never `path`: zsh ties it to $PATH
+  real="$host"; case "$u" in https://*) ;; *) command -v ssh >/dev/null 2>&1 && real=$(ssh -G "$host" 2>/dev/null | awk '/^hostname /{print $2; exit}'); [ -n "$real" ] || real="$host" ;; esac
+  slug=""; case "$real" in github.com|ssh.github.com) case "$rp" in */*/*|*" "*) ;; */*) slug="$rp" ;; esac ;; esac
+  priv=""; [ -n "$slug" ] && command -v gh >/dev/null 2>&1 && priv=$(gh api "repos/$slug" -q .private 2>/dev/null)
+  case "$priv" in true|false) ;; *) priv="" ;; esac   # gh that cannot answer prints its error on stdout: that is unknown, never an answer
+  echo "vault-remote: undeclared ($r = $shown; private: ${priv:-unknown})"
+fi
+```
+
+- **Nothing printed** → already declared, or no remote at all (nothing is pushed). Say nothing.
+- **The URL is a The-AIOS framework repository** → never declare it. Say once: *"Your vault's push remote is the public AIOS framework repo, so nothing is pushed until it has a private one: say **set up my vault backup**."*
+- **`private: true`** → it is the operator's private repository on GitHub: declare it **by the remote's name**, so the URL (which may carry a token) never passes through the conversation: `git -C "$HOME/aios" config aios.vaultRemote "$(git -C "$HOME/aios" remote get-url --push <the remote named>)"`, and say one line: *"Your vault's backup remote is now declared (`<url>`); vault history goes there and nowhere else."*
+- **`private: false`** → never declare a public repository. Say once: *"Your vault's backup `<url>` is a public repository; pushes now wait until you make it private (its Settings → Change visibility) or say **set up my vault backup**."*
+- **`private: unknown`** (not GitHub, or `gh` cannot answer, e.g. the repository belongs to a GitHub account other than the one `gh` is signed in as): **someone present** → ask once, plainly: *"Is `<url>` a private repository of yours? Your vault's history will be pushed there and nowhere else."* Declare it on a yes, by the remote's name as above. **Nobody present** → change nothing; Step 7's push is refused by the hook and the commit waits on this machine, and the next run with the operator present asks.
+### 6.88. Paired surfaces: does this release need a newer App or Glass? (#438)
+
+```bash
+if [ -f "$HOME/aios/hooks/pipeline/changelog-pairs.py" ]; then python3 "$HOME/aios/hooks/pipeline/changelog-pairs.py" check   # on Windows, the interpreter SETUP §10's probe picks
+else echo "pairs: held with the scripts; checked on the next update"; fi
+```
+
+A release's CHANGELOG entry can carry one `pairs:` line under its `hash:` line, naming the App and Glass versions it was released with (`` `pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19` ``). This reads the newest one that applies to what this run synced, and compares it with each surface's own announcement (`~/.aios/surfaces/<surface>.json`). It writes nothing.
+
+- **`pairs: none`**, `held with the scripts`, or every line `ok` → say nothing.
+- **`… is older than the … this release pairs with: update it`** → one line in the summary, and the same in the Action required you relay: *"This release pairs with {surface} {version}; yours is {have}. Take its update when it is offered."* Never update a surface from here: the App and Glass update themselves.
+- **`… not running here; this release expects ≥ …`** → only if the operator uses that surface (they have said so, or its folder exists): one line naming the version. Otherwise say nothing.
+- An invalid `pairs:` line is read as absent, never guessed; the script logs it.
+
 ### 6.9. The star ask — applied runs only, asked once, never again either way
 
 **Runs ONLY when this sync actually applied something.** If zero Tier-1 files changed and the reconcile was clean, skip this step entirely and say nothing. *"Already up to date — by the way, star us"* is asking to be paid for nothing, and it is the difference between a request and a nag.
 
-**Runs ONLY once the operator has actually used AIOS.** The check itself withholds the verdict until the vault is at least 7 days old (`AIOS_STAR_MIN_DAYS`, dated from the tracker's first commit). Nothing to do here — it is enforced inside `hooks/pipeline/aios-star-check` so all three callers agree — but it is why a fresh install never sees this step. Asking on day one asks someone to vouch publicly for software they have not used, which is the same objection as asking on a no-op sync.
+**Runs ONLY once the operator has actually used AIOS.** The check itself withholds the verdict until the vault is at least 7 days old (`AIOS_STAR_MIN_DAYS`, dated from the tracker's first commit). Nothing to do here — it is enforced inside `hooks/pipeline/aios-star-check` so every caller agrees — but it is why a fresh install never sees this step. Asking on day one asks someone to vouch publicly for software they have not used, which is the same objection as asking on a no-op sync.
 
 **Runs ONLY when a human is in the loop.** `/aios:update` auto-fires from `/today` and `/close-day`, and those run in scheduled routines with nobody present. A prompt nobody sees cannot be answered, and **silence must never read as yes.** If this run was auto-fired, or you are executing in a routine / cron / bridge context, skip the step and set `AIOS_STAR_ASK=never` so the check itself agrees with you.
 
 ```bash
 # Verdict only — this never prompts and never writes. See hooks/pipeline/aios-star-check.
-eval "$(bash "$HOME/aios/hooks/pipeline/aios-star-check")"   # sets verdict= repos= reason=
+eval "$(bash "$HOME/aios/hooks/pipeline/aios-star-check" --surface cli)"   # sets verdict= repos= reason= (and urls= for link)
 ```
 
 Act on `$verdict`, and on **nothing else**:
 
-- **`starred`** · **`declined`** · **`unknown`** → **say nothing at all.** Not a note, not a "we checked" line. `unknown` means the check could not complete (no network, no `gh`, no auth, rate-limited, tracker unreadable) and it is deliberately indistinguishable from `starred` in behaviour: nagging someone who already starred tells them the software does not notice what they did.
+- **`starred`** · **`declined`** · **`unknown`** → **say nothing at all.** Not a note, not a "we checked" line. `unknown` means the check could not complete (no network, rate-limited, tracker unreadable, or no `gh` when a link was already shown or the vault is too young) and it is deliberately indistinguishable from `starred` in behaviour: nagging someone who already starred tells them the software does not notice what they did.
 - **`unstarred`** → show the ask **once**, naming every repo in `$repos`:
 
 ```
 ⭐ One ask — and whatever you answer, never again.
 
-AIOS is free and open source. The star count is the first thing someone
-checks before trusting an unknown repo enough to install it, so it's the
-main thing that gets this in front of the next person who'd use it.
-Costs you nothing, takes effect right here.
+AIOS is free and open source. If it has been useful, a star helps other
+people find it. Costs you nothing, takes effect right here.
 
 Star the AIOS repos you're using?
   {one line per repo in $repos, each with what it is to this operator}
 
   [y] yes   [n] no thanks — and don't ask again
 ```
+
+- **`link`** → `gh` is not installed or not signed in, so the star state cannot be read. Show the links **once**, in the same words without the `[y]/[n]`: *"AIOS is free and open source. If it has been useful, a star helps other people find it:"* then one line per repo with its URL from `$urls`, its own repo first. Then run `bash "$HOME/aios/hooks/pipeline/aios-star-check" --shown`, so they are never shown again. Star nothing yourself.
 
 **Name every repo.** *"the AIOS repositories"* is real consent but underspecified — stars land on a public profile, and the operator is entitled to know which ones before they appear there. It costs one line and makes the ask unimpeachable.
 
@@ -1063,9 +1180,9 @@ On the answer:
 
 ### 7. Advance tracker (only on a clean, fully-applied run) and clean up
 
-**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if BOTH are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, and (b) the Step-6.5 reconcile came back clean (no remaining framework drift). If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
+**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 
-**Then commit the framework-sync to the vault repo — the atomic apply→advance→commit that leaves the vault clean and pushable.** Without this, the vault sits *applied-but-uncommitted* after every update: un-pushable, and drifting from canonical for anyone who pulls the vault (e.g. a teammate on plain `git pull`). Commit **exactly the Tier-1 paths this run applied** (from Steps 3 + 6.5) plus `.aios-update`, via `aios-commit` — scoped, so the operator's in-flight vault *content* is untouched, and `aios-commit`'s plumbing bypasses the pre-commit guard by design:
+**Then commit the framework-sync to the vault repo — the atomic apply→advance→commit that leaves the vault clean and pushable.** Without this, the vault sits *applied-but-uncommitted* after every update: un-pushable, and drifting from canonical for anyone who pulls the vault (e.g. a teammate on plain `git pull`). Commit **exactly the Tier-1 paths this run applied** (from Steps 3 + 6.5, plus `plugins/aios/commands/update.md` when Step 2.5 applied it, held or not: it is on disk either way, and left out it stays modified and uncommitted until a later release changes it again) plus `.aios-update`, via `aios-commit` — scoped, so the operator's in-flight vault *content* is untouched, and `aios-commit`'s plumbing bypasses the pre-commit guard by design:
 ```bash
 # Carry canonical's exec bit. With core.fileMode=false (the Git for Windows default) git cannot
 # see it, so every NEW script lands as 100644 and a Linux/macOS clone of this vault gets hooks

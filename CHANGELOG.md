@@ -17,7 +17,7 @@
 >
 > ## 2 · Before you run anything, disclose it — from the script, not from the entry
 >
-> **Some updates execute code that writes outside the vault** — installers that touch `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`. You have the downloaded copy in the temp clone, so you can describe the thing itself rather than repeat a claim about it:
+> **Some updates execute code that writes outside the vault** — installers that touch `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/` — **or replace a script that runs by itself**: a hook or the status line the operator's settings run, which Claude Code executes on the next message (`/aios:update` lists them with `hooks/install/self-running.py`). Treat a changed one like a modified installer. You have the downloaded copy in the temp clone, so you can describe the thing itself rather than repeat a claim about it:
 >
 > > *"This update changes one installer: `hooks/claude-identity/install-wrappers.sh`. It writes to `~/.zshrc`. It's the same script that ran on your last 11 updates; 3 lines changed — here they are. Run it? [y / n / show me the whole file] — **recommended: yes.** It keeps your installation from drifting, which is how security and feature fixes reach you."*
 >
@@ -59,7 +59,7 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-01 — The rules for a session asking a surface to open a file
+## 2026-12-03 — The rules for a session asking a surface to open a file
 
 `hash: `
 
@@ -70,6 +70,46 @@
 Contract 4 stays in force: the spec says so at the top, and no session should send `open` until the surfaces stamp contract 5.
 
 **Action required:** none. Nothing is installed and nothing runs on your machine.
+
+## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` sends only to your backup
+
+`hash: 60f8122 · a31e480` · [#347](https://github.com/The-AIOS/aios/issues/347) · [#349](https://github.com/The-AIOS/aios/issues/349) · [#357](https://github.com/The-AIOS/aios/issues/357) · [#454](https://github.com/The-AIOS/aios/issues/454) · [#371](https://github.com/The-AIOS/aios/issues/371) · [#442](https://github.com/The-AIOS/aios/issues/442) · [#449](https://github.com/The-AIOS/aios/issues/449) · [#462](https://github.com/The-AIOS/aios/issues/462) · [#430](https://github.com/The-AIOS/aios/issues/430) · [#359](https://github.com/The-AIOS/aios/issues/359) · [#354](https://github.com/The-AIOS/aios/issues/354) · [#351](https://github.com/The-AIOS/aios/issues/351) · [#445](https://github.com/The-AIOS/aios/issues/445) · [#446](https://github.com/The-AIOS/aios/issues/446) · [#383](https://github.com/The-AIOS/aios/issues/383) · [#447](https://github.com/The-AIOS/aios/issues/447) · [#405](https://github.com/The-AIOS/aios/issues/405) · [#438](https://github.com/The-AIOS/aios/issues/438) · AIOS App 0.18.1 · AIOS Glass 0.5.19
+`pairs: aios-app ≥ 0.18.1 · aios-glass ≥ 0.5.19`
+
+> **What you can now do.** See what an update changes in your hooks, status line and git hooks before any of it runs, and have an unattended update wait for you instead. Run the Obsidian and Google Workspace connectors at a version someone has run, not whatever was published that morning. Push your vault knowing `git push` refuses to send its notes anywhere but your own backup. Keep `~/.zshrc`, your PowerShell profile or `.claude.json` in a dotfiles repo without an install or an account switch breaking the link. Set the quota rotation threshold, or turn rotation off, from the App or Glass.
+
+**An update asks before it changes what runs by itself** (#347). Your hooks, the status line, the vault's git hooks and the code of connectors registered from your vault run on their own, on your next message or commit. `/aios:update` now finds that set from your live settings, shows each changed file with its diff, and asks once. With nobody present (a scheduled run), they wait and `/today` shows one 🔒 line with the step to apply them: this first run applies the rest of the update, and from the next update on nothing is applied.
+
+**Text from every connector is labelled as outside content** (#349). The provenance label covered only known kinds (mail, chat, documents), so a result from any other connector read like your own words. Every connector's result is now labelled, naming the server when it is not a known kind; only a known connector's write (a send receipt) and your own notes read through the Obsidian connector go unlabelled, as a file you read does. The settings hook that does it now runs for every connector: a matcher AIOS wrote is widened in place on your yes, and one you chose yourself is kept and named.
+
+**Connectors on a fixed version** (#357, #454). The Obsidian connector is pinned at 0.8.2 and Google Workspace at 2.8.0, each in its `connector.json`. Every update now checks your registrations: one on `@latest`, on no version or on a range is moved to the pin on your yes, keeping its scope, its other arguments and its environment (OAuth included, so nobody signs in again); one you pinned yourself, a fork or a local build is kept, and the update says so in one line. Fixed means a version that has run on a maintainer's account, not a code review, and each connector's own dependencies still resolve at install; SECURITY.md says which. Each release now checks for newer versions, and raises a pin once the newer one has run on a maintainer's account. The cold-start interview and seven agents add plugins with `claude plugin marketplace add` instead of fetching an unpinned package.
+
+**`git push` sends your vault's history only to your vault's backup** (#371, reported by a contributor). From a vault, `git push` refuses, before anything is sent, a push whose commits touch `vault/` unless it goes to the remote declared once in `git config aios.vaultRemote`. `origin` is not trusted by name: on a fresh install it is the public framework repository. SETUP declares the private repository before its first push; this update declares an existing one (below). The hook catches accidents; SECURITY.md says what it cannot stop.
+
+**Installers keep your links and never stop half-way** (#442, #449, #462). `install-wrappers.sh` and `install-wrappers.ps1` write through a symlinked `~/.zshrc`, `~/.bashrc` or `$PROFILE`, so it stays a link. A managed block that never ends is refused with its line number, and nothing changes. Any failure after the first write restores the backup. Under PowerShell 7 the profile also keeps its UTF-8 BOM. An account switch keeps a symlinked `.claude.json` a link.
+
+**Quota rotation, set in one place** (#430). The threshold for each window and an on/off switch are one stored setting, `quota-rotation.json` in Claude Code's folder, written by `claude-identity.sh rotation --set 5h=N 7d=N on|off`. App 0.18.1 and Glass 0.5.19 show and change it. Off lasts until you turn it on, unlike the dated pause, and the manual swap still works. `claude-switch --availability` says where each value came from: the default, the file or an environment variable.
+
+**`/today` says when your vault has no real backup** (#359). Besides no remote at all, it now names a backup that is a public GitHub repository (when the GitHub CLI can check it), and one your pushes have not reached for 7 days, each with the one step to fix it. If you back up another way, set `**Vault backup:** none (I back up another way)` under `## Settings` in `USER.md`; it still warns when a push would publish your notes.
+
+**SECURITY.md opens with a trust model** (#354): the boundary that Claude Code, your operating system, your git host and a verified signature enforce, the AIOS's own protections named as heuristics, and what counts as a reportable vulnerability.
+
+**Smaller fixes.**
+- The one-time star ask no longer suggests a star means trust, names the app you are using first, and gives you a link when the GitHub tool is not installed. On Windows it now waits 7 days, as everywhere else (#351).
+- On Windows, `spawn-kill` re-checks each process's start time just before stopping it, so a process id Windows has reused is never closed (#445).
+- The identity helpers find each other through a symlinked file (#446).
+- An update now says when the App or Glass you run is older than the release pairs with, read from a `pairs:` line under the entry's `hash:` (#438).
+- First-run setup asks once before adding a role plugin from outside Claude Code's official marketplace, naming each one and where it comes from, and never adds one unattended (#454).
+- Paste-ready text is never put in a blockquote (#383). `CLAUDE.md`'s documentation map moved to `docs/documentation-map.md`, so every session loads about 2.8 KB less (#447). The README opens with what the AIOS is and does (#405).
+
+**Action required** — check each first; do only what applies:
+1. **This update goes through the new ask (#347).** Hooks and the status line change in this release: once the new `update.md` is in (Step 2.5, as on every release), show each one's diff and ask once before applying them, as Step 2.4 says. With nobody present, apply the rest and leave those for `/today`.
+2. **Unless Step 2.4 held it, the spawn wrapper is re-installed.** `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) changed. Run it as `/aios:update` does; it now keeps a symlinked shell file a link. If it refuses a block that never ends, show the operator the file and line it names and ask how to repair it; never edit the block without their yes.
+3. **Only if `install-settings.py` prints a `~ widen` or `! note` line for the provenance hook:** relay it in one line, and apply a `~ widen` on the operator's yes, as Step 4 says. `! note` means the operator's own matcher was kept and does not cover every connector.
+4. **Only if a connector registration floats** (Step 6.86 prints a `pin` line): name the connector, the version it moves to and the file it writes, recommend yes, and run `pin-connector.py <id> --apply` on a yes. A `! own` or `! other` line: say it in one line and change nothing.
+5. **Before this run pushes the vault: its backup remote is declared** (Step 6.87). A private GitHub repository is declared and said in one line. A public one is not declared; tell the operator their vault will not push until it has a private one, and offer *set up my vault backup*. An unknown one: ask once whether it is theirs and private, and declare it on a yes.
+6. **Only if Step 6.88 says the App or Glass is older, or not running here for a surface the operator uses:** relay it once. This release pairs with **App 0.18.1** and **Glass 0.5.19**, which show and change the rotation setting; an older one keeps working without it.
+7. **Last: open a new terminal** (or `source ~/.zshrc`; Windows: `. $PROFILE`) **and start a new Claude session**, so the re-installed `spawn`, the wider provenance hook and any re-pinned connector load.
 
 ## 2026-12-01 — One name per session, a spawn-kill that closes only what you name, and the same model whichever surface starts it
 

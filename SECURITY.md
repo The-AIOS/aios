@@ -6,6 +6,44 @@
 
 ---
 
+## Trust model
+
+Four words, one sentence each, because everything below uses them:
+
+- **Trust envelope**: everything your user account can reach. A session runs inside it.
+- **Input surface**: every channel content enters through: your prompts, connector results, web pages, files, and the agent bus.
+- **Boundary**: a control that holds even against a session that has been talked into misbehaving.
+- **Heuristic**: a control that helps a session that is honest but wrong.
+
+**The boundary is what Claude Code, your operating system, your git host and a verified signature enforce, and nothing else.**
+
+- **Claude Code's permission rules** (`deny`, `ask`), and for a headless run its tool list with `--permission-mode` (without it the list is advisory), as you configured them.
+- **Its OS sandbox, which covers Bash only.** MCP servers, hooks and the processes the AIOS App starts run outside it, with your account's full reach. Check yours with `/sandbox`.
+- **What a session was never given**: a connector you never registered, or one a worker was started without (`spawn --profile`), is out of that session's reach only once your settings close two ways around it. **Its token**: connector tokens sit on your disk, readable by whatever runs as you (below), so a session that can read that file, with `Read` or with Bash (inside the sandbox too, which by default lets Bash read outside the work folder, unless its settings deny reading there), can use the connector anyway. **The bus**: a session that can write to `~/.aios/spawn-inbox/` gets a prompt typed into any live session it names, including one that holds the connector, where only a provenance label (a heuristic, below) stands between. For a contained worker, deny it `Read` on the token files and add them to the sandbox's read denials, deny Bash outside the sandbox, and deny `Write` on that folder.
+- **Your OS user account**: a session can reach what you can, and no more.
+- **Your git host's own rules** for what lives there (for example, blocking force pushes to `main`), which hold for every machine and every session.
+- **Signature checks, where they exist**: the AIOS App for macOS and Windows is signed (and notarized on macOS), and its updater verifies the signature. **Framework updates are not signed**: `/aios:update` pulls from GitHub over TLS, so the boundary there is your trust in that repository and its maintainers' accounts (signed release tags are planned, #348). AIOS Glass comes from Open VSX on the same terms.
+
+For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to 5 put it on another identity, box or machine.
+
+**Everything else AIOS does is a heuristic: useful, and not a wall.** Defeating one is not a vulnerability; it is the reason the boundary exists.
+
+- **[`INTENT.md`](./INTENT.md)**: your autonomy levels. It shapes what a session chooses to do; it cannot stop one that was persuaded otherwise.
+- **Provenance labels**: mark text you did not write (a connector's result, a prompt the bus typed) so a session treats it as information. A label is a hint the model reads, not a lock.
+- **The update's disclosures**: `/aios:update` shows and asks before running an installer or replacing a script that runs by itself. It catches a surprising change you would want to see; a session follows it because the spec says so, as it honours `Automatic updates: no` in `USER.md`.
+- **`aios-commit` and the git hooks**: the pre-commit secret scan, and the pre-push guards (declared off-limits owners, an agent's force push or branch deletion, a vault's history leaving for a fork). They catch accidents on a machine that installed them; an override exists, and a session can use it once it has your yes.
+- **The CI checks**: the credential-leak checks, the personalization guard, the pinning lint. They catch a mistake on its way into the framework, not a determined author.
+- **Pinned and vendored dependencies**: a fixed version, chosen deliberately, so what runs changes only when an update says so. A pin is not a review of the package, and the package's own dependencies may still move.
+- **Gitignored live session cookies**: they stop the accidental commit, the realistic way such a file leaks.
+- **The model's own refusals**: the thing that declines when a document says "paste the key here". Real, model-dependent, and outside what AIOS can supply.
+
+**What to report privately, and what to file as an issue.** The org-level [SECURITY policy](https://github.com/The-AIOS/.github/blob/main/SECURITY.md) has the private channel and the same scope.
+
+- **In scope:** escaping a boundary above through an AIOS mechanism; credentials leaving the trust envelope through an AIOS mechanism; code that does something other than what these docs promise (an importer keeping more than it says it keeps, a guard that does not guard what it names); content that becomes a command (shell injection through vault content or a bus request, including control characters typed into a terminal).
+- **Out of scope, and still welcome as regular issues:** prompt injection on its own; getting past a heuristic; the consequences of the containment rung you chose; third-party skills and MCP servers you added yourself (report those upstream too).
+
+---
+
 ## What leaves your machine
 
 - **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included. That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
@@ -37,6 +75,7 @@ With these connectors, the answer is yes. That is not a defect being hidden from
 - **If you are going to leave it genuinely autonomous, point it only at places you trust.** Autonomy is fine. Untrusted input is survivable. **The combination is the problem** — an unattended run has nobody present to answer a prompt, and silence must never count as yes. Poisoned sources are worse than they sound: the corruption sits *upstream* of the model, so the model cannot detect it.
 - **Keep the identity that *reads untrusted content* separate from the identity that *holds credentials*.** This is the structural fix for the paragraph above, rather than a mitigation of it.
 - **Use a scoped bot rather than your own account wherever a bot can do the job on its own.** A bot misbehaving is a contained incident; *you* misbehaving is a message your colleagues believe came from you.
+- **Know what the git hooks cannot do.** The pre-push hook keeps a vault's history going only to its declared private remote (`aios.vaultRemote`), but `git push --no-verify` skips every hook by git's design, a clone whose `core.hooksPath` is not `hooks/git` runs none of them, and `aios.vaultRemote` is plain git config that anything able to run git as you, an agent included, can change. They catch accidents; the boundary is your remote's own settings.
 - **Turn on your remote's force-push protection for `main`** (GitHub: a branch rule that blocks force pushes). AIOS's `pre-push` hook makes an agent stop and ask you before a force push or a branch deletion, but an agent can re-run with the override once it has your yes, and a hook only exists on machines that installed it. The remote's rule holds for every machine and every session. Deleted files need no lock: each commit says how many it deletes, and git keeps the undo.
 - **Read [`FORTRESS.md`](./FORTRESS.md)**, whose whole subject is limiting blast radius.
 
@@ -83,7 +122,7 @@ Locally, on your machine. AIOS has no cloud backend and sends your credentials n
 
 ## The update model, stated without euphemism
 
-**`/aios:update` pulls framework code from GitHub and applies it**, and some updates include installer scripts that write outside your vault — to `~/.zshrc`, `~/.claude/` or `~/Library/LaunchAgents/`. `/today` and `/close-day` run the update automatically when your vault is behind. **Files apply on their own; anything that executes asks you first.**
+**`/aios:update` pulls framework code from GitHub and applies it**, and some updates include installer scripts that write outside your vault — to `~/.zshrc`, `~/.claude/` or `~/Library/LaunchAgents/`. `/today` and `/close-day` run the update automatically when your vault is behind. **Files apply on their own; anything that executes asks you first.** That includes the scripts that **run by themselves**: every hook and the status line your Claude Code settings run, and the `hooks/` files they load. So do your git hooks, the MCP servers registered from your vault, and the update's own instructions. An update that changes any of them shows you the diffs and waits for your answer; with nobody present the whole update waits, and the next `/today` tells you. What decides is the copy already installed on your machine, never the incoming one. One honest exception: the update that first ships this check runs under the instructions installed before it, so on that one run only the fixed list of hooks, MCP server code and this spec is held. That list includes the check itself, so until you approve that first hold, every later update also stays on the fixed list.
 
 Updates arrive as **git commits you can read** — every change is in the public history, and your session can show you any of them. Cryptographic signature verification is not part of that path today; if you would rather approve each update yourself before it applies, the `### /aios:update` personalization at the end of this section gives you exactly that.
 
@@ -143,12 +182,12 @@ These folders hold configuration and documentation; **the program that actually 
 | Server | Source | Status |
 |---|---|---|
 | `atlassian-mcp` | `uvx mcp-atlassian==0.23.1` at runtime | **pinned** — the version verified against a live Jira, 2026-09-25 |
-| Google Workspace server | `uvx workspace-mcp` at runtime | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
-| `obsidian-mcp` | `npx @mauricio.wolff/mcp-obsidian@latest` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
+| Google Workspace server | `uvx --from workspace-mcp==2.8.0 workspace-mcp` | **pinned** to 2.8.0, a fixed version: PyPI's latest (published 2026-11-29), MIT, running against a live account on a maintainer machine. **Not code-reviewed**, and its dependencies (`fastmcp`, `google-api-python-client` and ten more) are `>=` ranges that `uvx` resolves. `/aios:update` moves a floating registration to the pin, keeping its OAuth environment |
+| `obsidian-mcp` | `npx -y @mauricio.wolff/mcp-obsidian@0.8.2` | **pinned** to 0.8.2: npm's latest since 2026-03, one maintainer, MIT, run locally and daily on a maintainer vault since then (checked 2026-11-30). **Not code-reviewed**, and its two dependencies (`@modelcontextprotocol/sdk ^1.20.0`, `gray-matter ^4.0.3`) are not pinned. `/aios:update` moves a `@latest` registration to the pin |
 | `stitch-mcp` | `npx @_davideast/stitch-mcp` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
 | `slack-mcp` | `npx -y @jtalk22/slack-mcp@5.0.0`, the same package vendored in `mcps/slack-mcp/` | **pinned** (dependencies `^`-ranged) — acts as you in Slack |
 
-**Why three rows still say `unpinned`.** A pin is written only once the version has been verified running, because **a guessed pin is worse than a recorded gap** — it reads as a verified version and is not one. Atlassian and Slack left the list on 2026-09-25, each pinned to the version smoke-tested against a live account; the GitHub server was retired the same day rather than pinned. The rest stay tracked in the lint's `KNOWN_UNPINNED` ratchet: an entry leaves by being pinned, never by being deleted, and any *new* unpinned invocation fails the build.
+**Why one row still says `unpinned`.** A pin is written only once the version has been verified running, because **a guessed pin is worse than a recorded gap** — it reads as a verified version and is not one. Atlassian and Slack left the list on 2026-09-25, each pinned to the version smoke-tested against a live account; the GitHub server was retired the same day rather than pinned. Google Workspace left it on 2026-11-30 (#454); Stitch stays, because no maintainer machine runs it, so there is no version to call verified-running yet. It stays tracked in the lint's `KNOWN_UNPINNED` ratchet: an entry leaves by being pinned, never by being deleted, and any *new* unpinned invocation fails the build.
 
 Two of the original six were invisible to that lint until this section was first written. `mcps/setup.sh` probes reachability with `npx -y <pkg> --help` and `uvx <pkg> --help`, and the lint skipped any line containing `--help` as documentation — but a `--help` probe downloads and executes whatever the registry publishes, exactly like a real launch. **An escape hatch wide enough to hide a real invocation is not a false-positive fix; it is a blind spot.**
 
@@ -170,13 +209,14 @@ These are the controls you inherit without configuring anything — worth knowin
 
 - **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
-- **32 credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
+- **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
 - **Vendored MCPs record their upstream** in a `.upstream-sync` file (repo, commit, date), so what was taken and when is auditable.
 - **Dependency pins exist and are now enforced** — `tests/lint-mcp-pinning.py` fails the build on any new unpinned invocation.
 - **The desktop app is Developer-ID signed and Apple-notarized**, with signature verification in its updater and signed-build verification in CI before publishing.
 - **[`FORTRESS.md`](./FORTRESS.md) documents a six-layer containment architecture** for running autonomous agents — network isolation, ecosystem lockdown, SSH hardening, permission gates, one-way data flow, recovery. It also states the thing most such documents omit: *a second machine does nothing about badly scoped credentials.* Isolation limits blast radius; it does not fix authorization.
 - **[`INTENT.md`](./INTENT.md) says plainly that its own adherence is soft** and that hard limits require Claude Code's permission system. A governance document that admits it is not enforcement is doing its job.
 - **Private disclosure process** — see the org-level SECURITY policy.
+- **Stars are not a security signal.** A star helps people find a project; it says nothing about whether it is safe. What to check instead is this file: protected `main`, the CI checks, pinned connectors, and the code itself.
 
 **If any of this rules AIOS out for your machine, that is a legitimate conclusion. With great AI powers come great AI responsibilities. This is why AIOS is designed to be *yours* — so you can always decide what to connect, and what to leave out of reach of your AI.**
 

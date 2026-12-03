@@ -9,6 +9,8 @@
     "transport": "stdio",
     "command": "uvx",
     "args": [
+      "--from",
+      "workspace-mcp==2.8.0",
       "workspace-mcp",
       "--single-user",
       "--permissions",
