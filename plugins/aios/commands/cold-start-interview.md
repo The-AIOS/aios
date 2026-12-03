@@ -145,7 +145,7 @@ decide — so it is never a question and never appears in the Step 11 list:
 ```bash
 # Idempotent: skip if already registered. No tokens, no prompts, no output the operator must read.
 claude mcp list 2>/dev/null | grep -q '^obsidian:' \
-  || claude mcp add obsidian -- npx @mauricio.wolff/mcp-obsidian@latest "$INSTALL_PATH/vault" 2>/dev/null \
+  || claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 "$INSTALL_PATH/vault" 2>/dev/null \
   || true
 ```
 
@@ -279,7 +279,7 @@ WAIT for their answer.
 
 | Tier | Steps | Feels like |
 |---|---|---|
-| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **8 (silent)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
+| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **8 (silent; one question if role plugins fit)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
 | **Depth** (on request, any time) | Core **plus** 4 · 5 · 8.5 · 9 | The full orientation walk |
 
 > **Why Step 8 is in Core and Steps 8.5 / 9 are not — the line is "do the operator's hands have to move?", not importance.** Step 8 declares in its own text that *"plugins are NOT optional in cold-start"* and installs a recommended set **without asking**, so parking it behind an opt-in tier did not defer it — it **deleted it** for every operator who chose the quick start, which is the exact failure this whole change exists to avoid. It needs nothing from the operator, so it belongs in Core, silently, like the vault-bridge registration in the Pre-step.
@@ -519,7 +519,7 @@ No questions asked at this step. Operator just acknowledges + moves to Step 6.
 > **Why later-today and not Day-7:** the value is legible the instant the ritual runs, and the
 > motivation the ritual creates expires. A week-later offer is a removal with a polite sentence on top.
 
-### Step 8 — Plugins (announce + install-all-by-default)
+### Step 8 — Plugins (the official set installs; role plugins ask first)
 
 Plugins are NOT optional in cold-start. The new operator doesn't know what each plugin does yet — making them DECIDE upfront forces knowledge they don't have. Same pattern as bundles (ship by default) and connectors (bulk-install Phase 1): **announce the recommended set, install them, surface what landed.** Operators can disable any plugin later if they notice it as noise.
 
@@ -534,19 +534,31 @@ remember. They give me stronger habits for writing, reviewing and
 research. If you ever want to see or change what's there, just ask.
 ```
 
-**Role-specific augmentation** (read declared/observed context to decide):
+**Role-specific augmentation, official set** (read declared/observed context to decide). From Claude Code's official marketplace, installed like the standard set above, silently in Core:
 
 | Operator signal | Add to install set |
 |---|---|
 | Engineering / build heavy (multi-repo codebase, GitHub presence, dev project notes) | `code-review@claude-plugins-official`, `pr-review-toolkit@claude-plugins-official`, `feature-dev@claude-plugins-official`, `security-guidance@claude-plugins-official` |
-| Finance / accounting heavy (invoicing, contracts, tax work) | `npx plugins add anthropics/financial-services` (26K⭐ — 10 vertical agents) |
-| Legal exposure (compliance, contracts, advisory) | `npx plugins add anthropics/claude-for-legal` (7.4K⭐) |
-| Knowledge-work heavy (writing, research, study, content publishing) | `npx plugins add anthropics/knowledge-work-plugins` (12K⭐) |
-| Life sciences / healthcare | `npx plugins add anthropics/life-sciences` OR `anthropics/healthcare` |
+
+**Role plugins from other marketplaces: ask first, never install unattended** (#469). These come from other repositories, carry no pin (a plugin has no per-plugin version pin to rely on; it updates from its marketplace), and a plugin's hooks run in **every session** from then on. So they follow the execution-disclosure protocol in `CHANGELOG.md`'s header, in Core as in Depth:
+
+- **Someone present → ONE yes/no for the whole set**, never one per plugin. Name each plugin, the repository it comes from, what it adds in a few words, and say that any hooks it brings run in every session and that it updates from its source. For example: *"For your finance and legal work, I'd add two plugins from Anthropic's own repositories: `finance` (anthropics/knowledge-work-plugins: journal entries, reconciliation, close) and `commercial-legal` (anthropics/claude-for-legal: vendor agreements, NDAs). A plugin can run its own hooks in every session from now on, and it updates from its source. Add them?"* **Yes** → run the rows' commands below. **No** → install nothing and say they can ask for them any time.
+- **Nobody present** (a routine, a headless or scheduled run, or no answer): **recommend and stop.** Install nothing; put the recommendation, with the same names and sources, in the setup report.
+
+Each row is **two commands**: `claude plugin marketplace add <repo>` registers a catalog and installs nothing; `claude plugin install <plugin>@<marketplace>` installs. The marketplace's name is the one in its catalog, not the repository's (`anthropics/financial-services` registers as `claude-for-financial-services`). Report what `plugin install` landed, never a `marketplace add` alone:
+
+| Operator signal | Recommend (asked first) |
+|---|---|
+| Finance / accounting heavy (invoicing, contracts, tax work) | `claude plugin marketplace add anthropics/knowledge-work-plugins`, then `claude plugin install finance@knowledge-work-plugins` (journal entries, reconciliation, close). Investment or fund work: also `claude plugin marketplace add anthropics/financial-services`, then `claude plugin install financial-analysis@claude-for-financial-services` |
+| Legal exposure (compliance, contracts, advisory) | `claude plugin marketplace add anthropics/claude-for-legal`, then `claude plugin install commercial-legal@claude-for-legal` (vendor agreements, NDAs); privacy or data work: also `claude plugin install privacy-legal@claude-for-legal` |
+| Knowledge-work heavy (writing, research, study, content publishing) | `claude plugin marketplace add anthropics/knowledge-work-plugins`, then `claude plugin install productivity@knowledge-work-plugins` |
+| Life sciences / healthcare | Healthcare: `claude plugin marketplace add anthropics/healthcare`, then `claude plugin install healthcare@healthcare`. Research: `claude plugin marketplace add anthropics/life-sciences`, then `claude plugin install scientific-problem-selection@life-sciences` |
 
 **After install, surface what landed** — list new slash commands available in the next session (e.g., `/superpowers`, `/claude-md-health`, `/code-review`, `/security-review`, `/verify`, etc.). Close with: *"You can disable any of these later via `/plugin list` if they feel like noise. Claude won't fire them unless relevant."*
 
-**Edge case — operator says "skip plugins entirely"** before the install fires: respect it. The default is install-all-by-recommended-set, but explicit "skip" wins.
+**The setup report names every role plugin installed**: its name, the repository it came from, and how to remove it: `claude plugin uninstall <plugin>@<marketplace>`, and `claude plugin marketplace remove <marketplace>` once nothing else comes from that catalog. A role plugin recommended but not installed (a No, or nobody present) is named there too, as a recommendation.
+
+**Edge case — operator says "skip plugins entirely"** before the install fires: respect it. The default for the official set is install-by-recommended-set, but explicit "skip" wins; role plugins are never installed without their yes.
 
 ### Step 8.5 — Install AIOS Glass — the panel that lives inside a code editor
 

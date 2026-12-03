@@ -302,5 +302,38 @@ rm -f "$G/home/aios"
 grep -q '^### 6\.85\. Hooks that are being skipped' "$ROOT/plugins/aios/commands/update.md" && grep -q "install-settings.py\" | grep '^  ! missing'" "$ROOT/plugins/aios/commands/update.md" \
   && ok "/aios:update relays the ! lines on every run (Step 6.85)" || no "update.md lacks the every-run Step 6.85"
 
+echo "── the provenance matcher covers every connector; an old AIOS one is widened, the operator's own is kept (#349) ──"
+NEWM='mcp__.*|WebFetch|WebSearch'
+OLDM='mcp__forum__.*|mcp__google-workspace__.*|mcp__claude_ai_.*|mcp__slack__.*|mcp__atlassian__.*|mcp__claude-in-chrome__.*|mcp__notebooklm.*|WebFetch|WebSearch'
+pm(){ $PYBIN -c 'import json,sys; d=json.load(open(sys.argv[1])); print([g.get("matcher") for g in d["hooks"]["PostToolUse"] if "provenance.py --tool" in json.dumps(g)][0])' "$1"; }
+W="$T/widen"; mkdir -p "$W"; printf '{}\n' > "$W/s.json"
+AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$W/s.json" --platform posix --apply >/dev/null 2>&1
+[ "$(pm "$W/s.json")" = "$NEWM" ] && ok "a fresh install wires provenance for every connector" || no "fresh matcher: $(pm "$W/s.json")"
+$PYBIN - "$W/s.json" "$OLDM" <<'PY'
+import json,sys
+p,old=sys.argv[1],sys.argv[2]; d=json.load(open(p))
+for g in d["hooks"]["PostToolUse"]:
+    if "provenance.py --tool" in json.dumps(g): g["matcher"]=old
+json.dump(d,open(p,"w"),indent=2)
+PY
+cp "$W/s.json" "$W/before"
+out=$(AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$W/s.json" --platform posix 2>&1)
+case "$out" in *"~ widen D"*) ok "an old AIOS matcher is listed as a ~ widen line" ;; *) no "no ~ widen line for the old matcher" "$out" ;; esac
+cmp -s "$W/before" "$W/s.json" && ok "without --apply the matcher is not changed" || no "the dry run changed the file"
+AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$W/s.json" --platform posix --apply >/dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(pm "$W/s.json")" = "$NEWM" ] && ok "--apply widens it, and verifies" || no "after --apply: rc=$rc matcher=$(pm "$W/s.json")"
+out=$(AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$W/s.json" --platform posix 2>&1)
+case "$out" in *"~ widen"*) no "a widened matcher is offered again" ;; *) ok "once widened, nothing more to do" ;; esac
+$PYBIN - "$W/s.json" <<'PY'
+import json,sys
+p=sys.argv[1]; d=json.load(open(p))
+for g in d["hooks"]["PostToolUse"]:
+    if "provenance.py --tool" in json.dumps(g): g["matcher"]="mcp__mine__.*"
+json.dump(d,open(p,"w"),indent=2)
+PY
+out=$(AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$W/s.json" --platform posix --apply 2>&1)
+[ "$(pm "$W/s.json")" = "mcp__mine__.*" ] && ok "a matcher the operator chose is kept" || no "the operator's matcher was replaced: $(pm "$W/s.json")"
+case "$out" in *"! note  D"*) ok "and a note says the AIOS one now covers every connector" ;; *) no "no note for the operator's own matcher" "$out" ;; esac
+
 echo "── RESULT: $PASS passed, $FAIL failed ──"
 [ "$FAIL" = 0 ]

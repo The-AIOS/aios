@@ -17,7 +17,7 @@ from datetime import datetime
 # this script run on its own, or beside an _fs.py from before these helpers, still
 # renders the bar: the account, the swap banner and the cost tracker are left out
 # (each reader below catches the failure), rather than the whole line going blank.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from _fs import claude_json_path, config_dir, legacy_swap_marker_path, swap_marker_path  # noqa: E402
 except Exception:
@@ -535,7 +535,7 @@ def _account_aliases():
         return _ACCOUNT_ALIASES
     aliases = {}
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
         import _accounts
         aliases = _accounts.aliases()
     except Exception:
@@ -665,7 +665,7 @@ def main():
         # generation is read BEFORE the payload, so a sample that straddles a swap is discarded.
         _cache, gen = None, None
         try:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
             import _cache
             gen = _cache.current_gen()
         except Exception:

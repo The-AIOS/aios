@@ -33,7 +33,8 @@ printf '/today — the precondition and backup probes, and the carry rules\n'
 # fixed-string match on each probe's opening words (-e: the pattern starts with "-")
 probe(){ grep -m1 -F -e "$1" "$SPEC" | sed -E 's/^- `Bash\(//; s/\)` — \*\*.*$//'; }
 PRE=$(probe '- `Bash(cal=~/aios/vault/01\ -\ calendar;')
-BAK=$(probe '- `Bash(g(){ git -C "$HOME/aios" "$@"; };')
+# The backup probe moved into a script (#359); /today calls it and this runs it, under each shell.
+grep -F -e '- `Bash(bash ~/aios/hooks/pipeline/vault-backup.sh)`' "$SPEC" >/dev/null && BAK="bash '$ROOT/hooks/pipeline/vault-backup.sh'" || BAK=""
 [ -n "$PRE" ] && ok "1-. precondition probe extracted" || no "1-. could not extract the precondition probe"
 [ -n "$BAK" ] && ok "2-. backup probe extracted" || no "2-. could not extract the backup probe"
 

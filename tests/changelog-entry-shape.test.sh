@@ -85,6 +85,20 @@ n=$(printf '%s' "$hline" | sed -E 's/^`hash:([^`]*)`.*/\1/' | awk -F'·' '{c=0; 
 [ "${n:-0}" -le 2 ] && ok "the newest entry cites at most two hashes (${n:-0})" \
   || no "the newest entry cites $n hashes" "cite the squash-merge commit, or a release branch's first and last commits (CONTRIBUTING.md)"
 
+echo "-- 2c. a pairs: line, when present, parses and sits directly under hash: (#438) --"
+# Optional: absent means "no new pairing". Present, it is read by /aios:update and by the App, and an
+# invalid one is read as ABSENT by both, silently from the reader's side. So it must be valid here.
+pl=$(awk '/^## [0-9]{4}-[0-9]{2}-[0-9]{2}/{n++} n==1 && /^`pairs:/' "$F")
+if [ -z "$pl" ]; then
+  printf '  ok   no pairs: line in the newest entry (no new pairing)\n'; PASS=$((PASS+1))
+else
+  [ "$(printf '%s\n' "$pl" | grep -c .)" = 1 ] && ok "one pairs: line" || no "more than one pairs: line" "both readers treat two as absent"
+  res=$(python3 hooks/pipeline/changelog-pairs.py line "$(printf '%s\n' "$pl" | head -1)")
+  case "$res" in invalid:*) no "the pairs: line is invalid: ${res#invalid: }" "fix it to the grammar in tests/fixtures/changelog-pairs.cases.json" ;; *) ok "the pairs: line parses ($res)" ;; esac
+  next=$(awk '/^## [0-9]{4}-[0-9]{2}-[0-9]{2}/{n++} n==1 && f {print; exit} n==1 && /^`hash:/{f=1}' "$F")
+  case "$next" in '`pairs:'*) ok "it sits directly under the hash: line" ;; *) no "the pairs: line is not directly under hash:" "put it on the line right after \`hash:\`" ;; esac
+fi
+
 echo "-- 3. the closing rule is stated where entries are written, and is satisfiable without CI --"
 # WHY THE SECOND HALF. The rule was first drafted as "names the deterministic CHECK that catches
 # its class" -- and `tests/` + `.github/` are Tier-0: they NEVER reach an operator vault, while
