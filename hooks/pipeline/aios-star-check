@@ -1,27 +1,33 @@
 #!/usr/bin/env bash
 # aios-star-check — the in-product star ask, as a verdict. No UI, no prompt, no nag.
 #
-# ONE implementation, THREE callers: /aios:update calls it at the end of an APPLIED sync;
-# the App calls it from its what's-new surface; Glass calls it after N successful sessions.
-# The bus double-delivery fix had to be ported into Glass because the function had been
-# duplicated, so the bug was too — do not duplicate this one. Shell out to it.
+# ONE implementation for every caller. Today that is /aios:update, at the end of an APPLIED
+# sync; the App's what's-new view is meant to be the second (The-AIOS/aios-app#200), passing
+# --surface app so its own repo is named first. The bus double-delivery fix had to be ported
+# into Glass because the function had been duplicated, so the bug was too — do not duplicate
+# this one. Shell out to it.
 #
 # USAGE
 #   aios-star-check              → verdict + the repos worth asking about (key=value lines)
 #   aios-star-check --json       → the same, as JSON (for the TypeScript surfaces)
+#   aios-star-check --surface S  → S is app, glass or cli: that surface's repo is named first
 #   aios-star-check --decline    → record the decline, once, forever
+#   aios-star-check --shown      → record that the `link` verdict's links were shown, once
 #   aios-star-check --star R…    → PUT each repo; per-repo result; non-zero if any failed
 #
 # VERDICTS
 #   starred    every candidate repo is already starred      → say nothing, ever
 #   unstarred  at least one is not, and no decline on file  → the caller MAY ask, once
 #   declined   the operator already said no                 → say nothing, ever
+#   link       no `gh` (or not signed in), so the star state cannot be read, and nothing
+#              else holds the ask back → the caller MAY show each repo's link, once, then
+#              run --shown. `repos` lists them and `urls` carries their web addresses.
 #   unknown    the check could not be completed             → say nothing (FAIL CLOSED)
 #
 # TENURE: the ask waits until the operator has actually used the thing. A star is a
-# public endorsement, and the ask's own copy says the count is what someone checks
-# before trusting an unknown repo — so asking on day one is asking a person to vouch
-# for something they have not used yet. That is the difference between a request and a
+# public endorsement — a way to help other people find the project, not a security signal
+# (SECURITY.md says what to check instead) — so asking on day one is asking a person to
+# vouch for something they have not used yet. That is the difference between a request and a
 # solicitation, and it is the same argument that already keeps the ask off a no-op sync
 # ("already up to date — by the way, star us" is asking to be paid for nothing).
 # Enforced HERE rather than per-caller, because the idea already existed in exactly one
@@ -29,10 +35,13 @@
 # the first applied sync, which on a fresh install is minutes after install. One rule in
 # the shared check is what makes the three callers agree.
 #
-# FAIL CLOSED IS THE LOAD-BEARING RULE. No network, no `gh`, no auth, a rate-limit, a
-# missing tracker — every one of them yields `unknown`, and `unknown` must never produce a
-# prompt. Nagging someone who already starred tells them the software doesn't notice what
-# they did, which is worse than never asking. Exit status is 0 for all four verdicts: the
+# FAIL CLOSED IS THE LOAD-BEARING RULE. No network, a rate-limit, a missing tracker — every
+# one of them yields `unknown`, and `unknown` must never produce a prompt. No `gh` (or no
+# sign-in) is the one exception, and a narrow one (#351): most App users have no `gh`, so they
+# were never asked at all. With every other gate passed (no decline, the tenure, the link not
+# shown before) the verdict is `link`, which offers links and never a star the script cannot
+# check. Nagging someone who already starred tells them the software doesn't notice what
+# they did, which is worse than never asking. Exit status is 0 for every verdict: the
 # verdict is the output, not the exit code.
 #
 # DISPLAYING THE ASK IS THE CALLER'S JOB, AND SO IS THE INTERACTIVITY CHECK.
@@ -83,17 +92,28 @@ emit_kv() { local k; for k in "$@"; do printf '%s=%s\n' "${k%%=*}" "$(shq "${k#*
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 emit_json() {
-  # $1 verdict, $2 space-separated repos, $3 reason
-  local repos_json="" r
-  for r in $2; do repos_json="$repos_json,\"$(json_escape "$r")\""; done
+  # $1 verdict, $2 space-separated repos, $3 reason; `urls` only for the link verdict
+  local repos_json="" urls_json="" r
+  for r in $2; do
+    repos_json="$repos_json,\"$(json_escape "$r")\""
+    urls_json="$urls_json,\"https://github.com/$(json_escape "$r")\""
+  done
   repos_json="[${repos_json#,}]"
-  printf '{"verdict":"%s","repos":%s,"reason":"%s"}\n' \
-    "$(json_escape "$1")" "$repos_json" "$(json_escape "$3")"
+  if [ "$1" = link ]; then
+    printf '{"verdict":"%s","repos":%s,"urls":[%s],"reason":"%s"}\n' \
+      "$(json_escape "$1")" "$repos_json" "${urls_json#,}" "$(json_escape "$3")"
+  else
+    printf '{"verdict":"%s","repos":%s,"reason":"%s"}\n' \
+      "$(json_escape "$1")" "$repos_json" "$(json_escape "$3")"
+  fi
 }
 
 finish() {
   # $1 verdict, $2 repos, $3 reason
   if [ "${OUT_JSON:-0}" = "1" ]; then emit_json "$1" "$2" "$3"
+  elif [ "$1" = link ]; then
+    local u="" r; for r in $2; do u="$u https://github.com/$r"; done
+    emit_kv "verdict=$1" "repos=$2" "urls=${u# }" "reason=$3"
   else emit_kv "verdict=$1" "repos=$2" "reason=$3"; fi
   exit 0
 }
@@ -129,9 +149,15 @@ surface_installed() {
 }
 
 candidate_repos() {
+  # The surface asking (--surface) is named first: it is the one the operator is looking at,
+  # and it counts as installed even before it has announced itself.
   local out="$CANONICAL_REPO"
-  surface_installed glass && out="$out The-AIOS/aios-glass"
-  surface_installed app   && out="$out The-AIOS/aios-app"
+  { [ "$SURFACE" = glass ] || surface_installed glass; } && out="$out The-AIOS/aios-glass"
+  { [ "$SURFACE" = app ]   || surface_installed app;   } && out="$out The-AIOS/aios-app"
+  case "$SURFACE" in
+    app)   out="The-AIOS/aios-app $(printf '%s' "$out" | sed 's# The-AIOS/aios-app##')" ;;
+    glass) out="The-AIOS/aios-glass $(printf '%s' "$out" | sed 's# The-AIOS/aios-glass##')" ;;
+  esac
   printf '%s' "$out"
 }
 
@@ -184,6 +210,24 @@ tenure_days() {
   echo $(( (now - first) / 86400 ))
 }
 
+link_shown() { grep -q '^star-link=shown' "$CONFIG_TRACKER" 2>/dev/null; }
+
+record_shown() {
+  # The `link` verdict is shown once. Same file and the same one-line discipline as the decline.
+  if [ ! -f "$CONFIG_TRACKER" ]; then
+    echo "aios-star-check: no tracker at $CONFIG_TRACKER — nothing recorded" >&2
+    exit 0
+  fi
+  link_shown && { echo "already recorded"; exit 0; }
+  local tmp
+  tmp=$(mktemp "${TMPDIR:-/tmp}/aios-star.XXXXXX") || exit 0
+  grep -v '^star-link=' "$CONFIG_TRACKER" > "$tmp" 2>/dev/null || cp "$CONFIG_TRACKER" "$tmp"
+  printf 'star-link=shown:%s\n' "$(date +%F)" >> "$tmp"
+  mv "$tmp" "$CONFIG_TRACKER" || { rm -f "$tmp"; exit 0; }
+  echo "recorded: star-link=shown — the links will not be shown again"
+  exit 0
+}
+
 record_decline() {
   if [ ! -f "$CONFIG_TRACKER" ]; then
     echo "aios-star-check: no tracker at $CONFIG_TRACKER — nothing recorded" >&2
@@ -222,10 +266,13 @@ do_star() {
 OUT_JSON=0
 MODE=verdict
 STAR_REPOS=""
+SURFACE=cli
 while [ $# -gt 0 ]; do
   case "$1" in
     --json)    OUT_JSON=1 ;;
+    --surface) shift; case "${1:-}" in app|glass|cli) SURFACE="$1" ;; *) echo "aios-star-check: --surface takes app, glass or cli" >&2; exit 0 ;; esac ;;
     --decline) MODE=decline ;;
+    --shown)   MODE=shown ;;
     --star)    MODE=star; shift; STAR_REPOS="$*"; break ;;
     -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)         echo "aios-star-check: unknown argument '$1'" >&2; exit 0 ;;
@@ -234,6 +281,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$MODE" = "decline" ] && record_decline
+[ "$MODE" = "shown" ] && record_shown
 
 if [ "$MODE" = "star" ]; then
   command -v gh >/dev/null 2>&1 || { echo "failed=all:no-gh"; exit 1; }
@@ -254,8 +302,21 @@ esac
 # verdict. A missing `gh` is a hard blocker that is identical on day 2 and day 20 and is
 # actionable now; insufficient tenure is a wait that resolves itself. Reporting the wait
 # while `gh` is absent sends the operator away to come back to the same silence.
-command -v gh >/dev/null 2>&1      || finish unknown "" "gh not installed"
-gh auth status >/dev/null 2>&1     || finish unknown "" "gh not authenticated"
+NO_GH=""
+command -v gh >/dev/null 2>&1 || NO_GH="gh not installed"
+[ -z "$NO_GH" ] && { gh auth status >/dev/null 2>&1 || NO_GH="gh not authenticated"; }
+if [ -n "$NO_GH" ]; then
+  # Without gh the star state cannot be read. Offer the links once, only when every other gate
+  # would also let the ask through; otherwise stay silent, naming the missing gh first.
+  link_shown && finish unknown "" "$NO_GH; the links were already shown once"
+  TENURE=$(tenure_days)
+  case "$TENURE" in
+    unknown) finish unknown "" "$NO_GH; tenure unverifiable, so no link either" ;;
+    *) [ "$TENURE" -lt "$MIN_TENURE_DAYS" ] &&
+         finish unknown "" "$NO_GH; vault is ${TENURE}d old — the ask waits for ${MIN_TENURE_DAYS}d of use" ;;
+  esac
+  finish link "$(candidate_repos)" "$NO_GH; the star state cannot be read, so the caller may show the links once"
+fi
 
 TENURE=$(tenure_days)
 case "$TENURE" in
