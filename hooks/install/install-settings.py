@@ -14,6 +14,7 @@ WHAT IT WIRES (SETUP §10 is the reference; tests/install-settings.test.sh keeps
   D  provenance           -- labels text you did not write (email, chat, docs, web, inbox prompts)
   E  the floor at start   -- a compact context floor delivered to every new session
   F  the model-switch log -- one line whenever a session's model changes under it
+  H  the editing lease    -- agents wait while you have unsaved changes in a note in the App
   R  transcript retention -- keep session transcripts for 10 years instead of Claude Code's 30 days
      (set only when the file has no cleanupPeriodDays; an operator's own value is never changed)
 
@@ -161,6 +162,7 @@ def plan(platform, root, venture_guard):
             ("E", "SessionStart", None, h("context/floor-at-start.py"), 60),
             ("F", "PostModelSwitch", None, h("pipeline/model-switch-log.py"), 10),
             ("G", "UserPromptSubmit", None, h("agents/suggest-agent-hint.py"), 5),
+            ("H", "PreToolUse", "Edit|Write|MultiEdit", h("context/editing-lease.py") + " --hook", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", h("context/guard-venture-mount.py"), 10))
@@ -175,6 +177,7 @@ def plan(platform, root, venture_guard):
             ("E", "SessionStart", None, "python3 ~/aios/hooks/context/floor-at-start.py", 60),
             ("F", "PostModelSwitch", None, "python3 ~/aios/hooks/pipeline/model-switch-log.py", 10),
             ("G", "UserPromptSubmit", None, "python3 ~/aios/hooks/agents/suggest-agent-hint.py", 5),
+            ("H", "PreToolUse", "Edit|Write|MultiEdit", "python3 ~/aios/hooks/context/editing-lease.py --hook", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit",
@@ -192,6 +195,7 @@ WHAT = {
     "E": "the floor at start: each new session starts with your trust contract and recent learnings",
     "F": "the model-switch log: records when a session is moved to another model",
     "G": "agent hints: when a request clearly fits one of your agents, the session is pointed at it",
+    "H": "the editing lease: an agent waits while you have unsaved changes in a note you have open in the App",
     "R": ("transcript retention: keep your session transcripts for 10 years. Claude Code deletes "
           "them after 30 days by default, silently, at every session start, so a long-running "
           "session you want to reopen or learn from is gone a month later"),
@@ -237,7 +241,7 @@ def upgraded_status(cur, root, new_form):
 def signature(cmd):
     """What identifies a hook regardless of how its interpreter or path is spelled."""
     for key in ("inject-datetime", "floor-at-start.py", "model-switch-log.py", "guard-venture-mount.py",
-                "bus_log.py", "provenance.py", "suggest-agent-hint.py"):
+                "bus_log.py", "provenance.py", "suggest-agent-hint.py", "editing-lease.py"):
         if key in cmd:
             if key == "provenance.py":
                 return key + (" --prompt" if "--prompt" in cmd else " --tool" if "--tool" in cmd else "")
@@ -250,6 +254,7 @@ def signature(cmd):
 # keeping the operator's own interpreter, quoting and root: only the path segment changes.
 MOVED = {"inject-datetime.sh": "context", "inject-datetime.ps1": "context", "provenance.py": "context",
          "bus_log.py": "context", "floor-at-start.py": "context", "guard-venture-mount.py": "context",
+         "editing-lease.py": "context",
          "model-switch-log.py": "pipeline", "suggest-agent-hint.py": "agents"}
 OLD_PATH = re.compile(r"(?<=[/\\])(hooks[/\\])(" + "|".join(re.escape(n) for n in MOVED) + r")(?=[\s\"';|&)<>]|$)")
 

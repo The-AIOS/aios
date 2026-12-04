@@ -130,6 +130,22 @@ if [ "$CREATE" = 1 ] && [ ! -e "$NOTE" ]; then
   fi
 fi
 
+# ── editing lease: let the operator finish typing, then re-read ──
+# The AIOS App holds a lease on a note while the operator has unsaved changes in it. Waiting here,
+# under our lock and BEFORE the re-read below, means the append lands on what the operator just
+# saved, not on a copy the App is about to merge over. Best effort by design: no python, a missing
+# reader or any failure means no wait, and a lease still live after the maximum is written past
+# (the App's save merges). It must never make the append fail, and it prints nothing on stdout.
+EL="$SELF/../context/editing-lease.py"
+if [ -f "$EL" ]; then
+  for PYX in python3 python; do
+    if command -v "$PYX" >/dev/null 2>&1 && "$PYX" -c '' >/dev/null 2>&1; then
+      "$PYX" "$EL" --wait "$NOTE" --max "${AIOS_NOTE_APPEND_LEASE_MAX:-10}" >&2 || true
+      break
+    fi
+  done
+fi
+
 # ── merge-append: re-read the LATEST note under the lock, then insert ──
 #
 # The marker must match a line that STARTS with it -- `index($0,marker)==1`, not

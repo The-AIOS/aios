@@ -59,6 +59,20 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-04 — Agents wait while you type in a note
+
+`hash: `
+
+> **What you can now do.** Keep typing in a note in the AIOS App while your agents work on the same vault: they hold their writes to that note until you pause.
+
+**An agent can no longer write over a note you are typing in.** The App holds a small lease file in `~/.aios/editing/` while a note has unsaved changes. A new `PreToolUse` hook, `hooks/context/editing-lease.py`, refuses an agent's `Edit`, `Write` or `MultiEdit` on a leased note with one line telling it to wait a few seconds, read the note again and retry. `aios-note-append` waits for the lease to lapse before it appends, for at most `AIOS_NOTE_APPEND_LEASE_MAX` seconds (default 10), and then writes anyway. With no App, or no lease, nothing changes. It never blocks on an error.
+
+**What you need to do.** Say yes once to add the hook; the steps are below.
+
+- **State:** the hook is Hook H in `SETUP.md` § 10. Check `~/.claude/settings.json` for a `PreToolUse` entry running `editing-lease.py --hook`.
+- **Ask:** if it is missing, say that this adds one hook to `~/.claude/settings.json`, which runs a script from this framework before each `Edit` and `Write`, and that the script only reads one small file. Recommend yes: without it, an agent can write a note while you are typing in it.
+- **Act:** on yes, run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter §10 names), show its summary, then `--apply`. It adds H and changes nothing else. Restart the session afterwards; hooks load at session start.
+
 ## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` sends only to your backup
 
 `hash: 60f8122 · a31e480` · [#347](https://github.com/The-AIOS/aios/issues/347) · [#349](https://github.com/The-AIOS/aios/issues/349) · [#357](https://github.com/The-AIOS/aios/issues/357) · [#454](https://github.com/The-AIOS/aios/issues/454) · [#371](https://github.com/The-AIOS/aios/issues/371) · [#442](https://github.com/The-AIOS/aios/issues/442) · [#449](https://github.com/The-AIOS/aios/issues/449) · [#462](https://github.com/The-AIOS/aios/issues/462) · [#430](https://github.com/The-AIOS/aios/issues/430) · [#359](https://github.com/The-AIOS/aios/issues/359) · [#354](https://github.com/The-AIOS/aios/issues/354) · [#351](https://github.com/The-AIOS/aios/issues/351) · [#445](https://github.com/The-AIOS/aios/issues/445) · [#446](https://github.com/The-AIOS/aios/issues/446) · [#383](https://github.com/The-AIOS/aios/issues/383) · [#447](https://github.com/The-AIOS/aios/issues/447) · [#405](https://github.com/The-AIOS/aios/issues/405) · [#438](https://github.com/The-AIOS/aios/issues/438) · AIOS App 0.18.1 · AIOS Glass 0.5.19
