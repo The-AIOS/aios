@@ -56,7 +56,8 @@ if sys.platform == "win32":
 
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
-HOOKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this file lives in hooks/media/; the venv stays hooks/.venv
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HOOKS_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))  # this file lives in hooks/media/; the venv stays hooks/.venv
 VENV_DIR = os.path.join(HOOKS_DIR, ".venv")
 MLX_WHISPER_BIN = os.path.join(VENV_DIR, "bin", "mlx_whisper")
 

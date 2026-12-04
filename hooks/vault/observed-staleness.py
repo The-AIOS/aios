@@ -63,8 +63,9 @@ for _stream in (sys.stdout, sys.stderr):
         pass  # a redirected or wrapped stream that cannot be reconfigured
 
 # Self-locate from this file (hooks/vault/ -> framework root) rather than assuming the ~/aios symlink.
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
 DEFAULT_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))),
     "vault", "00 - notes", "context", "observed")
 
 # Aggregate/derived files decay faster: a relationship map or an identity
