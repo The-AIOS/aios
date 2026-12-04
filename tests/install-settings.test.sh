@@ -63,7 +63,7 @@ perm=$($PYBIN -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)
 [ "$perm" = "0o600" ] && ok "a new settings.json is created 0600" || no "new file created $perm"
 
 echo "── hook H: the editing lease ──"
-$PYBIN - "$H" <<'PY' && ok "install-settings plans hook H on mac/linux and Windows" || no "hook H not planned as specified"
+AIOS_WIN_PYTHON=python3 $PYBIN - "$H" <<'PY' && ok "install-settings plans hook H on mac/linux and Windows" || no "hook H not planned as specified"
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("ins", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 rows = {p: [r for r in m.plan(p, "C:/x/aios", False)[0] if r[0] == "H"] for p in ("posix", "windows")}

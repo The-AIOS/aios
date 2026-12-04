@@ -648,7 +648,7 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
-**Hook H — the editing lease.** While you have unsaved changes in a note open in the AIOS App, the App holds an editing lease on it: a small file in `~/.aios/editing/` (`AIOS_EDITING_DIR` overrides the folder). An agent that wrote the same note meanwhile would race your save. `hooks/context/editing-lease.py --hook` refuses an `Edit`, `Write` or `MultiEdit` on a leased note with one line telling the agent to wait a few seconds, read the note again and retry, and `aios-note-append` waits for the lease to lapse (up to `AIOS_NOTE_APPEND_LEASE_MAX` seconds, default 10) before it appends. A lease counts only while its `until` time is ahead and the App that wrote it is still running. **Fail-open** (any error allows the write), it reads a single small file per call, and with no App or no lease it does nothing.
+**Hook H — the editing lease.** While you have unsaved changes in a note open in the AIOS App, the App holds an editing lease on it: a small file in `~/.aios/editing/` (`AIOS_EDITING_DIR` overrides the folder). An agent that wrote the same note meanwhile would race your save. `hooks/context/editing-lease.py --hook` refuses an `Edit`, `Write` or `MultiEdit` on a leased note with one line telling the agent to wait a few seconds, read the note again and retry, and `aios-note-append` waits for the lease to lapse (before it takes its lock, for `AIOS_NOTE_APPEND_LEASE_MAX` seconds at most, default and ceiling 10) and then appends. A lease counts only while its `until` time is ahead and the App that wrote it is still running. **Fail-open** (any error allows the write), it reads a single small file per call, and with no App or no lease it does nothing.
 
 ```json
 {

@@ -1831,6 +1831,13 @@ jobs:
         # and the control replays the retired predicate and requires it to mis-anchor.
         run: bash tests/note-append-marker.test.sh
 
+      - name: Editing lease - agents wait while the operator types in a note
+        # hooks/context/editing-lease.py reads the lease the App writes while a note has unsaved
+        # changes: a PreToolUse hook refuses Edit/Write/MultiEdit on a leased note, and
+        # aios-note-append waits (capped, before its lock) for the lease to lapse. The id vectors
+        # are shared with the App's tests so both sides name a note's lease file alike.
+        run: bash tests/editing-lease.test.sh
+
   primitives_3:
     name: Commit primitives (part 3 of 3)
     # Canonical-contract check: skipped when this repo is a FORK or PRIVATE (both are operator vaults; SETUP's clone-and-push path makes a private non-fork).
