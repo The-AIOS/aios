@@ -59,6 +59,14 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-05 — FORTRESS maps the four unattended-host guarantees to what AIOS actually provides
+
+`hash: ` · [#311](https://github.com/The-AIOS/aios/issues/311)
+
+> **What you can now do.** Before leaving a worker unattended, use FORTRESS.md's four-property table to check separation, credential exposure, network allowlisting, and the session record. It now says plainly where the containment rungs stop short: secret files are still readable by the same user, the example firewall limits ports rather than destinations, and transcript retention still needs a review plan.
+
+**What you need to do:** no file migration is required. If you run an always-on worker, verify its OS user, accessible credentials, outbound firewall rules, and transcript/shift-review location before leaving it alone.
+
 ## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` sends only to your backup
 
 `hash: 60f8122 · a31e480` · [#347](https://github.com/The-AIOS/aios/issues/347) · [#349](https://github.com/The-AIOS/aios/issues/349) · [#357](https://github.com/The-AIOS/aios/issues/357) · [#454](https://github.com/The-AIOS/aios/issues/454) · [#371](https://github.com/The-AIOS/aios/issues/371) · [#442](https://github.com/The-AIOS/aios/issues/442) · [#449](https://github.com/The-AIOS/aios/issues/449) · [#462](https://github.com/The-AIOS/aios/issues/462) · [#430](https://github.com/The-AIOS/aios/issues/430) · [#359](https://github.com/The-AIOS/aios/issues/359) · [#354](https://github.com/The-AIOS/aios/issues/354) · [#351](https://github.com/The-AIOS/aios/issues/351) · [#445](https://github.com/The-AIOS/aios/issues/445) · [#446](https://github.com/The-AIOS/aios/issues/446) · [#383](https://github.com/The-AIOS/aios/issues/383) · [#447](https://github.com/The-AIOS/aios/issues/447) · [#405](https://github.com/The-AIOS/aios/issues/405) · [#438](https://github.com/The-AIOS/aios/issues/438) · AIOS App 0.18.1 · AIOS Glass 0.5.19
