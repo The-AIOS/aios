@@ -14,13 +14,15 @@ Why mlx-whisper: fast on Apple Silicon, arbitrary length, high accuracy on
 names/jargon, fully local (no third party, no rate limit).
 
 **Platform: macOS/Apple-Silicon only (mlx).** This is a bundled *macOS enhancement*
-to /aios:ingest — the command's routing calls it only on macOS, and MarkItDown
-remains the cross-platform default for every format (including YouTube captions
-and short audio). On non-Mac, MarkItDown handles transcription (the long-form
+to /aios:ingest — the command's routing calls it only on Apple Silicon Macs
+(`uname -m` = arm64), and MarkItDown remains the cross-platform default for every
+format (including YouTube captions and short audio). On an Intel Mac, Linux or
+Windows, MarkItDown handles transcription (the long-form
 local-audio gap is MarkItDown's own, unchanged); a cross-platform build would
 swap mlx-whisper for faster-whisper (CPU/CUDA) — not yet wired. The script
-self-checks its deps and exits with a clear install hint if mlx is absent, so a
-mis-route on non-Mac fails loudly, never silently.
+checks the machine first (anything but macOS on arm64 exits saying mlx cannot
+run there), then its deps, with an install hint if mlx is absent — so a
+mis-route fails loudly and truthfully, never silently.
 
 Usage:
     python3 hooks/custom/transcribe.py <input> [output.txt]
@@ -40,6 +42,7 @@ Requires: ffmpeg on PATH + mlx-whisper in the hooks venv
 """
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -67,7 +70,24 @@ def _die(msg):
     sys.exit(1)
 
 
+def _apple_silicon():
+    """True only where mlx-whisper can run: macOS on arm64. An Intel Mac is
+    macOS too, which is why the OS alone is not the test (#487). An x86_64
+    Python under Rosetta reports x86_64 and cannot load mlx either, so
+    platform.machine() is the right question, not the hardware's."""
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
 def _check_deps():
+    # Before anything else: on a machine mlx cannot run on, the install hint
+    # below would send the operator to a pip install that cannot succeed.
+    if not _apple_silicon():
+        _die(
+            "mlx-whisper runs only on Apple Silicon Macs (arm64); this is "
+            f"{sys.platform} / {platform.machine() or 'unknown'}.\n"
+            "Use MarkItDown for this file instead (/aios:ingest falls back to it). "
+            "A CPU engine for other machines is not wired yet."
+        )
     if shutil.which("ffmpeg") is None:
         _die("ffmpeg not found on PATH. Install with `brew install ffmpeg`.")
     if not os.path.exists(MLX_WHISPER_BIN):
