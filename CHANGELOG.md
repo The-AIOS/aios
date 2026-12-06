@@ -61,7 +61,7 @@
 
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
-`hash: 58284e1 · d6fe6a2` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487)
+`hash: 58284e1 · b0860ff` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487)
 
 > **What you can now do.** Switch accounts twice in a few seconds and have each session typed `/remote-control` once per drop, not once per run, with no false dead letters in `/today` afterwards, and have a session the server dropped reconnect by itself, never one you disconnected. Read your Slack unreads in `/today` with a Slack app's user token, not only a browser session, and see a failure named as a failure. Link a hook file from anywhere and have it find its own folder.
 
@@ -73,7 +73,7 @@
 
 **Smaller fixes.**
 - Every Python hook finds its own folder when it is reached through a file symlink: before, about twenty lookups looked beside the link, so a sibling import failed or the framework root came out wrong. A symlinked `~/aios` keeps its own spelling in the floor and in the commands written into your settings, and a lint in CI refuses the old form (#464).
-- On native Windows, `/aios:update`'s Step 2.4 sees hooks wired with an absolute path (`C:/…`, `C:\…`, `c:/…` or Git Bash's `/c/…`), so from the next update on it asks before replacing them, as on macOS and Linux (#489).
+- On native Windows, `/aios:update`'s Step 2.4 sees hooks wired with an absolute path (`C:/…`, `C:\…`, `c:/…` or Git Bash's `/c/…`, also under a folder whose name has a space), so from the next update on it asks before replacing them, as on macOS and Linux (#489).
 - On Windows, `claude-switch` reads `.claude.json` and the saved identities as UTF-8: once Claude Code wrote a character such as `❯` into that file, every switch failed (#495).
 - On Windows, `pin-connector.py` finds `claude` where npm installed it as `claude.cmd`. With no `claude` on PATH it says so and changes nothing; a registration holding a character `cmd.exe` rewrites (`% ! ^ & | < > "`) is left as it is, with a message (#490).
 - `/aios:compact` with no argument compacts the month two back, the newest one it may compact; it picked the previous month, which its own rule refuses. `/today`'s monthly nudge fires for that same month (#477).
