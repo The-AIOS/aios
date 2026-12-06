@@ -236,5 +236,36 @@ fixture '["-y","'$PKG'@0.8.2","/v"]' ''; gw '["workspace-mcp","--single-user"]'
 out=$(bash -c "$BLK" 2>&1 | grep -v ': none$')
 case "$out" in "google-workspace: pin   user  was: no version") ok "Step 6.86 finds a floating uvx registration too" ;; *) no "Step 6.86 with uvx printed: $out" ;; esac
 
+echo "── 10. claude is found as Windows' npm installs it, claude.cmd (#490) ──"
+# Given the bare name and no shell, subprocess on Windows looks for claude.exe only: the pin failed with
+# WinError 2. The script now resolves the program first. No Windows runner here, so the module runs with
+# Windows' answer in place (shutil.which → a .cmd) and every subprocess call recorded, never made.
+fixture '["-y","'$PKG'@latest","/v"]' ''; cp "$HOME/.claude.json" "$T/before"
+PY3=$(command -v python3); mkdir -p "$T/nobin"
+out=$(PATH="$T/nobin" "$PY3" "$H" obsidian --vault "$HOME/aios" --apply 2>&1); rc=$?
+[ "$rc" = 1 ] && case "$out" in *"\`claude\` is not on PATH; nothing changed"*) true ;; *) false ;; esac && cmp -s "$T/before" "$HOME/.claude.json" \
+  && ok "no claude on PATH: a clear message, exit 1, nothing changed" || no "no claude on PATH: rc=$rc $out"
+win(){ python3 - "$H" "$1" <<'PY2'
+import importlib.util, io, contextlib, json, os, shutil, subprocess, sys
+spec = importlib.util.spec_from_file_location("pc", sys.argv[1]); pc = importlib.util.module_from_spec(spec); spec.loader.exec_module(pc)
+calls = []
+class R: returncode, stdout, stderr = 0, "", ""
+subprocess.run = lambda argv, **k: calls.append(argv) or R()
+shutil.which = lambda name: "C:\\npm\\" + name + ".cmd" if name == "claude" else None
+cj = os.path.join(os.environ["HOME"], ".claude.json"); d = json.load(open(cj))
+d["mcpServers"]["obsidian"]["env"] = {"OBS_KEY": sys.argv[2]}; json.dump(d, open(cj, "w"))
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    pc.main(["obsidian", "--vault", os.path.join(os.environ["HOME"], "aios"), "--apply"])
+print(json.dumps({"calls": calls, "out": buf.getvalue()}))
+PY2
+}
+r=$(win plain-value)
+python3 -c 'import json,sys; c=json.loads(sys.argv[1])["calls"]; sys.exit(not (c and all(x[0]=="C:\\npm\\claude.cmd" for x in c) and c[0][1:3]==["mcp","remove"]))' "$r" \
+  && ok "the remove and the add run the resolved claude.cmd, not the bare name" || no "calls on a .cmd: $r"
+r=$(win 'a&b')
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d["calls"]==[] and "nothing changed" in d["out"] and "a&b" not in d["out"]))' "$r" \
+  && ok "a value cmd.exe would rewrite (&): refused before the remove, nothing changed, the value not printed" || no "metacharacter on a .cmd: $r"
+
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"
 [ "$FAIL" = 0 ]
