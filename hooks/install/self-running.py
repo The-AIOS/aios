@@ -104,11 +104,13 @@ def git_hook_seeds(vault, roots):
     hp = r.stdout.strip()
     if not hp:
         return set()
-    if os.path.isabs(hp):
+    hp = slashed(hp)
+    if os.path.isabs(hp) or WIN_PATH.match(hp):
         rel = None
-        for v in (vault, os.path.realpath(vault)):
-            if hp.rstrip("/").startswith(v.rstrip("/") + "/"):
-                rel = hp.rstrip("/")[len(v.rstrip("/")) + 1:]
+        for p in spellings(vault) | spellings(os.path.realpath(vault)):
+            if find_prefix(hp.rstrip("/") + "/", p) == 0:
+                rel = hp.rstrip("/")[len(p):]
+                break
         if rel is None:
             return set()
     else:
@@ -170,14 +172,44 @@ def mcp_seeds(vault, roots):
     return out
 
 
+# A Windows absolute path, '/'-separated: C:/..., c:/..., or Git Bash's /c/... (#489).
+WIN_PATH = re.compile(r"^(?:([A-Za-z]):|/([A-Za-z]))/")
+
+
+def slashed(p):
+    """'/'-separated. A command is read that way (named_in_command), so every spelling of the vault
+    must be too: on Windows expanduser, abspath and realpath answer with '\\' and never matched (#489)."""
+    return p.replace("\\", "/")
+
+
+def spellings(v):
+    """A root as a command may spell it. A Windows drive path also as its other drive-letter case and as
+    Git Bash's /c/...; Windows paths match case-insensitively (find_prefix), as the filesystem does."""
+    v = slashed(v).rstrip("/") + "/"
+    m = WIN_PATH.match(v)
+    if not m:
+        return {v}
+    rest = v[m.end():]
+    d = (m.group(1) or m.group(2)).lower()
+    return {d.upper() + ":/" + rest, d + ":/" + rest, "/" + d + "/" + rest}
+
+
+def find_prefix(tok, p):
+    """Where p starts in tok, or -1. Case-insensitive for a Windows path: C:/Users/Op/aios is c:/users/op/aios."""
+    if WIN_PATH.match(p):
+        return tok.lower().find(p.lower())
+    return tok.find(p)
+
+
 def prefixes(vault):
-    """The spellings a command may use for the vault's root."""
-    home = os.path.expanduser("~")
-    p = {"~/aios/", "$HOME/aios/", "${HOME}/aios/", '"$HOME"/aios/', home.rstrip("/") + "/aios/"}
+    """The spellings a command may use for the vault's root, every one '/'-separated."""
+    home = slashed(os.path.expanduser("~")).rstrip("/")
+    p = {"~/aios/", "$HOME/aios/", "${HOME}/aios/", '"$HOME"/aios/'} | spellings(home + "/aios")
     for v in (vault, os.path.realpath(vault)):
-        p.add(v.rstrip("/") + "/")
-        if v.startswith(home + "/"):
-            rest = v[len(home) + 1:].rstrip("/") + "/"
+        v = slashed(v).rstrip("/")
+        p |= spellings(v)
+        if find_prefix(v, home + "/") == 0:
+            rest = v[len(home) + 1:] + "/"
             p.update({"~/" + rest, "$HOME/" + rest, "${HOME}/" + rest})
     return sorted(p, key=len, reverse=True)
 
@@ -189,9 +221,9 @@ def named_in_command(cmd, vault):
     """Repo-relative paths a command names under the vault."""
     found = set()
     pre = prefixes(vault)
-    for tok in TOKEN.findall(cmd.replace("\\", "/")):
+    for tok in TOKEN.findall(slashed(cmd)):
         for p in pre:
-            i = tok.find(p)
+            i = find_prefix(tok, p)
             if i != -1:
                 found.add(tok[i + len(p):])
                 break
