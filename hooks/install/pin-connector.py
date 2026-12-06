@@ -29,6 +29,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -227,10 +228,21 @@ def redact(text, limit=200):
     return s if len(s) <= limit else s[:limit - 3] + "..."
 
 
-def claude_mcp(args, cwd):
+# cmd.exe reads these in the arguments of a .cmd launcher, so a value holding one may not reach `claude mcp add`
+# as written; and the add runs after the remove (#490).
+CMD_META = re.compile(r'[%!^&|<>"]')
+
+
+def claude_program():
+    """The claude program, as a path. On Windows npm installs it as claude.cmd, and subprocess, given the bare
+    name and no shell, looks for claude.exe only: the pin failed with WinError 2 (#490)."""
+    return shutil.which("claude")
+
+
+def claude_mcp(args, cwd, exe):
     """(ok, message): the message is redacted and bounded, because it is printed (#455)."""
     try:
-        r = subprocess.run(["claude", "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
         return r.returncode == 0, redact((r.stderr or r.stdout).strip())
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, redact(e)
@@ -271,6 +283,11 @@ def main(argv):
             print("! other %s  not recognised as %s: left as it is" % (where(scope, proj), pkg))
     if not a.apply or not todo:
         return 0
+    exe = claude_program()
+    if not exe:
+        print("! could not pin: `claude` is not on PATH; nothing changed. Run this where `claude --version` works.")
+        return 1
+    batch = exe.lower().endswith((".cmd", ".bat"))
     for scope, proj, entry, i, v in todo:
         cwd = proj if proj and os.path.isdir(proj) else None
         if scope != "user" and not cwd:
@@ -279,14 +296,19 @@ def main(argv):
             continue
         old_args = [str(x) for x in entry.get("args") or []]
         new_args = pinned_args(tool, old_args, i, pkg, pin)
-        ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd)
+        if batch and any(CMD_META.search(x) for x in add_args(a.id, scope, entry, new_args) + add_args(a.id, scope, entry, old_args)):
+            print("! could not pin %s: claude is a .cmd launcher, which hands its arguments to cmd.exe, and this registration "
+                  "holds one of %% ! ^ & | < > \"; nothing changed" % where(scope, proj))
+            bad += 1
+            continue
+        ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd, exe)
         if not ok:
             print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg))
             bad += 1
             continue
-        ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd)
+        ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd, exe)
         if not ok:
-            back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd)
+            back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd, exe)
             print("! could not pin %s: claude mcp add failed (%s); %s" % (
                 where(scope, proj), msg, "the original was added back" if back else
                 "AND THE ORIGINAL COULD NOT BE ADDED BACK: re-register it with: claude mcp " + " ".join(
