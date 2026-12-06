@@ -192,12 +192,12 @@ awk '/^### 2\.4\./{f=1} /^### 2\.5\./{f=0} f && /^- \*\*Someone is present\*\*/'
 HOME="$T/home" bash -c "$REL"; [ ! -f "$HR" ] && ok "after the Yes's release, nothing is held" || no "the whole hold survived the release"
 grep -F '(c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist' "$UPD" >/dev/null \
   && ok "Step 7 reads the record file, which exists or not with or without the script" || no "Step 7 still depends on the script being installed"
-echo "── 10b. a Windows vault: absolute paths in either slash, either drive case, Git Bash's /c/ (#489) ──"
+echo "── 10c. a Windows vault: absolute paths in either slash, either drive case, Git Bash's /c/, a folder with a space (#489) ──"
 # CI has no Windows lane for this file, so the case runs the module with Windows' answers in place:
 # expanduser, abspath and realpath give '\'-separated paths there, and settings name them either way.
-mkdir -p "$T/win/hooks/git"; : > "$T/win/hooks/git/pre-commit"
+mkdir -p "$T/win/hooks/git" "$T/win/mcps/x-mcp"; : > "$T/win/hooks/git/pre-commit"; : > "$T/win/mcps/x-mcp/server.py"
 WIN=$(python3 - "$H" "$T/win" <<'PY2'
-import importlib.util, os, subprocess, sys
+import importlib.util, json, os, subprocess, sys
 spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
 os.path.expanduser = lambda p: "C:\\Users\\Op" + p[1:].replace("/", "\\") if p.startswith("~") else p
 os.path.realpath = lambda p: p
@@ -221,6 +221,23 @@ print(("ok" if got == {"hooks/git/pre-commit"} else "no") + " core.hooksPath C:\
 R.stdout = "D:\\Users\\Op\\aios\\hooks\\git\n"
 got = sr.git_hook_seeds(V, [sys.argv[2]])
 print(("ok" if got == set() else "no") + " core.hooksPath on another drive -> " + ",".join(sorted(got)))
+# A profile folder with a space: install-settings writes the hook quoted, py "C:/Users/Jane Doe/aios/...".
+os.path.expanduser = lambda p: "C:\\Users\\Jane Doe" + p[1:].replace("/", "\\") if p.startswith("~") else p
+V = "C:\\Users\\Jane Doe\\aios"
+cmds = {
+    'py "C:/Users/Jane Doe/aios/hooks/context/f.py"': "hooks/context/f.py",
+    'py "C:\\Users\\Jane Doe\\aios\\hooks\\context\\g.py" --prompt': "hooks/context/g.py",
+    "bash -c \"py 'C:/Users/Jane Doe/aios/hooks/context/h.py' --x\"": "hooks/context/h.py",
+    'py "C:/Users/Jane Doe/other/hooks/context/out3.py"': None,
+}
+for c, want in cmds.items():
+    got = sr.named_in_command(c, V)
+    print(("ok" if got == ({want} if want else set()) else "no") + " space: " + c + " -> " + ",".join(sorted(got)))
+cj = os.path.join(sys.argv[2], "claude.json")
+json.dump({"mcpServers": {"x": {"command": "py", "args": ["C:/Users/Jane Doe/aios/mcps/x-mcp/server.py"]}}}, open(cj, "w"))
+sr.claude_json = lambda: cj
+got = sr.mcp_seeds(V, [sys.argv[2]])
+print(("ok" if got == {"mcps/x-mcp/server.py"} else "no") + " space: an MCP server whose argument holds the space -> " + ",".join(sorted(got)))
 PY2
 )
 while IFS= read -r line; do
@@ -228,7 +245,7 @@ while IFS= read -r line; do
 done <<EOF
 $WIN
 EOF
-[ "$(printf '%s\n' "$WIN" | grep -c '^ok ')" = 9 ] && ok "windows: all nine spellings decided" || no "windows: expected nine decisions, got: $WIN"
+[ "$(printf '%s\n' "$WIN" | grep -c '^ok ')" = 14 ] && ok "windows: all fourteen spellings decided" || no "windows: expected fourteen decisions, got: $WIN"
 echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 

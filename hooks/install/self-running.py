@@ -152,7 +152,8 @@ def mcp_seeds(vault, roots):
                 servers += [v for v in box.values() if isinstance(v, dict)]
     out = set()
     for sv in servers:
-        line = " ".join([str(sv.get("command", ""))] + [str(a) for a in (sv.get("args") or [])])
+        # Each part quoted: command and args are separate strings, and one may hold a space (#489).
+        line = " ".join('"%s"' % str(x).replace('"', "") for x in [sv.get("command", "")] + list(sv.get("args") or []))
         for rel in named_in_command(line, vault):
             rel = rel.rstrip("/")
             # "vault" alone is the operator's notes (the Obsidian bridge names it); a venv or node_modules
@@ -215,17 +216,26 @@ def prefixes(vault):
 
 
 TOKEN = re.compile(r"""[^\s'"`;|&()<>]+""")
+# A quoted string is also one token: a vault under a folder with a space is written quoted, as
+# install-settings writes Windows hooks (py "C:/Users/Jane Doe/aios/hooks/..."), and splitting it on the
+# space matched nothing (#489). Taken in addition to the split, never instead: over-matching only asks more.
+QUOTED = re.compile(r""""([^"]*)"|'([^']*)'""")
+REL_END = re.compile(r"""[\s'"`;|&()<>]""")
 
 
 def named_in_command(cmd, vault):
     """Repo-relative paths a command names under the vault."""
     found = set()
     pre = prefixes(vault)
-    for tok in TOKEN.findall(slashed(cmd)):
+    cmd = slashed(cmd)
+    toks = TOKEN.findall(cmd) + [a or b for a, b in QUOTED.findall(cmd)]
+    for tok in toks:
         for p in pre:
             i = find_prefix(tok, p)
             if i != -1:
-                found.add(tok[i + len(p):])
+                rel = tok[i + len(p):]
+                m = REL_END.search(rel)   # in a quoted string, the path ends where its argument does
+                found.add(rel[:m.start()] if m else rel)
                 break
     return found
 
