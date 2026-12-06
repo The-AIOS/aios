@@ -1183,7 +1183,16 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
     due = []
     for n, entry in sorted(dropped.items()):
         st = retry.get(n)
-        path = transcript_path(str(entry.get("sessionId") or ""))
+        sid = str(entry.get("sessionId") or "")
+        if st and st.get("sid") != sid:
+            # Another session took the name between two ticks (#478): the drop was the old one's. Its
+            # transcript shows no loss, and falling back to the old drop below would type /remote-control
+            # into a session that never had Remote Control. Forget it, as a deliberate loss is.
+            rec.pop(n, None)
+            retry.pop(n, None)
+            log(f"Remote Control: {n} is now another session — the earlier drop is not reconnected")
+            continue
+        path = transcript_path(sid)
         try:
             mtime = os.path.getmtime(path) if path else None
         except OSError:
@@ -1211,7 +1220,7 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
                 notify(f"{n} lost Remote Control: the session is logged out (run /login there)")
             continue
         if not st or st.get("key") != key:
-            st, tries = {"key": key, "first_seen": now, "tries": 0, "gave_up": False}, 0
+            st, tries = {"key": key, "sid": sid, "first_seen": now, "tries": 0, "gave_up": False}, 0
         st["mtime"] = mtime
         if tries < len(delays):
             if now >= st["first_seen"] + delays[tries]:

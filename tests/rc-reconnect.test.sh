@@ -466,10 +466,13 @@ chk "deliberate (after an older drop): no reconnect" "$(fired)" "0"
 chk "and it leaves the record" "$(in_record d2)" "no"
 
 echo "== 8i. logged out, an unknown reason, or no transcript: no reconnect =="
+# The log is cleared BEFORE the setup: d3's loss is read in d4's setup tick and d4's in d5's, so a
+# log cleared after them would hold only d5's tick, and a revert for d3 or d4 would pass this count.
+rm -f "$FIX/fired.log"
 attached_then_dropped "d3"; event d3 logged-out now
 attached_then_dropped "d4"; event d4 odd now
 attached_then_dropped "d5"                           # no transcript at all
-rm -f "$FIX/fired.log"; trigger
+trigger
 chk "none of the three is reconnected" "$(fired)" "0"
 chk "logged out leaves the record" "$(in_record d3)" "no"
 chk "an unknown reason leaves the record" "$(in_record d4)" "no"
@@ -540,6 +543,19 @@ for s in d1 d2 d3 d4 d5 d6 d7 d8 d9; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.js
 clear_reqs
 
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
+echo "== 8m. a NEW session under a dropped session's name, between two ticks (#478) =="
+attached_then_dropped "r1"; event r1 drop-unreach now
+rm -f "$FIX/fired.log"; trigger; chk "probe: old r1 reconnected once" "$(fired)" "1"
+# r1 exits; a different session (new sessionId, never had Remote Control, own transcript
+# with no loss in it) takes the name before the next tick sees the exit
+$PYBIN -c "
+import json,sys
+json.dump({'name':'r1','pid':int(sys.argv[1]),'status':'idle','kind':'interactive','sessionId':'sid-r1-NEW'}, open(sys.argv[2],'w'))
+" "$LIVE_PID" "$CLAUDE_CONFIG_DIR/sessions/r1.json"
+echo '{"type":"user","message":{"role":"user","content":"hello"},"timestamp":"2026-12-06T19:00:00.000Z"}' > "$TX/sid-r1-NEW.jsonl"
+rm -f "$FIX/fired.log"; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
+chk "probe: the NEW r1 (never attached) is NOT reconnected" "$(fired)" "0"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/r1.json"; trigger; clear_reqs
 trigger   # learn both before the concurrency cases
 
 echo "== 9. CONCURRENCY: one change seen by 8 observers =="
