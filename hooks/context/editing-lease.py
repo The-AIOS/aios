@@ -23,6 +23,11 @@ A lease is live when contract is the integer 1, pid is a positive integer, until
 but no more than a minute ahead (a far-future value is ignored), and (off Windows) the pid is running.
 On Windows the pid is not checked: os.kill(pid, 0) sends CTRL_C_EVENT there, so `until` decides.
 
+"Windows" here means a native Windows Python (sys.platform "win32"). An msys or cygwin Python
+(sys.platform "msys" or "cygwin", e.g. Git Bash's python3 first on PATH) is not treated as Windows:
+it neither lowercases the path nor resolves Windows real paths, so its ids need not match the App's,
+and it checks the pid with os.kill. Run the hook with a native Windows Python.
+
 Cost: the hook runs before every Edit and Write, so it reads one file, <id>.json, never the folder.
 """
 import hashlib

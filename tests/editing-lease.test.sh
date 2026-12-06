@@ -59,11 +59,13 @@ import unicodedata
 print(m.lease_id("/Users/Test/aios/Note.md", "darwin"), m.lease_id("/home/test/aios/Note.md", "linux"))
 for form in ("NFC", "NFD"):
     print(m.lease_id(unicodedata.normalize(form, "/Users/Test/aios/Reflexión.md"), "darwin"))
+print(m.lease_id("C:\\Aios\\Note.md", "win32"))
 PY
 )
 [ "$got" = "ee58c8d72f58c8c9 1cb210784e7f85f1
 d83d2b3125c95a8a
-d83d2b3125c95a8a" ] && ok "ids match the App's vectors (NFC and NFD give the same id)" || no "ids differ" "$got"
+d83d2b3125c95a8a
+dcad7871c9d6757a" ] && ok "ids match the App's vectors (NFC and NFD give the same id; the Windows path is lowercased)" || no "ids differ" "$got"
 
 echo "── a Write to a leased note is refused ──"
 clear_leases; lease "$NOTE" 30000
