@@ -72,6 +72,9 @@ export AIOS_QUOTA_NOTIFY=0
 # The settle hold (15 s after a drop in real use) and the 30 s confirmation are timing for
 # live sessions; here they are set short so each case is fast, and 5f tests the hold itself.
 export AIOS_RC_SETTLE=0 AIOS_RC_CONFIRM_SECS=3   # the watcher must never raise a real desktop notification from a test
+# The cases below re-run the script over the same names on purpose; the 5-minute record of
+# what was sent (5g) would make every later case a no-op. 5g turns it on for itself.
+export AIOS_RC_RESEND_SECS=0
 mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$AIOS_HOME/spawn-inbox" "$AIOS_HOME/surfaces"
 
 # A session registry entry: $1 name, $2 pid, $3 status, $4 "no" = Remote Control NOT attached
@@ -79,7 +82,7 @@ mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$AIOS_HOME/spawn-inbox" "$AIOS_HOME/surf
 mksession() {
   $PYBIN -c "
 import json,sys
-d={'name':sys.argv[1],'pid':int(sys.argv[2]),'status':sys.argv[3],'kind':'interactive'}
+d={'name':sys.argv[1],'pid':int(sys.argv[2]),'status':sys.argv[3],'kind':'interactive','sessionId':'sid-'+sys.argv[1]}
 if sys.argv[5] != 'no': d['bridgeSessionId']='session_'+sys.argv[1]
 json.dump(d, open(sys.argv[4],'w'))
 " "$1" "$2" "$3" "$CLAUDE_CONFIG_DIR/sessions/$1.json" "${4:-yes}"
@@ -224,6 +227,72 @@ out=$("$SCRIPT" --only fresh --settle 0 --wait-drop 5 2>&1); wait "$h"
 case "$out" in *"PANEL  fresh"*) ok "a panel is reported, and nothing is pressed" ;; *) bad "panel not reported -- $out" ;; esac
 rm -f "$CLAUDE_CONFIG_DIR/sessions/fresh.json"; clear_reqs
 
+echo "== 5g. TWO RUNS AT ONCE (two account changes seconds apart): one request per session =="
+# Measured live: a switch A->B and back B->A 20 s later started two fan-outs. The second
+# saw sessions the first had just typed into as still dropped (they were reconnecting) and
+# typed /remote-control into them again. Each case below is red without the run lock and
+# the record of what was sent.
+export AIOS_RC_RESEND_SECS=300
+seat() { $PYBIN -c "
+import json,sys; json.dump({'oauthAccount':{'emailAddress':sys.argv[1]}}, open(sys.argv[2],'w'))
+" "$1" "$CLAUDE_CONFIG_DIR/.claude.json"; }
+nreq() { ls "$AIOS_HOME/spawn-inbox"/ | grep -c "^rc-reconnect-$1-" || true; }
+two_runs() {   # run 1, and half a second later run 2, over the same two sessions
+  "$SCRIPT" --only g1,g2 --wait-drop 4 --settle 1 >"$FIX/g-run1.out" 2>&1 & r1=$!
+  sleep 0.5
+  "$SCRIPT" --only g1,g2 --wait-drop 4 --settle 1 >"$FIX/g-run2.out" 2>&1 & r2=$!
+  wait "$r1" "$r2"
+}
+seat "seat-a@example.com"
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no
+( sleep 3; mksession "g1" "$LIVE_PID" "idle"; mksession "g2" "$LIVE_PID" "idle" ) & flip=$!   # run 1's command lands
+two_runs; wait "$flip"
+chk "reconnecting: g1 got one request, not one per run" "$(nreq g1)" "1"
+chk "reconnecting: g2 got one request, not one per run" "$(nreq g2)" "1"
+
+# The same race with the record OFF: only the run lock can keep it to one. The second run
+# waits for the first, then reads the registry afresh and finds both reconnected.
+export AIOS_RC_RESEND_SECS=0
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no
+( sleep 3; mksession "g1" "$LIVE_PID" "idle"; mksession "g2" "$LIVE_PID" "idle" ) & flip=$!
+two_runs; wait "$flip"
+chk "lock alone: g1 got one request" "$(nreq g1)" "1"
+chk "lock alone: g2 got one request" "$(nreq g2)" "1"
+case "$(cat "$FIX/g-run2.out")" in *"waited "*"for another rc-reconnect run"*) ok "the second run says it waited" ;; *) bad "second run did not wait -- $(cat "$FIX/g-run2.out")" ;; esac
+export AIOS_RC_RESEND_SECS=300
+
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+mksession "g1" "$LIVE_PID" "idle" no; mksession "g2" "$LIVE_PID" "idle" no   # stay dropped: the surface holds the request
+two_runs
+chk "still dropped after run 1 sent: g1 is not sent again" "$(nreq g1)" "1"
+chk "still dropped after run 1 sent: g2 is not sent again" "$(nreq g2)" "1"
+case "$(cat "$FIX/g-run2.out")" in *"already  g1"*) ok "the second run names what it did not resend" ;; *) bad "second run report -- $(cat "$FIX/g-run2.out")" ;; esac
+
+# The record must not swallow a NEW drop: after another account change the session needs
+# the command again, however recent the last one was.
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; clear_reqs
+"$SCRIPT" --only g1 --wait-drop 2 --settle 0 >/dev/null 2>&1
+clear_reqs   # delivered (a request still waiting would carry the command anyway: 5h)
+seat "seat-b@example.com"
+"$SCRIPT" --only g1 --wait-drop 2 --settle 0 >/dev/null 2>&1
+chk "after the account changed again, g1 is sent again" "$(nreq g1)" "1"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/g1.json" "$CLAUDE_CONFIG_DIR/sessions/g2.json" "$CLAUDE_CONFIG_DIR/.claude.json" \
+      "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"
+clear_reqs; export AIOS_RC_RESEND_SECS=0
+
+echo "== 5h. a request already WAITING in the inbox for a session: no second one (#478) =="
+# A surface holds a request for a busy session (measured: 41 minutes). Without this, any
+# later run -- an account change, or the watcher's retry after a drop -- writes another.
+mksession "w1" "$LIVE_PID" "idle" no; mksession "w1-x" "$LIVE_PID" "idle" no
+echo '{}' > "$AIOS_HOME/spawn-inbox/rc-reconnect-w1-1796094721-86650.json.holding"
+out=$("$SCRIPT" --only w1,w1-x --settle 0 2>&1)
+chk "w1: nothing new written while its request waits" "$(ls "$AIOS_HOME/spawn-inbox"/ | grep -c '^rc-reconnect-w1-[0-9]*-[0-9]*\.json$' || true)" "0"
+case "$out" in *"waiting  w1  "*) ok "the report names the waiting request" ;; *) bad "report -- $out" ;; esac
+chk "w1-x (a name that only starts like it) is still sent" "$(ls "$AIOS_HOME/spawn-inbox"/ | grep -c '^rc-reconnect-w1-x-' || true)" "1"
+rm -f "$AIOS_HOME/spawn-inbox"/rc-reconnect-w1-* "$CLAUDE_CONFIG_DIR/sessions/w1.json" "$CLAUDE_CONFIG_DIR/sessions/w1-x.json"; clear_reqs
+
 # ── the account-change trigger ──────────────────────────────────────────────
 # A stub rc-reconnect that records each invocation, so a fan-out is countable.
 # Copy the WHOLE directory, not just _watch.py: it imports its sibling `_fs`,
@@ -324,7 +393,169 @@ trigger                                             # same account: both forgott
 rm -f "$FIX/fired.log"
 set_account "two-e@example.com"; trigger
 chk "no fan-out when no session had Remote Control" "$(fired)" "0"
+echo "== 8f. a session that EXITED leaves the record on the next tick (#478 a) =="
+# The record kept every name until the next account change; rc-reconnect then counted
+# them as "not in the registry", and a new session that took the name would be exposed.
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
+mksession "gone1" "$LIVE_PID" "idle"
+trigger                                             # same account: learn alpha, beta, gone1
+rm -f "$CLAUDE_CONFIG_DIR/sessions/gone1.json"      # gone1 exits
+trigger                                             # same account
+in_record() { $PYBIN -c "
+import json,sys; print('yes' if sys.argv[2] in (json.load(open(sys.argv[1])).get('names') or {}) else 'no')
+" "$CLAUDE_CONFIG_DIR/rc-attached.json" "$1"; }
+chk "an exited session is dropped from the record" "$(in_record gone1)" "no"
+chk "a live attached session stays" "$(in_record alpha)" "yes"
+rm -f "$FIX/fired.log"
+set_account "two-f@example.com"; trigger; fired >/dev/null   # the stub runs detached: let it write
+case "$(cat "$FIX/fired.log" 2>/dev/null)" in
+  *gone1*) bad "the next account change still targets the exited session -- $(cat "$FIX/fired.log")" ;;
+  *"--only alpha,beta "*) ok "the next account change targets only live sessions" ;;
+  *) bad "unexpected targets -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
+
+# ── drops WITHOUT an account change (#478 b, #475) ────────────────────────────
+# The session's own transcript says why Remote Control went: Claude Code writes an
+# `informational` "Remote Control disconnected — <reason>" for a drop, and the panel's
+# disconnect leaves a `/remote-control` local_command whose output is "Remote Control
+# disconnected." with no reason. Measured across every transcript on one machine: 587
+# account changes, 40 HTTP 404, 11 server unreachable, 1 logged out; 2 deliberate.
+TX="$CLAUDE_CONFIG_DIR/projects/p"; mkdir -p "$TX"
+event() {   # event <name> <drop-unreach|drop-404|deliberate|logged-out|odd|attempt> <now|iso-ts>
+  $PYBIN -c "
+import json,sys,datetime
+name, kind, ts = sys.argv[1:4]
+if ts == 'now':   # as Claude Code writes it: UTC, milliseconds, Z
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+D='Remote Control disconnected — '
+rows={'drop-unreach':('informational', D+'could not reach the Remote Control server for about 30 minutes — run /remote-control to reconnect'),
+      'drop-404':('informational', D+'Remote Control server rejected the request (HTTP 404) — run /remote-control to retry'),
+      'logged-out':('informational', D+'OAuth token unavailable — run /login to restore Remote Control'),
+      'odd':('informational', D+'a reason nobody has seen yet'),
+      'deliberate':('local_command', '<local-command-stdout>Remote Control disconnected.</local-command-stdout>'),
+      'attempt':('local_command', '<local-command-stdout></local-command-stdout>')}
+st, c = rows[kind]
+with open(sys.argv[4], 'a', encoding='utf-8') as f:
+    f.write(json.dumps({'type':'system','subtype':st,'content':c,'timestamp':ts}, ensure_ascii=False) + '\n')
+" "$1" "$2" "$3" "$TX/sid-$1.jsonl"; }
+attached_then_dropped() { mksession "$1" "$LIVE_PID" "idle"; trigger; mksession "$1" "$LIVE_PID" "idle" no; }
+args_of_last() { tail -1 "$FIX/fired.log" 2>/dev/null; }
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.retry.json"
+for s in alpha beta; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done
+trigger
+
+echo "== 8g. a server-side drop is reconnected, spaced out, and given up on after 4 tries =="
+attached_then_dropped "d1"; event d1 drop-unreach now
+rm -f "$FIX/fired.log"; trigger
+chk "the drop is reconnected on the next tick" "$(fired)" "1"
+case "$(args_of_last)" in *"--only d1 --wait-drop "*) ok "through rc-reconnect, for that session only" ;; *) bad "args -- $(args_of_last)" ;; esac
+trigger; chk "the tick after does not retry at once" "$(fired)" "1"
+event d1 attempt now        # our own typed attempt: still the same drop
+AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
+chk "retried when due, up to 4 tries in all" "$(fired)" "4"
+AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
+chk "no fifth try for the same drop" "$(fired)" "4"
+grep -q "Remote Control: d1 .*gave up after 4" "$CLAUDE_CONFIG_DIR/quota-watch.log" && ok "giving up is logged" || bad "no give-up line in the watcher log"
+event d1 drop-404 now        # a NEW drop later
+trigger; chk "a new drop starts a new round" "$(fired)" "5"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/d1.json"; trigger   # out of the way: each case below counts its own
+
+echo "== 8h. the operator's own disconnect is never undone =="
+attached_then_dropped "d2"; event d2 drop-unreach now; event d2 deliberate now
+rm -f "$FIX/fired.log"; trigger
+chk "deliberate (after an older drop): no reconnect" "$(fired)" "0"
+chk "and it leaves the record" "$(in_record d2)" "no"
+
+echo "== 8i. logged out, an unknown reason, or no transcript: no reconnect =="
+# The log is cleared BEFORE the setup: d3's loss is read in d4's setup tick and d4's in d5's, so a
+# log cleared after them would hold only d5's tick, and a revert for d3 or d4 would pass this count.
+rm -f "$FIX/fired.log"
+attached_then_dropped "d3"; event d3 logged-out now
+attached_then_dropped "d4"; event d4 odd now
+attached_then_dropped "d5"                           # no transcript at all
+trigger
+chk "none of the three is reconnected" "$(fired)" "0"
+chk "logged out leaves the record" "$(in_record d3)" "no"
+chk "an unknown reason leaves the record" "$(in_record d4)" "no"
+grep -q "Remote Control: d3 lost it (logged-out" "$CLAUDE_CONFIG_DIR/quota-watch.log" \
+  && ok "logged out is named as such (it is told to the operator: run /login)" || bad "logged out not recognised"
+
+echo "== 8g2. every retry lands past rc-reconnect's 5-minute record (#474), not on its edge =="
+gaps_ok=$($PYBIN -c "
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location('w', sys.argv[1]); w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+resend = int(re.search(r'AIOS_RC_RESEND_SECS:-(\d+)', open(sys.argv[2]).read()).group(1))
+d = w.RC_RETRY_DELAYS
+print('yes' if all(b - a > resend + 30 for a, b in zip(d, d[1:])) else 'no %s vs %s' % (d, resend))
+" "$WATCH" "$SCRIPT")
+chk "default retry gaps exceed the resend window by a margin" "$gaps_ok" "yes"
+
+echo "== 8i2. a loss recorded BEFORE the session was last seen connected is history =="
+# A restart or resume under the same name, or a disconnect that left no record: the newest
+# loss in the transcript is then an old one the session already recovered from.
+attached_then_dropped "d9"; event d9 drop-unreach "2026-11-30T14:52:05.026Z"
+rm -f "$FIX/fired.log"; trigger
+chk "an old drop does not reconnect" "$(fired)" "0"
+chk "and the session leaves the record" "$(in_record d9)" "no"
+grep -q "Remote Control: d9 lost it (unknown: its last recorded loss predates" "$CLAUDE_CONFIG_DIR/quota-watch.log" \
+  && ok "the log says why" || bad "no 'predates' line for d9"
+
+echo "== 8j. a session that shows Remote Control is left alone, whatever its transcript says =="
+mksession "d6" "$LIVE_PID" "idle"; event d6 drop-unreach now
+rm -f "$FIX/fired.log"; trigger
+chk "connected: no reconnect" "$(fired)" "0"
+
+echo "== 8k. CONTROL: with every loss read as a drop, the deliberate one WOULD be reconnected =="
+attached_then_dropped "d7"; event d7 deliberate now
+rm -f "$FIX/fired.log"
+$PYBIN -c "
+import importlib.util, sys, datetime
+spec = importlib.util.spec_from_file_location('w', sys.argv[1])
+w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+w.last_rc_event = lambda path: ('drop', now, '')   # a fresh drop, whatever the transcript says
+w.reconnect_if_account_changed(sys.argv[1])
+" "$STUBDIR/_watch.py" 2>>"$FIX/trigger.err"
+if [ "$(fired)" -gt 0 ]; then ok "control: without the classification the deliberate session is reconnected"
+else bad "control did not reconnect -- 8h proves nothing"; fi
+
+echo "== 8l. the watcher's retry goes through rc-reconnect's record (#474) =="
+# A real rc-reconnect this time: a session sent the command 1 minute ago for this account
+# gets nothing new, however due the watcher's retry is.
+REALDIR="$FIX/real"; cp -R "$(dirname "$WATCH")" "$REALDIR"
+attached_then_dropped "d8"; event d8 drop-unreach now
+$PYBIN -c "
+import json,sys,time,hashlib
+email=json.load(open(sys.argv[2]))['oauthAccount']['emailAddress']
+json.dump({'d8':{'at':int(time.time())-60,'seat':hashlib.sha256(email.lower().encode()).hexdigest()[:16]}}, open(sys.argv[1],'w'))
+" "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json" "$CLAUDE_CONFIG_DIR/.claude.json"
+clear_reqs
+AIOS_RC_RESEND_SECS=300 $PYBIN -c "
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('w', sys.argv[1])
+w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+w.reconnect_if_account_changed(sys.argv[1])
+" "$REALDIR/_watch.py" 2>>"$FIX/trigger.err"
+for _ in 1 2 3 4 5 6 7 8; do grep -q "already  d8" "$CLAUDE_CONFIG_DIR/rc-reconnect.log" 2>/dev/null && break; sleep 1; done
+chk "no new request for a session sent the command a minute ago" "$(ls "$AIOS_HOME/spawn-inbox"/ | grep -c '^rc-reconnect-d8-' || true)" "0"
+grep -q "already  d8" "$CLAUDE_CONFIG_DIR/rc-reconnect.log" && ok "rc-reconnect reports it as already sent" || bad "no 'already' line in rc-reconnect.log"
+rm -f "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"
+for s in d1 d2 d3 d4 d5 d6 d7 d8 d9; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done
+clear_reqs
+
+mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
+echo "== 8m. a NEW session under a dropped session's name, between two ticks (#478) =="
+attached_then_dropped "r1"; event r1 drop-unreach now
+rm -f "$FIX/fired.log"; trigger; chk "probe: old r1 reconnected once" "$(fired)" "1"
+# r1 exits; a different session (new sessionId, never had Remote Control, own transcript
+# with no loss in it) takes the name before the next tick sees the exit
+$PYBIN -c "
+import json,sys
+json.dump({'name':'r1','pid':int(sys.argv[1]),'status':'idle','kind':'interactive','sessionId':'sid-r1-NEW'}, open(sys.argv[2],'w'))
+" "$LIVE_PID" "$CLAUDE_CONFIG_DIR/sessions/r1.json"
+echo '{"type":"user","message":{"role":"user","content":"hello"},"timestamp":"2026-12-06T19:00:00.000Z"}' > "$TX/sid-r1-NEW.jsonl"
+rm -f "$FIX/fired.log"; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
+chk "probe: the NEW r1 (never attached) is NOT reconnected" "$(fired)" "0"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/r1.json"; trigger; clear_reqs
 trigger   # learn both before the concurrency cases
 
 echo "== 9. CONCURRENCY: one change seen by 8 observers =="

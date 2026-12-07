@@ -45,7 +45,8 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # hooks/install/ -> root
 # Every connector, not a list of known ones (#349): provenance.py labels any mcp__ result that is not
 # a write, so the hook has to run for all of them. A list here meant a new connector's text was never

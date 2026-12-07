@@ -3,18 +3,18 @@ tags:
   - aios
   - command
   - monthly
-description: Compact previous month's logs — digest + zip snapshots and role logs
+description: Compact the logs of the month two back — digest + zip snapshots and role logs
 allowed-tools: mcp__obsidian__*, Bash(cd ~/aios && git:*), Bash(zip:*), Bash(rm:*), Bash(ls:*), Bash(mkdir:*), Read
-argument-hint: "[YYYY-MM] (optional — defaults to previous month)"
+argument-hint: "[YYYY-MM] (optional — defaults to the month two back, the newest one allowed)"
 ---
 
 # /compact — Monthly Log Compaction
 
-You are compacting the previous month's log files to keep the vault clean over time.
+You are compacting a past month's log files, by default the month two back, to keep the vault clean over time.
 
 ## When to use
 
-First of the month to digest + archive the previous month's snapshots and role logs. Frees up working memory while preserving the historical layer.
+First of the month, to digest + archive the snapshots and role logs of the month two back: on 1 April, February's. The previous month stays as it is for one more month. Frees up working memory while preserving the historical layer.
 
 
 ## How it works
@@ -28,8 +28,8 @@ Individual snapshot and role-log files accumulate daily. This command:
 
 > **Before executing:** Read `USER.md` → `## Command personalizations` → `### /compact` for any user overrides. Apply them to the steps below.
 
-1. **Determine target month**: If an argument is provided (e.g. `2026-02`), use that. Otherwise, default to the previous month.
-2. **Check eligibility**: Only compact months that are at least 1 month old. Never compact the current month or previous month (they're the rolling window for `/trace` and `/drift`).
+1. **Determine target month**: If an argument is provided (e.g. `2026-02`), use that. Otherwise, default to the month two back (any day in April: February), the newest month step 2 allows (#477).
+2. **Check eligibility**: Only compact a month two or more months back. Never compact the current month or previous month (they're the rolling window for `/trace` and `/drift`).
 3. **Compact observed snapshots**:
    a. List all files in `00 - notes/logs/observed-snapshots/{target-month}/`
    b. If no files exist, skip this section

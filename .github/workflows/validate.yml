@@ -1110,7 +1110,7 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
-      - name: the claude-identity helpers find their siblings when loaded through a file symlink
+      - name: every hook finds its siblings and its root when loaded through a file symlink
         # #446: abspath looked beside the link; realpath finds the real folder.
         run: bash tests/helpers-through-symlink.test.sh
 
@@ -1214,6 +1214,7 @@ jobs:
         run: bash tests/housekeeping-checks-that-cannot-fail.test.sh
       - name: /today's precondition and backup probes, and its carry rules
         # Both probes are extracted from today.md and run against temp vaults; the carry rules are anchored on the wording that removes each contradiction.
+        # A carried line that is not a checkbox is named by /today and expanded by /close-day, never skipped. (#504)
         run: bash tests/today-carries-and-probes.test.sh
       - name: /today re-reads the daily note before writing it
         # A write_note from the copy read in Message 1b replaces the whole note, losing any [x] or block another session added in between.
@@ -1696,6 +1697,13 @@ jobs:
         # Two ingests at once shared /tmp/ingest-source.md, so one could file the other's source. (#297)
         run: bash tests/ingest-temp-paths.test.sh
 
+      - name: an Intel Mac is not routed to the Apple-Silicon-only transcriber
+        # transcribe.py runs mlx-whisper (arm64 only); /aios:ingest sent every Mac to it and the
+        # script answered an Intel Mac with a pip install that cannot succeed. (#487)
+        # On Apple Silicon with no hooks/.venv, the hint prints the whole install and its
+        # first step runs as printed; watch-video passes --language. (#503)
+        run: bash tests/transcribe-apple-silicon-only.test.sh
+
       - name: rotation notifies once per capped stretch, not every 5 minutes
         # With every account capped and the machine idle, each decline used to log and notify. (#298)
         run: bash tests/quota-decline-once.test.sh
@@ -2120,6 +2128,12 @@ jobs:
         # is the only thing standing between it and every Windows operator.
         run: python3 tests/lint-windows-stdout.py
 
+      - name: every hook locates itself through a file symlink
+        # abspath(__file__) looks beside a symlinked hook, so its sibling imports fail or its
+        # root is the link's folder (#446, #464). Fixed by hand in 36 places over two releases;
+        # this lint is what keeps a new one from coming back.
+        run: python3 tests/lint-file-self-locate.py
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
@@ -2205,6 +2219,14 @@ jobs:
         # mornings in a row. A message naming the WRONG cause is worse than a generic one:
         # a generic message makes you look, a wrong specific one makes you work.
         run: bash tests/pipeline-executor-status.test.sh
+
+      - name: Slack in the daily plan says what is true for the operator's token type
+        # #479. The Slack readers assumed a browser session token, where conversations.list
+        # carries `unread_count`. A Slack app's user token answers the same call with no such
+        # field, so /today printed "No unread conversations." over real unreads. The list was
+        # also read one page deep, and public channels never joined were read as monitored.
+        # Every Slack response is fabricated: no network, no token.
+        run: bash tests/pipeline-executor-slack.test.sh
 
       - name: calendar times render in the operator's timezone, not the wire format
         # Google returns an owned calendar's start time with a local offset and a SUBSCRIBED

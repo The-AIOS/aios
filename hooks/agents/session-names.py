@@ -116,7 +116,8 @@ def brief_of(prompt):
 
 def origin_of(prompt):
     try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "context"))
+        # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))), "context"))
         import bus_log
         return "inbox" if bus_log.is_bus_prompt(prompt) else "typed"
     except Exception:

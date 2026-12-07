@@ -160,6 +160,50 @@ run CLAUDE_CONFIG_DIR="$ISO" -- switch --capture > "$S/out" 2>&1; rc=$?
   && ok "no item → refused, nothing saved, and the error names the item" \
   || no "missing item → exit $rc" "$(cat "$S/out")"
 
+echo "-- 6. a .claude.json holding a non-ASCII character is read as UTF-8 (#495) --"
+# On Windows, Python's default text encoding is the ANSI code page (cp1252), and Claude Code writes
+# characters such as ❯ (E2 9D AF) into .claude.json over time: every bare open() of it then crashed
+# with UnicodeDecodeError. CI has no cp1252 runner, so Python is told to turn any text open() that
+# relies on the default into an error (EncodingWarning, Python 3.10+): the same open() that fails on
+# Windows fails here, on any machine.
+U8=(PYTHONWARNDEFAULTENCODING=1 "PYTHONWARNINGS=error::EncodingWarning:__main__")
+printf '{"x": "\342\235\257"}' > "$S/probe.json"
+if env "${U8[@]}" python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$S/probe.json" >/dev/null 2>&1; then
+  echo "  skip (this Python has no EncodingWarning: 3.10+ needed for the case below)"
+else
+  ok "control: under this setting a bare open() of the file fails, as it does on Windows"
+  u8fixture() {  # $1 = the account .claude.json names; the file holds ❯ and ë, as UTF-8 bytes
+    python3 - "$S/home/.claude.json" "$1" <<'PY2'
+import json, sys
+d = {"oauthAccount": {"emailAddress": sys.argv[2], "displayName": "Zo\u00eb \u276f"},
+     "userID": "uid-" + sys.argv[2][0], "projects": {"C:/Users/Zo\u00eb/\u276f": {"keep": "me"}}}
+open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False))
+PY2
+  }
+  fixture; u8fixture "$A"
+  grep -c "$(printf '\342\235\257')" "$S/home/.claude.json" >/dev/null || no "fixture: .claude.json does not hold ❯ as UTF-8"
+  out=$(run "${U8[@]}" -- whoami 2>&1); rc=$?
+  [ "$rc" = 0 ] && printf '%s' "$out" | grep -q "$A" && ok "whoami reads it" || no "whoami → exit $rc" "$out"
+  run "${U8[@]}" -- switch --capture > "$S/out" 2>&1; rc=$?
+  [ "$rc" = 0 ] && python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1], encoding="utf-8"))["displayName"] != "Zo\u00eb \u276f")' \
+      "$S/home/.claude/identities/$A/oauthAccount.json" 2>/dev/null \
+    && ok "capture reads it and saves the account with its name intact" || no "capture → exit $rc" "$(cat "$S/out")"
+  u8fixture "$B"; cp "$S/kc/$SUFFIXED" "$S/kc/Claude Code-credentials"
+  run "${U8[@]}" -- switch --capture > "$S/out" 2>&1 || no "capture of B" "$(cat "$S/out")"
+  run "${U8[@]}" -- switch "$A" > "$S/out" 2>&1; rc=$?
+  [ "$rc" = 0 ] && python3 - "$S/home/.claude.json" "$A" <<'PY2' && ok "a switch validates, rewrites and keeps every character" || no "switch → exit $rc" "$(cat "$S/out")"
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(not (d["oauthAccount"]["emailAddress"] == sys.argv[2] and d["oauthAccount"]["displayName"] == "Zo\u00eb \u276f"
+              and d["projects"] == {"C:/Users/Zo\u00eb/\u276f": {"keep": "me"}}))
+PY2
+  [ -s "$S/home/.claude/swap-log.jsonl" ] && ok "the switch is logged" || no "no swap-log line after the switch"
+fi
+# The class, for the whole file: every text open() in the Python it embeds names its encoding.
+bare=$(grep -nE '(^|[^._a-zA-Z])open\(|fdopen\(' "$I" | grep -v 'encoding' | grep -vE "['\"][rwa]?b['\"]")
+[ -z "$bare" ] && ok "every open() in claude-identity.sh names encoding=utf-8 (or reads bytes)" \
+  || no "an open() in claude-identity.sh relies on the platform's default encoding" "$bare"
+
 echo
 echo "claude-identity-isolated-capture: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
