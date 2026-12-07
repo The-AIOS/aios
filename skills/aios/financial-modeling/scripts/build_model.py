@@ -1,6 +1,6 @@
 """Build a founder's financial model (.xlsx, live formulas) from a business spec (JSON).
 
-    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python build_model.py spec.json out.xlsx
+    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python build_model.py spec.json out.xlsx
 
 The workbook follows the structure of a bottom-up venture model: one Assumptions tab
 holds every input (bold blue on yellow); every other tab is formulas fed by it, monthly

@@ -1,7 +1,7 @@
 """Regression tests for the financial-modeling generator.
 
     cd skills/aios/financial-modeling
-    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python tests/test_models.py
+    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python tests/test_models.py
 
 Builds every example spec and asserts behaviour from the evaluated workbook, without
 trusting the workbook's own Checks tab (which these tests also prove can fail).

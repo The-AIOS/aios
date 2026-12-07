@@ -11,8 +11,8 @@ It follows the Techstars financial-modeling method for founders: revenue first, 
 
 ## Requirements
 
-- **`uv`**, already required by the framework. Every script here runs through `uv run --with openpyxl`, with `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache"` set as the commands below show.
-- **`openpyxl`**, one Python library. It writes `.xlsx` workbooks with live formulas, named inputs, sheet protection and charts, which the standard library cannot. `uv` fetches it on first use into the framework's own cache under `.aios-run/uv-cache` (gitignored); it is never installed system-wide, and nothing is fetched or run during `/aios:update`.
+- **`uv`**, already required by the framework. Every script here runs through `uv run --with openpyxl==3.1.5`, with `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache"` set as the commands below show.
+- **`openpyxl`** 3.1.5, one Python library, pinned to the version the tests pass with (raise the pin only after `tests/test_models.py` passes on the new one). It writes `.xlsx` workbooks with live formulas, named inputs, sheet protection and charts, which the standard library cannot. `uv` fetches it on first use into the framework's own cache under `.aios-run/uv-cache` (gitignored); it is never installed system-wide, and nothing is fetched or run during `/aios:update`.
 
 There is no requirements file: this block is the declaration.
 
@@ -116,8 +116,8 @@ Input ids are the names in the workbook with dots turned to underscores (`clinic
 
 ```bash
 cd skills/aios/financial-modeling/scripts
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python build_model.py <spec.json> <out.xlsx>
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python drive.py <out.xlsx>
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python build_model.py <spec.json> <out.xlsx>
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python drive.py <out.xlsx>
 ```
 
 `build_model.py` writes the workbook, then evaluates it and pastes the waterfall budget and the test drive as values. `drive.py` is the read-only report.
@@ -127,7 +127,7 @@ Tabs: README · Dashboard · Assumptions · Annual P&L · Annual Cash Flow · An
 ### 4. Verify (all must hold before anyone sees it)
 
 - `drive.py`: **0 formula errors, 0 hard-coded numbers in calculation tabs, and no check reading ERROR** (Checks overall = ALL CHECKS PASS, or PASS WITH WARNINGS). An ERROR means the math is broken: fix it before anything else. A WARNING (cash goes negative) means the math is sound and the plan has a problem: never hide it, never change the founder's plan to clear it; put it first in the report with the options (raise earlier, ramp slower, bridge).
-- If you changed any script: `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python skills/aios/financial-modeling/tests/test_models.py` (from the vault root) must print ALL PASS (it builds every example and proves the checks can fail).
+- If you changed any script: `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python skills/aios/financial-modeling/tests/test_models.py` (from the vault root) must print ALL PASS (it builds every example and proves the checks can fail).
 - **Read the numbers like an investor.** Year-5 revenue per customer and margins plausible for the shape? Unit economics computed by hand for one channel match the tab? Cash low point and its month make sense against the rounds?
 - **If the venture has a canon** (a brief or investor document the vault treats as the source of truth), check that the model's headline numbers (prices, round size and terms, the market figure, the adoption metric) match it, and list any line that disagrees for the founder to settle. Never quietly change either side.
 - **Positive control for the evaluator:** after importing to Google Sheets, read `Checks!B4` and the Annual Cash Flow year-5 ending cash through the Sheets API; both must equal the local report. If they differ, the local evaluator is wrong for this workbook: trust Google's numbers and fix the evaluator before relying on the test drive.
@@ -152,7 +152,7 @@ When the month's books close (about 90 minutes):
 
 1. **Duplicate first.** Google Sheets: copy the file in Drive as `<name> — before <Month YYYY>`; .xlsx: write a new file.
 2. **Reconcile.** Put the actuals next to the model's month and fix assumptions, never outputs, until the gaps are small:
-   `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python monthly_update.py model.xlsx --month K --compare --set <input>=<value> ... --actual <row>=<value> ...`
+   `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python monthly_update.py model.xlsx --month K --compare --set <input>=<value> ... --actual <row>=<value> ...`
 3. **Record.** `... --out model-mK.xlsx` with the same `--set` and `--actual` flags: types the actuals over the month's formulas (gray), appends a waterfall row per metric (actuals left, red when below budget; new forecast right), reruns the test drive.
 4. **On a Google Sheet:** export it to .xlsx (`get_drive_file_download_url`, which keeps every edit the founder made), run steps 2–3 on the export, then replace the Sheet in place with the result (`update_drive_file`, same file ID). Google's version history is the "duplicate first": the month before is one click away.
 5. Tell the founder what changed and why in three lines: which assumptions were wrong, what the forecast now says, what the waterfall trend means.

@@ -73,7 +73,7 @@
 
 It follows the Techstars financial-modeling method for founders: revenue first, levers instead of growth rates, the founder builds it and knows it.
 
-**Action required:** none. Nothing runs on your machine during the update. The first model you build fetches one Python library, `openpyxl` (it writes `.xlsx` workbooks with formulas and charts; the standard library cannot), through `uv` into the framework's own cache under `.aios-run/uv-cache`, never system-wide.
+**Action required:** none. Nothing runs on your machine during the update. The first model you build fetches one Python library, `openpyxl` 3.1.5 (it writes `.xlsx` workbooks with formulas and charts; the standard library cannot), through `uv` into the framework's own cache under `.aios-run/uv-cache`, never system-wide.
 
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 

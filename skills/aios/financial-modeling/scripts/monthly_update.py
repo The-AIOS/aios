@@ -2,12 +2,12 @@
 
 Reconcile first (nothing is saved; repeat until the model reproduces the month):
 
-    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python monthly_update.py model.xlsx --month 3 --compare \\
+    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python monthly_update.py model.xlsx --month 3 --compare \\
         --set clinics.churn=0.018 --actual clinics.google.new=11 --actual pl.rev=24100
 
 Then record (writes a NEW file; the old one is the previous version, never overwritten):
 
-    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl python monthly_update.py model.xlsx --month 3 --out model-m03.xlsx \\
+    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python monthly_update.py model.xlsx --month 3 --out model-m03.xlsx \\
         --set clinics.churn=0.018 --actual clinics.google.new=11 --actual clinics.sub.rev=21500 ...
 
 --set    an assumption id (see the hidden _rows tab, kind=input) = new value. Yearly

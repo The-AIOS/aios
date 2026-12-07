@@ -25,7 +25,7 @@ Install this bundle if you run a business, handle invoicing, deal with contracts
 - **Google Workspace MCP** — for sheets, docs, sometimes Gmail (invoice follow-ups)
 - **Obsidian MCP** — to read finance project notes
 - **PDF Generator** — to export polished reports
-- **`uv`** (already required by the framework) — `financial-modeler` builds workbooks with `uv run --with openpyxl`
+- **`uv`** (already required by the framework) — `financial-modeler` builds workbooks with `uv run --with openpyxl==3.1.5`
 
 ## Important note
 
