@@ -266,6 +266,11 @@ python3 -c 'import json,sys; c=json.loads(sys.argv[1])["calls"]; sys.exit(not (c
 r=$(win 'a&b')
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d["calls"]==[] and "nothing changed" in d["out"] and "a&b" not in d["out"]))' "$r" \
   && ok "a value cmd.exe would rewrite (&): refused before the remove, nothing changed, the value not printed" || no "metacharacter on a .cmd: $r"
+for v in $'line\nbreak' $'carriage\rreturn'; do
+  r=$(win "$v")
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d["calls"]==[] and "line break" in d["out"] and "break" not in d["out"].replace("line break","") and "return" not in d["out"]))' "$r" \
+    && ok "a value holding a line break (${v//[$'\r\n']/␤}): refused before the remove, nothing changed, the value not printed" || no "a line break on a .cmd went through: $r"
+done
 
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"
 [ "$FAIL" = 0 ]
