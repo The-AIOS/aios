@@ -442,12 +442,24 @@ import json, sys
 try:
     o = json.loads(sys.stdin.read())
     o = (o.get("claudeAiOauth") or o) if isinstance(o, dict) else {}
-    with open(sys.argv[1], encoding="utf-8") as f:
-        acct = json.load(f).get("oauthAccount") or {}
 except Exception:
-    sys.exit(0)
+    o = {}   # a malformed credential was already refused above, by its token state
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+    acct = (d.get("oauthAccount") if isinstance(d, dict) else None) or {}
+    if not isinstance(acct, dict):
+        raise ValueError
+except Exception:
+    print("UNREADABLE"); sys.exit(0)
 print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and acct.get(k) and o.get(k) != acct.get(k)))
 ' "$CLAUDE_JSON")
+  if [ "$owner" = UNREADABLE ]; then
+    # Whose account the credential is cannot be checked: an explicit --capture does not guess.
+    [ "$guard" = guard ] && die "refusing to capture $email: $CLAUDE_JSON could not be read as JSON, so the credential in $(cred_source) cannot be checked against its account. Nothing was saved."
+    echo "${YELLOW}warning:${RESET} $CLAUDE_JSON could not be read as JSON, so the credential's account cannot be checked; $email's saved identity was left as it is." >&2
+    return 0
+  fi
   if [ -n "$owner" ]; then
     local why="the credential in $(cred_source) is not $email's: its ${owner// / and } differ(s) from the oauthAccount in $CLAUDE_JSON. A Claude Code session still open on another account renews its token and writes it back there."
     [ "$guard" = guard ] && die "refusing to capture $email: $why

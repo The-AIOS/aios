@@ -342,6 +342,27 @@ seat_u "$B" uB orgB "$(cred uB orgB)"
 sw --capture >/dev/null 2>&1 && grep -F '"accountUuid":"uB"' "$H/.claude/identities/$B/keychain.json" >/dev/null && ok "CONTROL: B's own credential captures" || no "refused B's own credential" ""
 seat_u "$B" uB orgB "$(good)"
 sw --capture >/dev/null 2>&1 && ok "CONTROL: a credential without ids captures as before" || no "a credential without ids was refused" ""
+# .claude.json rewritten between the email read and the check (Claude Code saves it often): the account
+# cannot be checked, so an explicit --capture refuses rather than guess. The credential read is the hook:
+# `security` on the Keychain backend, `cat` of .credentials.json on the file backend.
+sandbox; capture "$B" "$(good)"; seat_u "$B" uB orgB "$(cred uB orgB)"
+before="$(cat "$H/.claude/identities/$B/keychain.json")"
+REALCAT=$(command -v cat)
+printf '#!/bin/sh
+case "$1" in *.credentials.json) printf "{not json" > "%s/.claude.json" ;; esac
+exec %s "$@"
+' "$H" "$REALCAT" > "$H/bin/cat"
+mv "$H/bin/security" "$H/bin/security.real"
+printf '#!/bin/sh
+[ "$1" = find-generic-password ] && printf "{not json" > "%s/.claude.json"
+exec "%s/bin/security.real" "$@"
+' "$H" "$H" > "$H/bin/security"
+chmod +x "$H/bin/cat" "$H/bin/security"
+out="$(sw --capture 2>&1)"; rc=$?
+rm -f "$H/bin/cat"
+[ "$rc" -ne 0 ] && has "an unreadable .claude.json at the check: --capture refuses" "could not be read as JSON" "$out" || no "captured without checking the account" "$out"
+[ "$("$REALCAT" "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and nothing was saved" || no "saved while .claude.json was unreadable" ""
+hasnt "and prints no token" "$SECRET" "$out"
 
 echo
 echo "-- $PASS passed, $FAIL failed --"
