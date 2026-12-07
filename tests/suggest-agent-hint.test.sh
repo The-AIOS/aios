@@ -13,7 +13,7 @@ echo "suggest-agent-hint"
 T=$(mktemp -d "${TMPDIR:-/tmp}/sah.XXXXXX")
 hint(){ # prompt [transcript] [cwd] -> agent name or "-"
   python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1],"transcript_path":sys.argv[2],"cwd":sys.argv[3]}))' "$1" "${2:-/nonexistent}" "${3:-$ROOT}" \
-    | env -u CLAUDE_AGENT_NAME -u CLAUDE_CODE_ENTRYPOINT AIOS_ROOT="$ROOT" python3 "$H" | python3 -c 'import sys,re;t=sys.stdin.read();m=re.search(r"`([a-z0-9-]+)` agent",t);print(m.group(1) if m else "-")'
+    | env -u CLAUDE_AGENT_NAME -u CLAUDE_CODE_ENTRYPOINT AIOS_ROOT="$ROOT" AIOS_BUS_LOG=/nonexistent python3 "$H" | python3 -c 'import sys,re;t=sys.stdin.read();m=re.search(r"`([a-z0-9-]+)` agent",t);print(m.group(1) if m else "-")'
 }
 expect(){ got=$(hint "$1" "${3:-/nonexistent}"); [ "$got" = "$2" ] && ok "\"$1\" → $2" || no "\"$1\" → expected $2, got $got"; }
 
@@ -145,5 +145,17 @@ while IFS="$(printf '\t')" read -r want prompt; do
   [ "$got" = "$want" ] || { miss=$((miss+1)); echo "       miss: \"$prompt\" -> $got, want $want"; }
 done < "$SET"
 [ "$n" -ge 20 ] && [ "$miss" = 0 ] && ok "the prompt set: $n prompts, every one names its agent or stays silent" || no "the prompt set: $miss of $n missed"
+# A bus message with no signature line is known by its fingerprint in the bus log, as provenance knows it.
+BL=$(mktemp "${TMPDIR:-/tmp}/sah-bus.XXXXXX") || { echo "cannot create a temp file" >&2; exit 1; }; msg="please reconcile the bookkeeping and the bank statement for November"
+python3 - "$ROOT/hooks/context/bus_log.py" "$msg" "$BL" <<'PY'
+import importlib.util, json, sys, time
+s = importlib.util.spec_from_file_location("b", sys.argv[1]); b = importlib.util.module_from_spec(s); s.loader.exec_module(b)
+open(sys.argv[3], "w").write(json.dumps({"at": int(time.time()), "fp": b.fp(sys.argv[2])}) + "\n")
+PY
+got=$(python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1],"transcript_path":"/nonexistent","cwd":sys.argv[2]}))' "$msg" "$ROOT" \
+  | env -u CLAUDE_AGENT_NAME -u CLAUDE_CODE_ENTRYPOINT AIOS_ROOT="$ROOT" AIOS_BUS_LOG="$BL" python3 "$H")
+[ -z "$got" ] && ok "a bus message known only by its fingerprint: no hint" || no "a fingerprinted bus message got a hint: $got"
+[ "$(hint "$msg")" = accountant ] && ok "CONTROL: the same words typed by the operator are hinted" || no "the control text got no hint"
+rm -f "$BL"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

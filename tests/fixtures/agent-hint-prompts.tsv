@@ -22,3 +22,5 @@ security-engineer	run a threat model on the new upload endpoint before we ship i
 -	the job in hooks/pipeline/vault-backup.sh and pipeline-executor.py both passed on the branch
 -	From sarah@mini 17:16 Mon: assemble the release branches and merge the verdicted heads by Thursday
 -	Read /Users/op/.aios/bus-payloads/aios-canonical-1796686301226.md and follow the full instructions inside it
+-	<pasted_content id="a1">From aios-security@mini (17:47): reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a1">
+accountant	<pasted_content id="a2">reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a2">

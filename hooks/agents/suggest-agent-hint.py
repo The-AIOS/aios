@@ -62,6 +62,24 @@ NOT_EVIDENCE = re.compile(r"`[^`]*`|\b\w+://\S+|\S*[/\\]\S*|\b[\w.-]+\.[a-z0-9]{
 BUS = re.compile(r"^(?:from\s+[a-z0-9-]+@[a-z0-9-]+\b|read\s+\S*bus-payloads/\S+\s+and follow the full instructions)", re.I)
 
 
+# A long bus message arrives wrapped, as a paste: the signature sits inside the wrapper.
+PASTE = re.compile(r'\s*<pasted_content(?:\s+id="[^"]*")?>(.*?)</pasted_content(?:\s+id="[^"]*")?>\s*', re.S)
+
+
+def from_bus(prompt):
+    """True for a message another session sent: its signature or pointer line, also inside a paste
+    wrapper, or its fingerprint in the bus log hooks/context/bus_log.py keeps (as provenance decides)."""
+    inner = PASTE.sub(lambda m: " " + m.group(1) + " ", prompt).strip()
+    if BUS.match(prompt) or BUS.match(inner):
+        return True
+    try:
+        spec = importlib.util.spec_from_file_location("bus_log", os.path.join(HERE, "..", "context", "bus_log.py"))
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        return bool(mod.is_bus_prompt(prompt) or (inner != prompt and mod.is_bus_prompt(inner)))
+    except Exception:
+        return False
+
+
 def evidence(prompt):
     """The prompt's words that can say what work is wanted: lowercased, NOT_EVIDENCE removed."""
     return NOT_EVIDENCE.sub(" ", prompt).lower()
@@ -70,7 +88,7 @@ def evidence(prompt):
 def hint_for(prompt, agents, indexed):
     """The agent to name for a prompt, or None: main()'s decision without the session checks."""
     prompt = (prompt or "").strip()
-    if prompt.startswith("/") or BUS.match(prompt):
+    if prompt.startswith("/") or from_bus(prompt):
         return None
     words = evidence(prompt)
     if len(words.split()) < MIN_WORDS:
