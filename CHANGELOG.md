@@ -59,6 +59,17 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-07 — A long message from another session keeps its "delivered, not typed" label
+
+`hash: `
+
+> **What you can now do.** Rely on the provenance label for every message a session receives through the spawn inbox, long ones included.
+
+**A long inbox message lost its provenance label** (#192's Hook D). Claude Code hands a long typed prompt to its hooks wrapped as one pasted block (`<pasted_content id="…">…</pasted_content id="…">`), while the surface fingerprinted the text it typed, so the two never matched and the message read as the operator's own. `hooks/context/bus_log.py` now also matches the text inside that wrapper, only when the prompt is one such block and nothing else: words the operator types around a pasted text keep the prompt theirs. Its docstring also named `guard-outward-action.py` as its reader; that gate was replaced by `provenance.py` in October, and the docstring now says so.
+
+**Action required** — check each first; do only what applies:
+1. **A hook script changed** (`hooks/context/bus_log.py`, which `provenance.py` imports). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
