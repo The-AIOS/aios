@@ -2136,6 +2136,7 @@ jobs:
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
+        # It also reads the Python a hooks/ document shows (```python blocks, python3 - <<'PY' heredocs). (#512)
         run: python3 tests/lint-text-encoding.py
 
       - name: hooks/.gitattributes alone gives every hook script an LF checkout (it ships to vaults)
