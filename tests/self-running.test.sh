@@ -264,15 +264,27 @@ cat > "$H12/Library/LaunchAgents/com.aios.claude-quota-watch.plist" <<PL
 <key>ProgramArguments</key><array><string>/bin/bash</string><string>-c</string>
 <string>"\$HOME/aios/hooks/claude-identity/claude-identity.sh" watch</string></array></dict></plist>
 PL
-cat > "$H12/Library/LaunchAgents/com.example.other.plist" <<PL
+# A legacy or hand-made job under another label that runs a vault script counts (selected by what it runs).
+cat > "$H12/Library/LaunchAgents/com.example.legacy-watch.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>ProgramArguments</key><array><string>python3</string><string>$V/hooks/context/only-in-a-foreign-job.py</string></array></dict></plist>
+<plist version="1.0"><dict><key>ProgramArguments</key><array><string>python3</string><string>$(cd "$V" && pwd)/hooks/context/only-in-a-foreign-job.py</string></array></dict></plist>
 PL
+# Another vendor's job that runs nothing of the vault adds nothing, and its unreadable plist is skipped.
+cat > "$H12/Library/LaunchAgents/com.vendor.updater.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>ProgramArguments</key><array><string>/opt/vendor/bin/update</string><string>$V/hooks/context/unrelated-but-not-run</string></array></dict></plist>
+PL
+printf 'not a plist at all' > "$H12/Library/LaunchAgents/com.vendor.broken.plist"
 L=$(HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>"$T/err12")
 has "$L" hooks/claude-identity/claude-identity.sh && has "$L" hooks/claude-identity/_watch.py && ok "launchd agent com.aios.*: the script it runs, and what that loads, are in the class" || no "launchd job not followed: $(cat "$T/err12")"
 has "$L" hooks/claude-identity/rc-reconnect && ok "a sibling started by os.path.join(dirname(...), \"rc-reconnect\") is in the class" || no "rc-reconnect, started by a computed path, is missing"
 has "$L" hooks/claude-identity/other-tool && no "an extensionless sibling nothing names was pulled in" || ok "an extensionless sibling nothing names stays out"
-has "$L" hooks/context/only-in-a-foreign-job.py && no "another vendor's launchd job became a root" || ok "a launchd job not named com.aios.* is not a root"
+has "$L" hooks/context/only-in-a-foreign-job.py && ok "a job under another label that runs a vault script is a root (selected by what it runs)" || no "a legacy-labelled job running a vault script was missed"
+printf '%s' "$L" | grep -E 'unrelated|vendor' >/dev/null && no "a job that runs nothing of the vault added something" || ok "another vendor's job, and its unreadable plist, add nothing and hold nothing"
+printf 'garbage naming %s/hooks/claude-identity/claude-identity.sh' "$V" > "$H12/Library/LaunchAgents/com.example.corrupt-watch.plist"
+HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" >/dev/null 2>"$T/err12b"; rc=$?
+[ "$rc" = 3 ] && grep -F 'FAIL CLOSED' "$T/err12b" >/dev/null && ok "an unreadable job that names the vault fails closed (exit 3)" || no "an unreadable job naming the vault did not fail closed (rc=$rc)"
+rm -f "$H12/Library/LaunchAgents/com.example.corrupt-watch.plist"
 # The same watcher under systemd (Linux), from XDG_CONFIG_HOME.
 H13="$T/h13"; mkdir -p "$H13/cfg/systemd/user" "$H13/.claude"; cp "$T/home/.claude/settings.json" "$H13/.claude/settings.json"
 printf '[Service]\nExecStart=/usr/bin/env bash -c %s\n' "'\"\$HOME/aios/hooks/claude-identity/claude-identity.sh\" watch'" > "$H13/cfg/systemd/user/aios-claude-quota-watch.service"
@@ -282,20 +294,38 @@ has "$L" hooks/claude-identity/rc-reconnect && has "$L" hooks/claude-identity/cl
 L=$(python3 - "$H" "$V" "$T/home/.claude/settings.json" <<'PY3'
 import importlib.util, subprocess, sys
 spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
+real = subprocess.run
 class R:
     def __init__(s, out): s.stdout, s.returncode = out, 0
 def run(cmd, **k):
-    if "/XML" in cmd:
+    if cmd[0] != "schtasks":
+        return real(cmd, **k)
+    if "/XML" in cmd and "ONE" in cmd:
         # install-quota-watch.ps1's form: -lc '"<watcher>" watch >> $HOME/.claude/quota-watch-task.log 2>&1', XML-escaped
         return R('<Task><Actions><Exec><Command>C:\\Program Files\\Git\\bin\\bash.exe</Command>'
                  '<Arguments>-lc &apos;&quot;' + sys.argv[2] + '/hooks/claude-identity/claude-identity.sh&quot; watch &gt;&gt; $HOME/.claude/quota-watch-task.log 2&gt;&amp;1&apos;</Arguments></Exec></Actions></Task>')
-    return R('"\\AIOS Claude Quota Watch","N/A","Ready"\n"\\Microsoft\\Other","N/A","Ready"\n')
+    raise AssertionError("unexpected schtasks call: %r" % (cmd,))
 subprocess.run = run
 sr.sys.platform = "win32"
 print("\n".join(sr.the_class(sys.argv[2], [sys.argv[2]], [sys.argv[3]])))
 PY3
 )
-has "$L" hooks/claude-identity/rc-reconnect && ok "Windows scheduled task \\AIOS…: its command and arguments are a root" || no "Windows task not followed: $L"
+has "$L" hooks/claude-identity/rc-reconnect && ok "Windows scheduled task: its command and arguments are a root" || no "Windows task not followed: $L"
+L=$(python3 - "$H" "$V" "$T/home/.claude/settings.json" <<'PY4'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
+real = subprocess.run
+class R:
+    stdout, returncode = "", 1
+subprocess.run = lambda cmd, **k: R() if cmd[0] == "schtasks" else real(cmd, **k)
+sr.sys.platform = "win32"
+try:
+    sr.the_class(sys.argv[2], [sys.argv[2]], [sys.argv[3]]); print("NO-FAIL")
+except sr.FailClosed as e:
+    print("FAILCLOSED", e)
+PY4
+)
+case "$L" in FAILCLOSED*) ok "Windows: a scheduled-task listing that cannot be read fails closed" ;; *) no "Windows: a failed schtasks listing did not fail closed: $L" ;; esac
 # The real watcher in this repo, as its own launchd template installs it: rc-reconnect must be listed.
 H14="$T/h14"; mkdir -p "$H14/Library/LaunchAgents" "$H14/.claude"; printf '{}\n' > "$H14/.claude/settings.json"
 cp "$ROOT/hooks/claude-identity/com.aios.claude-quota-watch.plist" "$H14/Library/LaunchAgents/"
