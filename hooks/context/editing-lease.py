@@ -21,7 +21,9 @@ Lease contract 1, as the App writes it:
            may hand back either Unicode form)
 A lease is live when contract is the integer 1, pid is a positive integer, until is in the future
 but no more than a minute ahead (a far-future value is ignored), and (off Windows) the pid is running.
-On Windows the pid is not checked: os.kill(pid, 0) sends CTRL_C_EVENT there, so `until` decides.
+On Windows the pid is not checked, so `until` decides. Elsewhere it is checked through pid_alive in
+hooks/claude-identity/_fs.py (never a signal-0 probe, #303); if that helper cannot be imported the pid
+is taken as running and the hook fails open.
 
 "Windows" here means a native Windows Python (sys.platform "win32"). An msys or cygwin Python
 (sys.platform "msys" or "cygwin", e.g. Git Bash's python3 first on PATH) is not treated as Windows:
@@ -65,14 +67,21 @@ def lease_id(real_path, platform=sys.platform):
 
 def _pid_running(pid):
     if sys.platform.startswith("win"):
-        return True  # never signal a pid on Windows; `until` alone decides
+        return True  # the App and the RFC define it so: `until` alone decides on Windows
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True  # it exists, owned by someone else
-    return True
+        # The one liveness check the framework allows (#303), found relative to this script.
+        ident = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "claude-identity")
+        if ident not in sys.path:
+            sys.path.insert(0, ident)
+        from _fs import pid_alive
+    except Exception:
+        return True  # fail open: a missing or broken helper must not turn into a blocked write
+    try:
+        return bool(pid_alive(pid))
+    except (OverflowError, ValueError):
+        return False  # a pid beyond the platform's range is not a running process
+    except Exception:
+        return True
 
 
 def live_lease(path, now_ms=None):
