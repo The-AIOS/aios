@@ -13,7 +13,16 @@ import sys
 
 from openpyxl.utils import get_column_letter
 
-from xleval import Workbook, _Err
+from xleval import Workbook, _Err, is_formula
+
+
+def text_cell(ws, r, c, v):
+    """Write a value this report computed; a string is text, never a formula, even when a
+    label it quotes from the spec starts with "=". This module writes no formulas."""
+    cell = ws.cell(r, c, v)
+    if isinstance(v, str) and v.startswith("="):
+        cell.data_type = "s"
+    return cell
 
 FIRST_COL, MONTHS = 3, 60
 CALC_SHEETS = ["Acquisition", "Customers", "Team", "Monthly P&L", "Monthly Balance Sheet", "Monthly Cash Flow", "Funding by month", "Funding", "Dashboard",
@@ -67,7 +76,7 @@ class Ev:
     def errors(self):
         out = []
         for (sh, coord), raw in self.w.raw.items():
-            if isinstance(raw, str) and raw.startswith("="):
+            if is_formula(raw):
                 val = self.w.value(sh, coord)
                 if isinstance(val, _Err):
                     out.append(f"{sh}!{coord}: {val}")
@@ -249,7 +258,7 @@ def write_impact(wb, ev, per_input, feeds, fed_by):
             txt = ", ".join(srt(direct)) or "nothing yet"
             if later:
                 txt += "  →  then " + ", ".join(srt(later))
-            ws.cell(row, 11, txt).font = Font(italic=True, color="595959")
+            text_cell(ws, row, 11, txt).font = Font(italic=True, color="595959")
     for name in wb.sheetnames:
         if name in ("README", "Assumptions", "Checks", "Test Drive", "Waterfalls", "_rows"):
             continue
@@ -301,7 +310,7 @@ def write_test_drive(ws, base, rows, extra, money_fmt, stamp):
             read = "Hurts: protect against it."
         vals = [label, b["cash60"], m["cash60"], d, pct, m["low"], read]
         for i, v in enumerate(vals):
-            c = ws.cell(r, 1 + i, v)
+            c = text_cell(ws, r, 1 + i, v)
             if i in (1, 2, 3, 5):
                 c.number_format = money_fmt
             if i == 4:
@@ -326,7 +335,7 @@ def write_waterfall_row(ws, start_row, label, values, fmt, budget=None, actual_m
     r = start_row
     while ws.cell(r, 1).value not in (None, ""):
         r += 1
-    ws.cell(r, 1, label)
+    text_cell(ws, r, 1, label)
     for m, v in enumerate(values, 1):
         c = ws.cell(r, 1 + m, v)
         c.number_format = fmt

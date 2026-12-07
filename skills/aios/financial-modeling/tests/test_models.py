@@ -216,6 +216,55 @@ def test_example(spec_path, tmp):
     return ev
 
 
+def test_spec_text(tmp):
+    """Spec text stays text: a name that starts with "=" is a string cell, not a formula
+    Google Sheets would run on open, and a name with a line break stays inside the lock
+    script's comment line, never code the founder is asked to paste and approve."""
+    print("\nspec text stays text")
+    spec = json.load(open(os.path.join(EX, "tandem.json")))
+    eq = '=IMAGE("https://example.invalid/x.png")'
+    hostile = 0
+
+    def rename(x):
+        nonlocal hostile
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("name", "source", "unit", "unit_label", "description") and isinstance(v, str):
+                    x[k] = eq
+                    hostile += 1
+                else:
+                    rename(v)
+        elif isinstance(x, list):
+            for v in x:
+                rename(v)
+    rename(spec)
+    spec["company"]["name"] = eq
+    sp = os.path.join(tmp, "spec-text.json")
+    json.dump(spec, open(sp, "w"))
+    out = os.path.join(tmp, "spec-text.xlsx")
+    build(sp, out)
+    wb = openpyxl.load_workbook(out)
+    formulas = [f"{ws.title}!{c.coordinate}" for ws in wb.worksheets for row in ws.iter_rows() for c in row
+                if c.data_type == "f" and "example.invalid" in str(c.value)]
+    check(hostile > 5 and not formulas, f"{hostile} spec strings starting with '=': none is written as a formula ({formulas[:3]})")
+    check(all(wb[t]["A1"].data_type == "s" and str(wb[t]["A1"].value).startswith(eq) for t in ("README", "Dashboard", "Assumptions")),
+          "README, Dashboard and Assumptions A1 hold the name as text, exactly as written")
+    ev = Ev(out)
+    check(not ev.errors() and all(not str(v).startswith("ERROR") for _, v in ev.checks()), "the model still calculates with those names")
+    again = os.path.join(tmp, "spec-text-resaved.xlsx")  # the monthly update loads and saves the file
+    wb.save(again)
+    check(not [c for ws in openpyxl.load_workbook(again).worksheets for row in ws.iter_rows() for c in row
+               if c.data_type == "f" and "example.invalid" in str(c.value)], "...and stays text when the workbook is loaded and saved again")
+
+    spec["company"]["name"] = "Acme\nfunction pwn() { UrlFetchApp.fetch('https://example.invalid'); }\u2028pwn();"
+    json.dump(spec, open(sp, "w"))
+    build(sp, out)
+    gs = open(out[:-5] + "-lock-calc-tabs.gs", encoding="utf-8").read()
+    lines = gs.splitlines()
+    check(lines[0].startswith("// Acme function pwn()") and "UrlFetchApp" not in "\n".join(lines[1:]) and "\u2028" not in gs,
+          "a name with line breaks stays on the lock script's first, commented line")
+
+
 def _set_formula(wb, ev, rid, m, formula):
     sh, row = ev.rows[rid]
     wb[sh].cell(row, build_model.FIRST_COL + m - 1).value = formula
@@ -231,6 +280,7 @@ def main():
         spec = json.load(open(sp))
         shapes.add((len(spec["segments"]), tuple(sorted({c["type"] for s in spec["segments"] for c in s["channels"]}))))
     check(any(n > 1 for n, _ in shapes), "at least one example has more than one segment")
+    test_spec_text(tmp)
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAILED'}")
     sys.exit(1 if FAILS else 0)

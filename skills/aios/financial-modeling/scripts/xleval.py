@@ -62,6 +62,14 @@ def _nums(args):
     return [v for v in _flat(args) if isinstance(v, (int, float)) and not isinstance(v, bool)]
 
 
+class Text(str):
+    """A string cell whose text starts with "=": text the spec wrote, never a formula."""
+
+
+def is_formula(raw):
+    return isinstance(raw, str) and not isinstance(raw, Text) and raw.startswith("=")
+
+
 class Workbook:
     def __init__(self, path):
         self.wb = openpyxl.load_workbook(path, data_only=False)
@@ -76,6 +84,8 @@ class Workbook:
                     # array formulas; openpyxl hands those back as objects with .text
                     if hasattr(v, "text") and not isinstance(v, str):
                         v = v.text if str(v.text).startswith("=") else "=" + str(v.text)
+                    elif c.data_type == "s" and isinstance(v, str) and v.startswith("="):
+                        v = Text(v)
                     self.raw[(ws.title, c.coordinate)] = v
         self.code = {}
         self.cache = {}
@@ -102,7 +112,7 @@ class Workbook:
             v = self.overrides[key]
         else:
             raw = self.raw.get(key)
-            if isinstance(raw, str) and raw.startswith("="):
+            if is_formula(raw):
                 v = self._eval_formula(key, raw)
             elif isinstance(raw, _dt.datetime):
                 v = (raw.date() - _EPOCH).days
@@ -231,7 +241,7 @@ class Workbook:
     def dependents_graph(self):
         g = {}
         for (sh, coord), raw in self.raw.items():
-            if isinstance(raw, str) and raw.startswith("="):
+            if is_formula(raw):
                 for p in self.precedents(sh, raw):
                     g.setdefault(p, set()).add((sh, coord))
         return g

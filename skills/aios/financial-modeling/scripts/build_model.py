@@ -59,6 +59,33 @@ def q(sheet):
     return "'" + sheet.replace("'", "''") + "'"
 
 
+# Spec text (names, units, notes, sources) is the founder's words, or a document's, and is
+# never a formula. openpyxl stores any string that starts with "=" as a formula, so a spec
+# string that starts with "=" is marked when the spec is read (guard_spec), and text()
+# writes every marked cell back as a plain string before the workbook is saved.
+_SPEC_EQ = "\u2060"  # word joiner: invisible, and never part of a spec the agent writes
+
+
+def guard_spec(x):
+    if isinstance(x, str):
+        return _SPEC_EQ + x if x.startswith("=") else x
+    if isinstance(x, list):
+        return [guard_spec(v) for v in x]
+    if isinstance(x, dict):
+        return {k: guard_spec(v) for k, v in x.items()}
+    return x
+
+
+def text(wb):
+    """Every cell holding marked spec text becomes a string cell (data_type 's'), never a formula."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and _SPEC_EQ in c.value:
+                    c.value = c.value.replace(_SPEC_EQ, "")
+                    c.data_type = "s"
+
+
 class Model:
     def __init__(self, spec, known=None):
         # Two passes: pass 1 (known=None) lays out every tab and registers each row's
@@ -68,7 +95,7 @@ class Model:
         # capture a later segment's rows (the late-binding bug of a deferred write).
         self.known = known or {}
         self.dry = known is None
-        self.s = spec
+        self.s = spec = guard_spec(spec)
         self.wb = openpyxl.Workbook()
         self.wb.remove(self.wb.active)
         self.rows = {}  # id -> (sheet, row)
@@ -1294,6 +1321,7 @@ class Model:
         for ws in self.wb.worksheets:
             ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
         if out:
+            text(self.wb)
             self.wb.save(out)
 
 
@@ -1331,8 +1359,10 @@ function lockCalcTabs() {{
 def write_lock_script(wb, out, company):
     tabs = [ws.title for ws in wb.worksheets if ws.protection.sheet]
     path = out[:-5] + "-lock-calc-tabs.gs" if out.endswith(".xlsx") else out + "-lock-calc-tabs.gs"
-    with open(path, "w") as f:
-        f.write(LOCK_GS.format(name=company, tabs=json.dumps(tabs)))
+    # The name sits in a // comment: kept to one line, so no part of it can become code.
+    name = " ".join(str(company).split())
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(LOCK_GS.format(name=name, tabs=json.dumps(tabs)))
     return path
 
 
@@ -1384,6 +1414,7 @@ def main():
     write_test_drive(model.wb["Test Drive"], base, rows, extra, model.money, stamp)
     per_input, feeds, fed_by = impact_map(ev)
     write_impact(model.wb, ev, per_input, feeds, fed_by)
+    text(model.wb)
     model.wb.save(out)
     gs = write_lock_script(model.wb, out, spec["company"]["name"])
     print(f"built {out}")
