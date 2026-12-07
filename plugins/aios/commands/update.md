@@ -715,7 +715,7 @@ For each changed Tier 1 file (skipping held ones):
    fi
    ```
    For `marketplace.json`: apply the JSON union (its Tier-1 entry).
-   For **`mcps/_index.md`** the rule is **KEEP LOCAL AND REPORT, never merge and never overwrite.** A section-scoped splice was built and tested first and is deliberately *not* shipped: operators write wherever the point belongs — measured on a live vault, one addition sat in `## Bundling candidates` (which a splice carries) and another under `## Adding a new MCP` (which it silently dropped). Arbitrary prose in arbitrary sections has no mechanical merge, so the honest move is to protect the data and hand the human the delta:
+   For **`mcps/_index.md`** the rule is **KEEP LOCAL AND REPORT, never merge and never overwrite** — once the operator has written in it. A copy still equal to canonical's at the stored hash holds nothing of theirs, so it takes canonical's copy like any Tier-1 file (#485). A section-scoped splice was built and tested first and is deliberately *not* shipped: operators write wherever the point belongs — measured on a live vault, one addition sat in `## Bundling candidates` (which a splice carries) and another under `## Adding a new MCP` (which it silently dropped). Arbitrary prose in arbitrary sections has no mechanical merge, so the honest move is to protect the data and hand the human the delta:
 
    ```bash
    CLONE="/tmp/aios-update-check"; V="$HOME/aios"; F="mcps/_index.md"
@@ -730,10 +730,23 @@ For each changed Tier 1 file (skipping held ones):
    if [ ! -f "$V/$F" ]; then cp "$CLONE/$F" "$V/$F"                      # first sync — just take it
    elif diff -q "${SCR[@]}" "$V/$F" "$CLONE/$F" >/dev/null 2>&1; then :  # identical — nothing to do
    else
-     # DIVERGED. Never overwrite: this file is where CLAUDE.md § MCP Policy tells sessions to
-     # record bundling candidates, so the local copy holds operator content by design.
-     echo "mcps/_index.md diverged — KEPT YOUR VERSION. Canonical's changes, for you to fold in by hand:"
-     diff "${SCR[@]}" "$V/$F" "$CLONE/$F" | sed 's/^/    /'
+     # Untouched since the last sync: the local copy equals canonical's at {stored_hash} (line
+     # endings aside), so nothing of the operator's is in it and canonical's copy replaces it, as
+     # any Tier-1 file's would (#485). An unreachable baseline, or a compare that did not finish
+     # (diff exit 2), is not "untouched": it falls through to keep-and-report.
+     : > "$P/.idx-base"
+     git -C "$CLONE" cat-file -e "{stored_hash}:$F" 2>/dev/null \
+       && git -C "$CLONE" show "{stored_hash}:$F" 2>/dev/null > "$P/.idx-base"
+     if [ -s "$P/.idx-base" ] && diff -q "${SCR[@]}" "$V/$F" "$P/.idx-base" >/dev/null 2>&1; then
+       cp "$CLONE/$F" "$V/$F"
+       echo "mcps/_index.md: untouched since your last sync — took canonical's copy"
+     else
+       # DIVERGED. Never overwrite: this file is where CLAUDE.md § MCP Policy tells sessions to
+       # record bundling candidates, so the local copy holds operator content by design.
+       echo "mcps/_index.md diverged — KEPT YOUR VERSION. Canonical's changes, for you to fold in by hand:"
+       diff "${SCR[@]}" "$V/$F" "$CLONE/$F" | sed 's/^/    /'
+     fi
+     rm -f "$P/.idx-base"
    fi
    ```
 

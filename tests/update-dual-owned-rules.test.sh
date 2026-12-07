@@ -56,6 +56,34 @@ dupes=$(printf '%s\n' "$SEC" | grep -oE '([A-Z][^.]{15,120}\.)[[:space:]]+\1' | 
 [ -z "$dupes" ] && ok "no self-duplicated sentence in Step 2.7" \
   || { no "a sentence is duplicated onto itself" "the tell of an anchored replace whose new text re-stated the anchor"; printf '%s\n' "$dupes" | sed 's/^/       /'; }
 
+echo "-- 4. mcps/_index.md, run as written: untouched takes canonical's, edited is kept (#485) --"
+BLOCK=$(printf '%s\n' "$SEC" | awk '/For \*\*`mcps\/_index\.md`\*\*/{f=1} f&&/^   ```bash/{b=1;next} b&&/^   ```/{exit} b' | sed 's/^   //')
+[ -n "$BLOCK" ] && ok "the mcps/_index.md block extracted" || no "could not extract the mcps/_index.md block" ""
+T=$(mktemp -d "${TMPDIR:-/tmp}/dual.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+C="$T/clone"; mkdir -p "$C/mcps"; git -C "$C" init -q
+printf '# MCPs\n\n| a | 1 |\n\n## Bundling candidates\n' > "$C/mcps/_index.md"
+git -C "$C" add -A; git -C "$C" -c user.email=t@t -c user.name=t commit -qm base; OLD=$(git -C "$C" rev-parse HEAD)
+printf '# MCPs\n\n| a | 1 |\n| b | 2 (pinned) |\n\n## Bundling candidates\n' > "$C/mcps/_index.md"
+git -C "$C" -c user.email=t@t -c user.name=t commit -qam pin
+run_block(){ # run_block <home> <stored hash>
+  local b; b=$(printf '%s\n' "$BLOCK" | sed -e "s#^CLONE=\"/tmp/aios-update-check\"#CLONE=\"$C\"#" -e "s#{stored_hash}#$2#g")
+  HOME="$1" bash -c "$b" 2>&1
+}
+H1="$T/h1"; mkdir -p "$H1/aios/mcps"; git -C "$C" show "$OLD:mcps/_index.md" > "$H1/aios/mcps/_index.md"
+out=$(run_block "$H1" "$OLD")
+cmp -s "$H1/aios/mcps/_index.md" "$C/mcps/_index.md" && ok "untouched since the last sync: canonical's copy taken (the pinned row arrives)" || no "an untouched copy was kept: $out" ""
+case "$out" in *"took canonical's copy"*) ok "and it says so in one line" ;; *) no "no line says it took canonical's copy" "$out" ;; esac
+H2="$T/h2"; mkdir -p "$H2/aios/mcps"; git -C "$C" show "$OLD:mcps/_index.md" > "$H2/aios/mcps/_index.md"; printf -- '- my-mcp: a candidate\n' >> "$H2/aios/mcps/_index.md"; cp "$H2/aios/mcps/_index.md" "$T/mine"
+out=$(run_block "$H2" "$OLD")
+cmp -s "$H2/aios/mcps/_index.md" "$T/mine" && case "$out" in *"KEPT YOUR VERSION"*) true ;; *) false ;; esac && ok "edited by the operator: kept, with canonical's diff to fold in" || no "an edited copy was not kept and reported: $out" ""
+H3="$T/h3"; mkdir -p "$H3/aios/mcps"; git -C "$C" show "$OLD:mcps/_index.md" > "$H3/aios/mcps/_index.md"; cp "$H3/aios/mcps/_index.md" "$T/old"
+out=$(run_block "$H3" "initial")
+cmp -s "$H3/aios/mcps/_index.md" "$T/old" && case "$out" in *"KEPT YOUR VERSION"*) true ;; *) false ;; esac && ok "baseline unreachable: not read as untouched, kept and reported" || no "an unmeasured baseline replaced the file: $out" ""
+H4="$T/h4"; mkdir -p "$H4/aios/mcps"; git -C "$C" show "$OLD:mcps/_index.md" | sed 's/$/\r/' > "$H4/aios/mcps/_index.md"
+out=$(run_block "$H4" "$OLD")
+cmp -s "$H4/aios/mcps/_index.md" "$C/mcps/_index.md" && ok "untouched but CRLF (a Windows checkout): still untouched, canonical's copy taken" || no "CRLF read as an edit: $out" ""
+
 echo
 echo "-- $PASS passed, $FAIL failed --"
 [ "$FAIL" -eq 0 ]
