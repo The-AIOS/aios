@@ -131,6 +131,19 @@ else
   rm -rf "$FX"
 fi
 
+echo "── two machines, one operator (#492) ──"
+SK="$(dirname "$0")/../skills/aios/orchestration-ladder/SKILL.md"
+two() { awk '/^## Two machines, one operator$/{p=1;next} /^## /{p=0} p' "$DOC"; }
+for pat in '**1. Tell the two apart: `<name>@<machine>`.**' 'export GIT_AUTHOR_NAME="research@mini" GIT_COMMITTER_NAME="research@mini"' \
+           '**a host session cannot reach a laptop session**' 'the pull request review, the issue, the daily note; or to the operator' \
+           'Opening SSH from the host back to the main is not the fix' '**3. `@machine` is a label, not authentication.**' \
+           '**4. Reaching a test machine: a scoped key to one unprivileged account.**' 'prefix the key with `restrict`'; do
+  two | grep -F -- "$pat" >/dev/null && ok "two machines: $pat" || no "two machines: missing '$pat'" "FORTRESS.md § Two machines, one operator"
+done
+grep -F '**A `send` reaches only sessions on the same machine.**' "$SK" >/dev/null \
+  && ok "orchestration-ladder: a send reaches only sessions on the same machine" \
+  || no "orchestration-ladder does not say a send stays on its machine" "$SK"
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 [ "$FAIL" -eq 0 ]
