@@ -135,5 +135,15 @@ expectf "is all this yak shaving worth it today" -                            # 
 out=$(hintf "where are the launch codes kept these days")
 [ -z "$out" ] && ok "fixture: an agent name that could carry text is never printed" || no "a hostile name reached the context: $out"
 rm -rf "$T"
+# The prompt set (#332): real asks, the live misses and machine-written messages, each with the agent
+# it should name or "-". Every line runs through the hook as Claude Code calls it.
+SET="$ROOT/tests/fixtures/agent-hint-prompts.tsv"
+n=0; miss=0
+while IFS="$(printf '\t')" read -r want prompt; do
+  case "$want" in ''|\#*) continue ;; esac
+  n=$((n+1)); got=$(hint "$prompt")
+  [ "$got" = "$want" ] || { miss=$((miss+1)); echo "       miss: \"$prompt\" -> $got, want $want"; }
+done < "$SET"
+[ "$n" -ge 20 ] && [ "$miss" = 0 ] && ok "the prompt set: $n prompts, every one names its agent or stays silent" || no "the prompt set: $miss of $n missed"
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

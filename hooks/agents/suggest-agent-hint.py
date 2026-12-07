@@ -11,8 +11,9 @@ and pointing at the skill. The SKILL still decides: its rules (fits clearly, at 
 when two fit, INTENT.md's hats row) can say no, and a wrong suggestion is worse than none.
 
 Never blocks, never prints anything else, exits 0 on every path. Silent when: the prompt is short
-or a slash command, nothing matches, two agents tie, or the transcript's last wearing line already
-names the winner. Reads stdin as Claude Code's hook JSON ({"prompt", "transcript_path", ...}).
+or a slash command, another session sent it through the bus, nothing matches, two agents tie, or the
+transcript's last wearing line already names the winner. Code spans, URLs, paths and file names in a
+prompt are not evidence. Tuned against tests/fixtures/agent-hint-prompts.tsv (#332). Reads stdin as Claude Code's hook JSON ({"prompt", "transcript_path", ...}).
 """
 import importlib.util
 import json
@@ -43,13 +44,38 @@ MIN_WORDS = 4
 # Keywords too generic to name one agent on their own: they still count beside a specific one.
 WEAK = {"strategy", "review", "pitch", "scope", "terms", "framework", "report", "plan", "design",
         "research", "build", "offer", "deal", "content", "growth", "update", "analysis", "check",
-        "launch", "ship"}
+        "launch", "ship", "quote"}
 # Words that say nothing about the work. An agent with no index row brings terms from a file nobody
 # tuned (a mounted company's, say): a term made only of these, or of WEAK words, is dropped there.
 FILLER = {"the", "and", "for", "you", "your", "our", "with", "this", "that", "these", "those", "please",
           "help", "can", "could", "would", "need", "want", "make", "get", "use", "all", "any", "new",
           "now", "how", "what", "why", "who", "from", "into", "about", "some", "thing", "things", "work",
           "task", "something", "por", "para", "con", "que", "una", "los", "las", "del"}
+
+
+# Not evidence of what the operator wants done (#332): code spans, URLs, paths and file names name
+# things, not work, so "pipeline/resolve-tier" or "pipeline-executor.py" must not read as a CRM ask.
+NOT_EVIDENCE = re.compile(r"`[^`]*`|\b\w+://\S+|\S*[/\\]\S*|\b[\w.-]+\.[a-z0-9]{1,5}\b", re.I)
+# A message another session sent through the bus (signed `From <name>@<machine>`), or the pointer line
+# the surface types for a long one: a coordinator's instruction already names the work and the hat,
+# so a hint there is noise.
+BUS = re.compile(r"^(?:from\s+[a-z0-9-]+@[a-z0-9-]+\b|read\s+\S*bus-payloads/\S+\s+and follow the full instructions)", re.I)
+
+
+def evidence(prompt):
+    """The prompt's words that can say what work is wanted: lowercased, NOT_EVIDENCE removed."""
+    return NOT_EVIDENCE.sub(" ", prompt).lower()
+
+
+def hint_for(prompt, agents, indexed):
+    """The agent to name for a prompt, or None: main()'s decision without the session checks."""
+    prompt = (prompt or "").strip()
+    if prompt.startswith("/") or BUS.match(prompt):
+        return None
+    words = evidence(prompt)
+    if len(words.split()) < MIN_WORDS:
+        return None
+    return pick(words, agents, indexed)
 
 
 def _rule():
@@ -223,10 +249,7 @@ def main():
         return 0
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return 0
-    prompt = (data.get("prompt") or "").strip()
-    if prompt.startswith("/") or len(prompt.split()) < MIN_WORDS:
-        return 0
-    name = pick(prompt.lower(), *load_agents(ROOT))
+    name = hint_for(data.get("prompt"), *load_agents(ROOT))
     if not name or worn == name:
         return 0
     print(json.dumps({"hookSpecificOutput": {
