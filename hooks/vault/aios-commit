@@ -48,10 +48,15 @@ set -uo pipefail
 die(){ echo "aios-commit: $*" >&2; exit 1; }
 
 MSG=""; NO_PUSH=0; VAULT_MODE=0; PATHS=(); UNTRACK=(); EXECS=()
+addmsg(){ if [ -z "$MSG" ]; then MSG="$1"; elif [ -n "$1" ]; then MSG="$MSG
+
+$1"; fi; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    -m)   MSG="${2:-}"; shift 2 ;;
-    -m*)  MSG="${1#-m}"; shift ;;
+    # Repeated -m values are joined as paragraphs, as `git commit` does. Each -m used to
+    # overwrite the last, so `-m subject -m trailers` committed the trailers alone (#374).
+    -m)   addmsg "${2:-}"; shift 2 ;;
+    -m*)  addmsg "${1#-m}"; shift ;;
     --no-push) NO_PUSH=1; shift ;;
     --vault) VAULT_MODE=1; shift ;;
     # --untrack: record a path's REMOVAL from tracking while leaving the file on disk.
@@ -659,6 +664,15 @@ else
   # was blocked egress, and it promised a self-heal that cannot happen inside a
   # sandbox, because the next aios-commit is sandboxed too.
   case "$PUSH_ERR" in
+    *"would carry your vault's history"*)
+      # The vault's pre-push guard (#371): vault history goes only to aios.vaultRemote. Persistent
+      # until someone declares the remote, so say the step rather than promise a retry.
+      if [ -z "$(git config --get aios.vaultRemote 2>/dev/null)" ]; then
+        echo "aios-commit: push held — this vault's backup remote is not declared yet, so vault history is not sent anywhere. Run /aios:update with someone present (it declares a private remote), or say \"set up my vault backup\". $(git rev-parse --short HEAD) is committed locally." >&2
+      else
+        echo "aios-commit: push held — this remote is not the vault's declared backup (git config aios.vaultRemote). $(git rev-parse --short HEAD) is committed locally." >&2
+      fi
+      ;;
     *"peration not permitted"*|*"roxy"*"enied"* \
       |*"authentication method negotiation failed"*|*"Connection closed by UNKNOWN"*)
       # The last two are the SSH-through-a-sandbox-proxy signature. A sandboxed call

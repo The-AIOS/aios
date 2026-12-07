@@ -13,7 +13,9 @@ account in the list. Round-robin alternation. No "primary" / "come-home"
 semantics — those assumed a specific user topology (≥2 accounts + a
 preferred "home" account) that doesn't generalize across teammates.
 
-Thresholds (override via env):
+Thresholds and automatic rotation on/off: the stored setting in
+CONFIG_DIR/quota-rotation.json (`claude-identity.sh rotation [--set]`), overridden
+per window by the environment:
   CLAUDE_QUOTA_5H          rotate when 5h pct >= this (default 98)
   CLAUDE_QUOTA_7D          rotate when 7d pct >= this (default 98)
 
@@ -33,9 +35,10 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _accounts  # noqa: E402
-from _fs import blob_token_state, pid_alive as _pid_alive, seat_generation, write_json_atomic  # noqa: E402
+from _fs import (blob_token_state, claude_json_path, config_dir, pid_alive as _pid_alive,  # noqa: E402
+                 seat_generation, swap_marker_path, write_json_atomic)
 
 # Text read from files (vault headings, request payloads, names) carries "→", "—" and
 # accents. On a Windows console stdout/stderr default to cp1252, so print() raises
@@ -48,14 +51,13 @@ for _stream in (sys.stdout, sys.stderr):
             pass  # a wrapped or redirected stream that cannot be reconfigured
 
 
-HOME = os.path.expanduser("~")
 # Claude Code relocates its whole config tree when CLAUDE_CONFIG_DIR is set, and
 # the documented safe way to add a second account depends on that: log the new
 # account into an ISOLATED config dir and capture from there, so the live
 # credentials are never touched and no logout fires. Hard-coding ~/.claude here
 # would make the watcher read one account's state while the operator works in
 # another — silently, since every path would still resolve.
-CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+CONFIG_DIR = config_dir()   # the rule lives in _fs.py, shared with the status line
 CACHE = os.path.join(CONFIG_DIR, "rate-limit-cache.json")
 LOG = os.path.join(CONFIG_DIR, "quota-watch.log")
 SWAP_LOG = os.path.join(CONFIG_DIR, "swap-log.jsonl")
@@ -72,6 +74,11 @@ SEAT_BUSY = 75  # claude-identity.sh: another switch holds the seat lock, or the
 # nothing and got no error. Two declarations of one value is one too many; the
 # one the consumer reads is the only one that exists now.
 DEFAULT_THRESHOLD_PCT = 98
+# The surfaces (App, Glass) offer a one-click account swap this many points BEFORE the rotation
+# threshold, in each window: a heads-up while the operator can still choose, not a second rotator.
+# They read the result from `availability()` (`swap_offer_at`) and hold no number of their own, so
+# the threshold and the margin each live here once.
+SWAP_OFFER_MARGIN_PCT = 3
 
 
 def _threshold(name: str) -> tuple:
@@ -94,9 +101,153 @@ def _threshold(name: str) -> tuple:
     return v, "environment"
 
 
+# ── the stored rotation setting (#430) ───────────────────────────────────────
+# The operator's own numbers and the on/off switch, in one file the App and Glass edit through
+# `claude-identity.sh rotation --set` (this module is the only writer and the only reader). A FILE,
+# for the reason the pause is one: the statusLine, launchd, systemd and the Windows Scheduled Task
+# each run with their own environment, and a file under CONFIG_DIR is what all four see.
+#
+# Precedence, per field: a valid CLAUDE_QUOTA_5H / CLAUDE_QUOTA_7D, then the file, then the default.
+# The environment keeps its old range (1-100) and keeps winning, so a machine that set it behaves as
+# before whatever the file says. The file's range is narrower on purpose:
+#   - at most 98: at 100 the session is already throttled, and the swap comes too late;
+#   - at least 50: below that a busy day burns through every account before lunch. A floor, not a
+#     recommendation; the environment still reaches lower for whoever really means it.
+# A bad value (not a whole number, infinite, out of range, a broken file) is IGNORED field by field
+# and reported, never honoured: honouring it is how a typo turns rotation off for good.
+ROTATION_FILE = os.path.join(CONFIG_DIR, "quota-rotation.json")
+ROTATION_MIN_PCT = 50
+ROTATION_MAX_PCT = 98
+_ROTATION_FIELDS = (("five_hour", "CLAUDE_QUOTA_5H"), ("seven_day", "CLAUDE_QUOTA_7D"))
+
+
+def _read_rotation_file() -> tuple:
+    """(fields, problems). No file is no problem: ({}, [])."""
+    try:
+        with open(ROTATION_FILE, encoding="utf-8") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return {}, []
+    except Exception as e:
+        return {}, [f"{os.path.basename(ROTATION_FILE)} unreadable ({type(e).__name__})"]
+    try:
+        # json.loads reads the bare words Infinity and NaN as floats; _valid_file_pct refuses them field by field.
+        # Exception, not ValueError: a deeply nested file raises RecursionError, and nothing here may crash a tick.
+        data = json.loads(raw)
+    except Exception:
+        return {}, [f"{os.path.basename(ROTATION_FILE)} is not valid JSON"]
+    if not isinstance(data, dict):
+        return {}, [f"{os.path.basename(ROTATION_FILE)} is not a JSON object"]
+    return data, []
+
+
+def _valid_file_pct(raw) -> bool:
+    # bool is an int in Python: `true` must not read as 1 %.
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return False
+    if isinstance(raw, float) and (not math.isfinite(raw) or raw != int(raw)):
+        return False
+    return ROTATION_MIN_PCT <= int(raw) <= ROTATION_MAX_PCT
+
+
+def rotation_setting() -> dict:
+    """The rotation setting in force, and where each value comes from ("default", "file",
+    "environment"). `ignored` lists the stored values refused, `environment_ignored` the refused
+    overrides, in plain words."""
+    data, ignored = _read_rotation_file()
+    env_ignored = []
+    out = {}
+    for key, env in _ROTATION_FIELDS:
+        # The stored value is judged even when the environment wins, so a bad one is said now and not
+        # discovered the day the variable is removed.
+        stored = None
+        if key in data:
+            if _valid_file_pct(data[key]):
+                stored = int(data[key])
+            else:
+                ignored.append(f"{key}={json.dumps(data[key])} in {os.path.basename(ROTATION_FILE)} is not a whole number "
+                               f"from {ROTATION_MIN_PCT} to {ROTATION_MAX_PCT}")
+        v, src = _threshold(env)
+        if src == "environment":
+            out[key] = {"value": v, "source": "environment"}
+        else:
+            if src != "built-in default":  # set and rejected: say so, then fall back to the file
+                env_ignored.append(src.split("(", 1)[-1].rstrip(")"))
+            out[key] = {"value": stored, "source": "file"} if stored is not None else {"value": DEFAULT_THRESHOLD_PCT, "source": "default"}
+    # Only a literal JSON false turns rotation off. "false", 0 or null is a typo, and a typo must never
+    # leave the autopilot off: it is reported and rotation stays on.
+    enabled, esrc = True, "default"
+    if "enabled" in data:
+        if isinstance(data["enabled"], bool):
+            enabled, esrc = data["enabled"], "file"
+        else:
+            ignored.append(f"enabled={json.dumps(data['enabled'])} in {os.path.basename(ROTATION_FILE)} is not true or false")
+    out["enabled"] = {"value": enabled, "source": esrc}
+    out["min"], out["max"] = ROTATION_MIN_PCT, ROTATION_MAX_PCT
+    # Two lists, because only one can be fixed from a settings screen: `ignored` is what the stored file holds and
+    # `rotation --set` replaces; `environment_ignored` is a rejected CLAUDE_QUOTA_* override, which only its owner can fix.
+    out["ignored"] = ignored
+    out["environment_ignored"] = env_ignored
+    return out
+
+
 def thresholds() -> tuple:
     """(5h, 7d) rotation thresholds actually in force."""
-    return _threshold("CLAUDE_QUOTA_5H")[0], _threshold("CLAUDE_QUOTA_7D")[0]
+    s = rotation_setting()
+    return s["five_hour"]["value"], s["seven_day"]["value"]
+
+
+def rotation_set(args: list) -> int:
+    """`claude-identity.sh rotation --set 5h=N 7d=N on|off`: the one writer of ROTATION_FILE.
+    Validates everything before writing anything, keeps the fields it was not asked to change
+    (valid ones only), and publishes the file atomically. Prints the setting now in force."""
+    want = {}
+    for a in args:
+        k, _, v = a.partition("=")
+        k = k.strip().lower()
+        if a.strip().lower() in ("on", "off"):
+            if "enabled" in want:
+                sys.stderr.write("rotation --set: on/off given twice. Nothing written.\n")
+                return 2
+            want["enabled"] = a.strip().lower() == "on"
+            continue
+        key = {"5h": "five_hour", "7d": "seven_day"}.get(k)
+        if not key or not re.fullmatch(r"\d{1,3}", v.strip()) or not ROTATION_MIN_PCT <= int(v) <= ROTATION_MAX_PCT:
+            sys.stderr.write(f"rotation --set: {a!r} is not 5h=N, 7d=N (N from {ROTATION_MIN_PCT} to {ROTATION_MAX_PCT}), on or off. Nothing written.\n")
+            return 2
+        if key in want:
+            sys.stderr.write(f"rotation --set: {k} given twice. Nothing written.\n")
+            return 2
+        want[key] = int(v)
+    if not want:
+        sys.stderr.write("rotation --set: nothing to set. Use 5h=N, 7d=N, on or off.\n")
+        return 2
+    data, _ = _read_rotation_file()
+    # Keys this version does not know are kept as they are, so a newer field is not wiped by an older writer.
+    known = {k for k, _e in _ROTATION_FIELDS} | {"enabled"}
+    keep = {k: v for k, v in data.items() if k not in known}
+    for key, _env in _ROTATION_FIELDS:
+        if key in data and _valid_file_pct(data[key]):
+            keep[key] = int(data[key])
+    if isinstance(data.get("enabled"), bool):
+        keep["enabled"] = data["enabled"]
+    keep.update(want)
+    try:
+        write_json_atomic(ROTATION_FILE, keep)
+    except OSError as e:
+        sys.stderr.write(f"rotation --set: could not write {ROTATION_FILE}: {e}\n")
+        return 1
+    s = rotation_setting()
+    for key, env in _ROTATION_FIELDS:
+        if key in want and s[key]["source"] == "environment":
+            sys.stderr.write(f"note: {env} is set in this environment and wins over the stored {want[key]}.\n")
+    print(json.dumps(s))
+    return 0
+
+
+def swap_offer_at(t5: int, t7: int) -> tuple:
+    """(5h, 7d) usage at which a surface offers the swap button: each threshold minus the margin, never below 1."""
+    return max(1, t5 - SWAP_OFFER_MARGIN_PCT), max(1, t7 - SWAP_OFFER_MARGIN_PCT)
 
 
 def _swap_log_tail(limit: int = 40) -> list:
@@ -201,20 +352,16 @@ def notify(msg: str) -> None:
 
 
 def _read_active_email() -> str:
-    """Read the post-swap active Anthropic account email from ~/.claude.json.
+    """Read the post-swap active Anthropic account email from .claude.json.
     Used to fill the swap-notification marker's `to` field — the cache still
     has the OLD email at this point (it was the trigger). Empty string on any
     error so the marker write doesn't crash the watch tick."""
-    # Same beside-or-inside rule as the other components: .claude.json sits next
-    # to the config dir normally and inside it when relocated.
-    for p in (os.path.join(CONFIG_DIR, ".claude.json"),
-              os.path.join(HOME, ".claude.json")):
-        try:
-            with open(p, encoding="utf-8") as f:
-                return json.load(f).get("oauthAccount", {}).get("emailAddress", "")
-        except Exception:
-            continue
-    return ""
+    # The same beside-or-inside rule as every other component (_fs.claude_json_path).
+    try:
+        with open(claude_json_path(), encoding="utf-8") as f:
+            return json.load(f).get("oauthAccount", {}).get("emailAddress", "")
+    except Exception:
+        return ""
 
 
 # ── did the live session actually adopt the swap? ───────────────────────────
@@ -478,7 +625,14 @@ def availability(current: str) -> list:
     0%. Then the order of the checks: an expired login ends at a login screen whatever
     the usage is, so it wins over a cap. Dates come from the stored state, then from
     the last reading, so an account unused for weeks is still read correctly."""
-    t5, t7 = thresholds()
+    setting = rotation_setting()
+    t5, t7 = setting["five_hour"]["value"], setting["seven_day"]["value"]
+    o5, o7 = swap_offer_at(t5, t7)
+    # The pause is global, like the thresholds; repeated on every row because the answer is a list and the
+    # surfaces' parser refuses any other shape. A pause still being written (an empty marker seconds old) is
+    # not reported as one: it would only make a button flicker.
+    paused = paused_until()
+    paused = None if (not paused or PAUSE_WRITING) else int(paused)
     stored = _accounts.stored_state()
     now = time.time()
     rows = []
@@ -534,6 +688,13 @@ def availability(current: str) -> list:
             "weekly_renews_at": renews, "weekly_renewed_since_reading": renewed,
             "refresh_expires_at": expires, "refresh_expires_source": source,
             "reading_recorded_at": reading.get("recorded_at"),
+            "rotate_at": {"five_hour": t5, "seven_day": t7},
+            "swap_offer_at": {"five_hour": o5, "seven_day": o7},
+            "rotation_paused_until": paused,
+            # The stored setting, with where each value comes from, for the surfaces' settings screen.
+            # Its presence is also how a surface knows this framework has `claude-identity.sh rotation`:
+            # it offers the editor only then, and never sends an older framework a command it lacks.
+            "rotation_setting": setting,
         })
     return rows
 
@@ -832,7 +993,9 @@ def paused_until() -> float:
             until = datetime.fromisoformat(raw).timestamp()
         except Exception:
             until = 0.0
-    if until <= time.time():
+    # `float()` also reads "inf", "nan" and "1e400": none is a date. An infinite marker would pause the
+    # autopilot forever, the one thing a malformed marker must never do, so they are malformed too.
+    if not math.isfinite(until) or until <= time.time():
         return 0
     return until
 
@@ -857,15 +1020,117 @@ RC_LOG = os.path.join(CONFIG_DIR, "rc-reconnect.log")
 # ever sent once the registry shows the drop.
 RC_WAIT_DROP_SECS = 90
 
+# ── drops WITHOUT an account change (#478, #475) ─────────────────────────────
+# Remote Control also goes when the server drops it: "could not reach the Remote Control
+# server for about 30 minutes", or an HTTP 404 hours after an account change for a session
+# that did not notice the change in time. Those sessions are reconnected. One the operator
+# disconnected from the panel is not. The session's own transcript tells them apart, and
+# it is the only place that does (the registry just loses bridgeSessionId either way):
+#   a drop      `system`/`informational` "Remote Control disconnected — <reason>"
+#   deliberate  `system`/`local_command` whose output is "Remote Control disconnected."
+# Measured across every transcript on one machine: 587 account changes, 40 HTTP 404,
+# 11 unreachable, 1 "OAuth token unavailable"; 2 deliberate. Logged out is not
+# reconnected: in that state /remote-control answers "Unknown command". A reason not
+# listed here is unknown and is NOT reconnected, so a change in Claude Code's wording
+# stops reconnects rather than undoing a deliberate disconnect.
+RC_RETRY_FILE = os.path.join(CONFIG_DIR, "rc-reconnect.retry.json")
+PROJECTS_DIR = os.path.join(CONFIG_DIR, "projects")
+# After the drop is first seen; then give up on that drop. The second try is 6 minutes on,
+# not 5: rc-reconnect skips a session it sent the command less than 300 s ago (#474), and a
+# try at +300 s lands on that edge, where it would count as a try without sending anything.
+RC_RETRY_DELAYS = (0, 360, 900, 3600)
+# A loss recorded BEFORE the last tick that saw the session connected is history, not why it
+# is disconnected now (a restart or resume under the same name, a disconnect that left no
+# record). Only a loss after that moment, give or take the registry's lag, is acted on.
+RC_STALE_LOSS_SECS = 120
+RC_TAIL_BYTES = 262144                   # the last events are at the end; never read a whole transcript
+RC_DISCONNECTED = "Remote Control disconnected"
+RC_DROP_PREFIX = RC_DISCONNECTED + " — "
+RC_DROP_REASONS = ("could not reach the Remote Control server",
+                   "Remote Control server rejected the request",
+                   "signed-in claude.ai account or organization changed")
+RC_LOGGED_OUT = "OAuth token unavailable"
+RC_DELIBERATE = "<local-command-stdout>" + RC_DISCONNECTED + ".</local-command-stdout>"
 
-def session_states() -> tuple:
-    """(attached, unattached): names of LIVE sessions whose registry entry does / does not
-    show Remote Control (bridgeSessionId)."""
-    att, un = set(), set()
+
+def _retry_delays() -> tuple:
+    raw = os.environ.get("AIOS_RC_RETRY_DELAYS", "")   # the tests' clock, not an operator setting
+    try:
+        d = tuple(int(x) for x in raw.split(",")) if raw else ()
+    except ValueError:
+        d = ()
+    return d if d and all(x >= 0 for x in d) else RC_RETRY_DELAYS
+
+
+def transcript_path(session_id: str) -> str:
+    """The session's transcript, or "". The id comes from the registry; anything that is
+    not a plain id is refused rather than globbed."""
+    if not session_id or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+        return ""
+    import glob
+    hits = sorted(glob.glob(os.path.join(glob.escape(PROJECTS_DIR), "*", session_id + ".jsonl")),
+                  key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0)
+    return hits[-1] if hits else ""   # the one written last, should the id sit in two project folders
+
+
+def _iso_epoch(ts: str):
+    """Epoch seconds of a transcript timestamp ("2026-11-30T14:52:05.026Z"), or None."""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return None
+
+
+def last_rc_event(path: str) -> tuple:
+    """(kind, key, detail) for the newest Remote Control loss in the transcript's tail:
+    kind "drop" | "deliberate" | "logged-out" | "unknown"; key is that record's timestamp
+    ("" when none was found). Our own reconnect attempts are not losses and are skipped."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - RC_TAIL_BYTES))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return "unknown", "", "transcript unreadable"
+    for raw in reversed(lines):
+        if RC_DISCONNECTED not in raw:
+            continue
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue   # the tail's first line is usually cut
+        c = d.get("content")
+        if d.get("type") != "system" or not isinstance(c, str):
+            continue
+        ts = str(d.get("timestamp") or "")
+        if d.get("subtype") == "local_command" and RC_DELIBERATE in c:
+            return "deliberate", ts, "disconnected from the panel"
+        if d.get("subtype") == "informational" and c.startswith(RC_DROP_PREFIX):
+            reason = c[len(RC_DROP_PREFIX):]
+            if reason.startswith(RC_LOGGED_OUT):
+                return "logged-out", ts, reason
+            if reason.startswith(RC_DROP_REASONS):
+                return "drop", ts, reason
+            return "unknown", ts, reason
+    return "unknown", "", "no Remote Control loss in the transcript"
+
+
+def _load_json(path: str) -> dict:
+    try:
+        d = json.load(open(path, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def live_sessions() -> dict:
+    """name -> registry entry, for LIVE sessions only."""
+    out = {}
     try:
         names = os.listdir(SESSIONS_DIR)
     except OSError:
-        return [], []
+        return out
     for fn in names:
         if not fn.endswith(".json"):
             continue
@@ -876,8 +1141,17 @@ def session_states() -> tuple:
         n = d.get("name")
         if not n or not _pid_alive(int(d.get("pid") or 0)):
             continue
-        (att if d.get("bridgeSessionId") else un).add(n)
-    return sorted(att), sorted(un - att)
+        if n not in out or d.get("bridgeSessionId"):
+            out[n] = d
+    return out
+
+
+def session_states() -> tuple:
+    """(attached, unattached): names of LIVE sessions whose registry entry does / does not
+    show Remote Control (bridgeSessionId)."""
+    live = live_sessions()
+    att = {n for n, d in live.items() if d.get("bridgeSessionId")}
+    return sorted(att), sorted(set(live) - att)
 
 
 def attached_sessions() -> list:
@@ -971,7 +1245,9 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
             email = ""
     if not email:
         return
-    now, dropped = session_states()
+    live = live_sessions()
+    now = sorted(n for n, d in live.items() if d.get("bridgeSessionId"))
+    dropped = sorted(set(live) - set(now))
 
     try:
         fd = os.open(RC_STATE_FILE, os.O_RDWR | os.O_CREAT, 0o600)
@@ -993,13 +1269,21 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
 
         if previous == email:
             # Same account: learn who has Remote Control. A live session that lost it
-            # while the account did NOT change was disconnected on purpose (the panel's
-            # "Disconnect this session") -- forget it, so a later swap does not undo that.
+            # while the account did NOT change is reconnected when its transcript shows a
+            # drop, and forgotten when it shows the operator's own disconnect (or nothing
+            # we recognise), so a later swap does not undo that either.
             for n in now:
                 rec[n] = stamp
-            for n in dropped:
-                rec.pop(n, None)
+            due = _drops_due(rec, {n: live[n] for n in dropped if n in rec}, stamp)
+            # A session that exited is not owed a reconnect either. Left in, it was counted
+            # "not in the registry" at the next change, and a new session taking the name
+            # would have been exposed although it never had Remote Control (#478).
+            for n in [n for n in rec if n not in live]:
+                rec.pop(n)
             save(rec)
+            if due:
+                _start_rc(self_path, due, 1, f"drop without an account change; re-attach {','.join(due)}",
+                          f"Remote Control dropped (not an account change) — re-attach started for {', '.join(due)}")
             return
         # Record BEFORE acting. If the fan-out fails we do not want the next
         # tick — seconds later — to try again forever; a missed reconnect is
@@ -1009,38 +1293,123 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
         os.write(fd, email.encode())
         targets = sorted(set(rec) | set(now))
         save({n: stamp for n in now})          # the new account starts its own record
+        _save_retry({})                        # drops counted on the old account are moot
         if not previous:
             return  # first run: adopt, do not act
 
         if not targets:
             log(f"account changed ({previous} -> {email}) — no session had Remote Control attached, nothing to re-attach")
             return
-        script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")
-        bash = _bash()
-        if not os.path.isfile(script) or not bash:
-            log(f"account changed to {email} — cannot run rc-reconnect (script {script}, bash {bash or 'not found'}), skipping")
-            return
-        # DETACHED: rc-reconnect waits up to RC_WAIT_DROP_SECS for each session to notice the
-        # drop, and this runs on the statusLine's hot path and inside a switch. It must
-        # return at once; the script's own report goes to RC_LOG.
-        try:
-            env = dict(os.environ, AIOS_PYTHON=sys.executable)
-            kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-            with open(RC_LOG, "a", encoding="utf-8") as out:
-                out.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" account {previous} -> {email}; re-attach {','.join(targets)}\n")
-                out.flush()
-                subprocess.Popen([bash, script, "--only", ",".join(targets), "--wait-drop", str(RC_WAIT_DROP_SECS)],
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, **kw)
-            log(f"account changed ({previous} -> {email}) — Remote Control re-attach started for {len(targets)} session(s); see {RC_LOG}")
-        except Exception as e:
-            log(f"account changed ({previous} -> {email}) — rc-reconnect failed: {type(e).__name__}: {e}")
+        _start_rc(self_path, targets, RC_WAIT_DROP_SECS, f"account {previous} -> {email}; re-attach {','.join(targets)}",
+                  f"account changed ({previous} -> {email}) — Remote Control re-attach started for {len(targets)} session(s)")
     finally:
         os.close(fd)
 
 
+def _save_retry(state: dict) -> None:
+    try:
+        write_json_atomic(RC_RETRY_FILE, state)
+    except Exception as e:
+        log(f"rc retry state not saved: {type(e).__name__}: {e}")
+
+
+def _drops_due(rec: dict, dropped: dict, now: int) -> list:
+    """Names of recorded sessions that lost Remote Control to a DROP and are due a try.
+
+    Per drop (keyed by the drop record's timestamp) the tries are spaced by
+    RC_RETRY_DELAYS from when the drop was first seen, then given up on with one
+    notification, until a newer drop appears. A deliberate, logged-out or unknown loss is
+    forgotten: removed from `rec`, like the operator's disconnect always was.
+
+    Cost per tick: a transcript tail is read only for a recorded session without Remote
+    Control whose transcript changed since the last look or whose next try is due."""
+    delays = _retry_delays()
+    loaded = _load_json(RC_RETRY_FILE)
+    retry = {n: dict(s) for n, s in loaded.items() if n in dropped and isinstance(s, dict)}
+    due = []
+    for n, entry in sorted(dropped.items()):
+        st = retry.get(n)
+        sid = str(entry.get("sessionId") or "")
+        if st and st.get("sid") != sid:
+            # Another session took the name between two ticks (#478): the drop was the old one's. Its
+            # transcript shows no loss, and falling back to the old drop below would type /remote-control
+            # into a session that never had Remote Control. Forget it, as a deliberate loss is.
+            rec.pop(n, None)
+            retry.pop(n, None)
+            log(f"Remote Control: {n} is now another session — the earlier drop is not reconnected")
+            continue
+        path = transcript_path(sid)
+        try:
+            mtime = os.path.getmtime(path) if path else None
+        except OSError:
+            mtime = None
+        tries = int(st.get("tries") or 0) if st else 0
+        # Due: the next try, or -- once the last try has had GIVE_UP_AFTER to land -- giving up.
+        give_up_after = min(600, max(delays))
+        is_due = bool(st) and (
+            (tries < len(delays) and now >= (st.get("first_seen") or now) + delays[tries])
+            or (tries >= len(delays) and not st.get("gave_up") and now >= (st.get("last_try") or now) + give_up_after))
+        if st and st.get("mtime") == mtime and not is_due:
+            continue   # nothing new to read, and nothing due
+        kind, key, detail = last_rc_event(path) if path else ("unknown", "", "no transcript")
+        if st and kind == "unknown" and not key:
+            kind, key = "drop", st.get("key")   # the drop scrolled out of the tail; nothing newer replaced it
+        if kind == "drop":
+            lost_at = _iso_epoch(str(key or ""))
+            if lost_at is None or lost_at < (rec.get(n) or 0) - RC_STALE_LOSS_SECS:
+                kind, detail = "unknown", "its last recorded loss predates the last time it was seen connected"
+        if kind != "drop":
+            rec.pop(n, None)
+            retry.pop(n, None)
+            log(f"Remote Control: {n} lost it ({kind}: {detail}) — not reconnected")
+            if kind == "logged-out":
+                notify(f"{n} lost Remote Control: the session is logged out (run /login there)")
+            continue
+        if not st or st.get("key") != key:
+            st, tries = {"key": key, "sid": sid, "first_seen": now, "tries": 0, "gave_up": False}, 0
+        st["mtime"] = mtime
+        if tries < len(delays):
+            if now >= st["first_seen"] + delays[tries]:
+                due.append(n)
+                st["tries"], st["last_try"] = tries + 1, now
+        elif not st.get("gave_up") and now >= (st.get("last_try") or now) + give_up_after:
+            st["gave_up"] = True
+            msg = f"Remote Control: {n} gave up after {len(delays)} tries ({detail}); run /remote-control {n} there"
+            log(msg)
+            notify(msg)
+        retry[n] = st
+    if retry != loaded:   # most ticks change nothing: do not rewrite the file on each of them
+        _save_retry(retry)
+    return due
+
+
+def _start_rc(self_path: str, targets: list, wait: int, header: str, logmsg: str) -> None:
+    """Start rc-reconnect DETACHED for these sessions. It waits up to `wait` seconds for each
+    to show the drop, and this runs on the statusLine's hot path and inside a switch, so it
+    must return at once; the script's own report goes to RC_LOG. rc-reconnect holds its own
+    run lock and refuses a session that shows Remote Control or was just sent the command."""
+    script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")
+    bash = _bash()
+    if not os.path.isfile(script) or not bash:
+        log(f"{logmsg} — cannot run rc-reconnect (script {script}, bash {bash or 'not found'}), skipping")
+        return
+    try:
+        env = dict(os.environ, AIOS_PYTHON=sys.executable)
+        kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        with open(RC_LOG, "a", encoding="utf-8") as out:
+            out.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" {header}\n")
+            out.flush()
+            subprocess.Popen([bash, script, "--only", ",".join(targets), "--wait-drop", str(wait)],
+                             stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, **kw)
+        log(f"{logmsg}; see {RC_LOG}")
+    except Exception as e:
+        log(f"{logmsg} — rc-reconnect failed: {type(e).__name__}: {e}")
+
+
 def main(self_path: str) -> None:
     try:
-        t5, t7 = thresholds()
+        setting = rotation_setting()
+        t5, t7 = setting["five_hour"]["value"], setting["seven_day"]["value"]
 
         # Remote Control reconnection runs BEFORE the pause gate, deliberately.
         # The operator pauses ROTATION; they never asked to become unreachable.
@@ -1143,6 +1512,15 @@ def main(self_path: str) -> None:
         if not action:
             low_reading(cache.get("captured_at") or 0)
             log(f"ok — {email} at 5h:{round(pct5)}% 7d:{round(pct7)}% (no swap)")
+            return
+
+        # Automatic rotation turned off in the stored setting (#430). Not the pause: a pause carries an
+        # end date and lapses on its own; this lasts until the operator turns it back on. Checked only
+        # here, at the decision, so everything above still runs while it is off: the reading is recorded
+        # (the App and Glass offer the manual swap from it), Remote Control is re-attached, and a failed
+        # adoption after a manual swap is still caught. Both can be set at once; either stops the swap.
+        if not setting["enabled"]["value"]:
+            log(f"OFF — {reason}, but automatic rotation is turned off in {os.path.basename(ROTATION_FILE)}; no swap")
             return
 
         # One reading over threshold is not evidence — see ARMED_FILE above.
@@ -1251,8 +1629,9 @@ def main(self_path: str) -> None:
         notify(f"swapped from {email}: {reason}")
 
         try:
-            marker = os.path.join(HOME, ".claude", "swap-notification.json")
-            write_json_atomic(marker, {
+            # In the config dir, like every other file this watcher writes. The
+            # banner also reads the old ~/.claude spot (see _fs.legacy_swap_marker_path).
+            write_json_atomic(swap_marker_path(), {
                 "from": email,
                 "to": _read_active_email(),
                 "ts": int(time.time()),
@@ -1263,7 +1642,7 @@ def main(self_path: str) -> None:
 
         if os.environ.get("CLAUDE_AUTOSWAP_RESPAWN") == "1":
             resume_script = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "_resume.py"
+                os.path.dirname(os.path.realpath(__file__)), "_resume.py"
             )
             if os.path.exists(resume_script):
                 try:
@@ -1355,7 +1734,7 @@ def record_health() -> None:
         log(f"rotation check failed: {type(e).__name__}: {e}")
     try:
         import importlib.util
-        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
         spec = importlib.util.spec_from_file_location("aios_health", os.path.join(here, "pipeline", "aios-health.py"))
         if spec is None or spec.loader is None:
             return
@@ -1373,10 +1752,21 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "--threshold":
         # Report the value THIS process would enforce. The point is that it is
         # answered by the consumer, so it cannot drift from what actually runs.
-        t5, s5 = _threshold("CLAUDE_QUOTA_5H")
-        t7, s7 = _threshold("CLAUDE_QUOTA_7D")
-        print(f"5h: {t5}%  ({s5})")
-        print(f"7d: {t7}%  ({s7})")
+        s = rotation_setting()
+        print(f"5h: {s['five_hour']['value']}%  ({s['five_hour']['source']})")
+        print(f"7d: {s['seven_day']['value']}%  ({s['seven_day']['source']})")
+        print(f"automatic rotation: {'on' if s['enabled']['value'] else 'off'}  ({s['enabled']['source']})")
+        for line in s["ignored"] + s["environment_ignored"]:
+            print(f"ignored: {line}")
+        sys.exit(0)
+    if len(sys.argv) >= 2 and sys.argv[1] == "--rotation":
+        # `claude-identity.sh rotation [--set 5h=N 7d=N on|off]`: read (JSON) or write the stored setting.
+        if len(sys.argv) >= 3 and sys.argv[2] == "--set":
+            sys.exit(rotation_set(sys.argv[3:]))
+        if len(sys.argv) > 2:
+            sys.stderr.write("usage: claude-identity.sh rotation [--set 5h=N 7d=N on|off]\n")
+            sys.exit(2)
+        print(json.dumps(rotation_setting()))
         sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "--rc-after-switch":
         # claude-identity.sh switch calls this the moment a swap lands, so Remote Control
@@ -1385,7 +1775,7 @@ if __name__ == "__main__":
         reconnect_if_account_changed(sys.argv[3], switched_to=sys.argv[2])
         sys.exit(0)
     if len(sys.argv) < 2:
-        sys.stderr.write("_watch.py: usage: _watch.py <self_path> | --threshold | --rc-after-switch <to> <self_path>\n")
+        sys.stderr.write("_watch.py: usage: _watch.py <self_path> | --threshold | --rotation [--set 5h=N 7d=N on|off] | --rc-after-switch <to> <self_path>\n")
         sys.exit(2)
     main(sys.argv[1])
     record_health()

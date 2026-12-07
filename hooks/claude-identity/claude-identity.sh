@@ -86,13 +86,13 @@
 #   python3 - <<'PY'
 #   import json, os
 #   p = os.path.expanduser("~/.claude/settings.json")
-#   d = json.load(open(p)) if os.path.exists(p) else {}
+#   d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 #   cmd = os.path.expanduser("~/aios/hooks/claude-identity/claude-identity.sh") + " cache"
 #   existing = d.get("statusLine", {}).get("command", "") \
 #              or "python3 ~/.claude/scripts/context-monitor.py"  # or your own
 #   d["statusLine"] = {"type": "command",
 #                      "command": f"bash -c 'tee >({cmd} > /dev/null) | {existing}'"}
-#   json.dump(d, open(p, "w"), indent=2)
+#   json.dump(d, open(p, "w", encoding="utf-8"), indent=2)
 #   PY
 #
 # Step 5 — install the safety-net scheduler.
@@ -144,8 +144,13 @@
 #                           Stop payloads don't include rate_limits)
 #   watch                  read cache, swap if above thresholds
 #                          (launchd entrypoint)
+#   rotation               the stored rotation setting in force, as JSON
+#   rotation --set 5h=N 7d=N on|off
+#                          change it (N from 50 to 98); the App and Glass use this
 #
-# Environment overrides for the watcher thresholds:
+# The rotation setting lives in $CONFIG_DIR/quota-rotation.json, written only by
+# `rotation --set` (default: rotate at 98 in both windows, automatic rotation on).
+# Environment overrides for the watcher thresholds, which win over that file:
 #   CLAUDE_QUOTA_5H=98      rotate when 5h pct >= this
 #   CLAUDE_QUOTA_7D=98      rotate when 7d pct >= this
 #
@@ -154,8 +159,8 @@
 # that copy was never read by anything: nothing in this file consumed it, it was
 # never exported, and the hot path (statusLine -> _cache.py -> _watch.py) never
 # runs this script at all. An operator who edited it got silence, not an effect.
-# One value, one owner. Export the env vars to change it; `watch --threshold`
-# prints what is actually in force.
+# One value, one owner. Change it with `rotation --set` (or export the env vars);
+# `watch --threshold` prints what is actually in force and where it came from.
 #
 # Note (2026-04-23): come-home semantics removed for topology-independence.
 # The watcher now does pure rotate-only: when current account hits its cap,
@@ -172,8 +177,13 @@ set -euo pipefail
 # are never touched and no logout fires (see the /login revoke note below).
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # .claude.json sits BESIDE the config dir in the default layout but INSIDE it
-# when relocated. Try the relocated position first, then fall back.
-if [ -f "$CONFIG_DIR/.claude.json" ]; then
+# when relocated. With the variable set, try the relocated position first, then
+# fall back. Unset, it is ~/.claude.json, the file Claude Code reads: a stray
+# ~/.claude/.claude.json (left by a run with CLAUDE_CONFIG_DIR=~/.claude) is not it.
+# The Python side states this rule once, in _fs.claude_json_path(); this copy
+# stays in shell because the native Windows Python cannot test a Git Bash path,
+# and tests/quota-config-dir.test.sh fails if the two ever answer differently.
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$CONFIG_DIR/.claude.json" ]; then
   CLAUDE_JSON="$CONFIG_DIR/.claude.json"
 else
   CLAUDE_JSON="$HOME/.claude.json"
@@ -389,7 +399,7 @@ current_email() {
   [ -f "$CLAUDE_JSON" ] || die "$CLAUDE_JSON not found"
   $PY -c "
 import json
-d = json.load(open('$CLAUDE_JSON'))
+d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
 print(d.get('oauthAccount', {}).get('emailAddress', ''))
 "
 }
@@ -480,10 +490,10 @@ print(("same " if own else "other ") + ",".join(sorted(set(twins))) if twins els
 
   $PY - <<PY
 import json
-d = json.load(open('$CLAUDE_JSON'))
-with open('$dir/oauthAccount.json', 'w') as f:
+d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
+with open('$dir/oauthAccount.json', 'w', encoding='utf-8') as f:
     json.dump(d.get('oauthAccount', {}), f, indent=2)
-with open('$dir/userID.txt', 'w') as f:
+with open('$dir/userID.txt', 'w', encoding='utf-8') as f:
     f.write(d.get('userID', ''))
 PY
   chmod 600 "$dir/oauthAccount.json" "$dir/userID.txt"
@@ -510,11 +520,11 @@ restore_identity() {
   $PY - "$dir" "$email" <<'PYEOF' || die "saved identity for $email is malformed or incomplete — capture it again ('claude-switch --capture' while logged in as $email). Nothing was changed."
 import json, os, sys
 d, email = sys.argv[1], sys.argv[2]
-json.load(open(os.path.join(d, "keychain.json")))
-acct = json.load(open(os.path.join(d, "oauthAccount.json")))
+json.load(open(os.path.join(d, "keychain.json"), encoding="utf-8"))
+acct = json.load(open(os.path.join(d, "oauthAccount.json"), encoding="utf-8"))
 if not isinstance(acct, dict) or str(acct.get("emailAddress", "")).lower() != email.lower():
     sys.exit(1)
-if not open(os.path.join(d, "userID.txt")).read().strip():
+if not open(os.path.join(d, "userID.txt"), encoding="utf-8").read().strip():
     sys.exit(1)
 PYEOF
 
@@ -558,16 +568,19 @@ $(repair_hint "$email")"
   if ! $PY - "$CLAUDE_JSON" "$dir" <<'PYEOF'
 import json, os, sys, tempfile
 cj, d = sys.argv[1], sys.argv[2]
-with open(cj) as f:
+# Through the link, never over it (#462): os.replace onto a symlink replaces the LINK with a regular
+# file, so a .claude.json kept in dotfiles stopped receiving changes. The temp file sits beside the target.
+cj = os.path.realpath(cj)
+with open(cj, encoding="utf-8") as f:
     data = json.load(f)
-with open(os.path.join(d, "oauthAccount.json")) as f:
+with open(os.path.join(d, "oauthAccount.json"), encoding="utf-8") as f:
     data["oauthAccount"] = json.load(f)
-with open(os.path.join(d, "userID.txt")) as f:
+with open(os.path.join(d, "userID.txt"), encoding="utf-8") as f:
     data["userID"] = f.read().strip()
 mode = os.stat(cj).st_mode & 0o777
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(cj)), prefix=".claude.json.", suffix=".tmp")
 try:
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     if os.environ.get("AIOS_TEST_FAIL_BEFORE_PUBLISH"):   # test hook: fail before the write lands
         raise SystemExit(1)
@@ -891,7 +904,7 @@ USAGE
   if [ -z "${AIOS_SWITCH_LOGGED:-}" ]; then
     $PY - "$CONFIG_DIR/swap-log.jsonl" "$cur" "$target" <<'PYEOF' || true
 import json, sys, time
-with open(sys.argv[1], "a") as f:
+with open(sys.argv[1], "a", encoding="utf-8") as f:
     f.write(json.dumps({"ts": int(time.time()), "from": sys.argv[2], "to": sys.argv[3],
                         "action": "rotate", "reason": "manual", "rc": 0}) + "\n")
 PYEOF
@@ -933,6 +946,11 @@ case "${1:-}" in
   switch)  shift; cmd_switch "$@" ;;
   cache)   shift; cmd_cache "$@" ;;
   watch)   shift; cmd_watch "$@" ;;
+  # The stored rotation setting (#430). A subcommand of its own, not a `switch` flag: an older
+  # script given an unknown `switch --flag` reads it as an account name and enters the swap path,
+  # while an unknown SUBCOMMAND is refused below. The App and Glass also only send it once
+  # `--availability` carries `rotation_setting`. _watch.py reads and writes; nothing here does.
+  rotation) shift; exec $PY "$SELF_DIR/_watch.py" --rotation "$@" ;;
   ""|-h|--help)
     # Print the INSTALL + SUBCOMMANDS block from this file
     awk '/^# ============================/{if (++n==2 || n==4 || n==6) print; next} n>=1 && n<=6 {print}' "$0" | sed 's/^# \{0,1\}//'

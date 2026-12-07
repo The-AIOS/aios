@@ -12,7 +12,12 @@
 # 4. Appends the canonical wrapper block (Invoke-ClaudeWithRespawn + spawn).
 # 5. Dot-sources the profile in-place to apply.
 # 6. Verifies by content check (looks for canonical markers in the profile).
-# 7. Auto-rolls back to backup on verification failure.
+# 7. Restores the backup on a failed verification, and on any error after the
+#    first write to the profile (#449).
+#
+# Every write goes THROUGH the profile path with .NET file calls, never by
+# replacing the file, so a symlinked $PROFILE (dotfiles kept in a repo) stays a
+# link and the file it points to is the one updated -- on 5.1 and on 7 alike.
 #
 # Safe to re-run. The wrapper logic itself is byte-identical to what's been
 # stable since the W19 cross-platform expansion bundle (b3bbb05), so re-running
@@ -107,7 +112,8 @@ if (-not (Test-Path $RC)) {
 
 # ---- Backup ----
 $BACKUP = "$RC.bak.$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-Copy-Item -Path $RC -Destination $BACKUP -Force
+# Bytes through the path, not Copy-Item: the backup holds what the profile's TARGET holds.
+[System.IO.File]::WriteAllBytes($BACKUP, [System.IO.File]::ReadAllBytes($RC))
 Write-Host "[ok] Backup: $BACKUP"
 
 # ---- Strip old wrapper content ----
@@ -118,41 +124,65 @@ Write-Host "[ok] Backup: $BACKUP"
 # system ANSI codepage, and pwsh 7's -Encoding UTF8 writes NO BOM -- so an
 # install under pwsh followed by one under 5.1 would decode this file wrong
 # and rewrite the damage back to disk, compounding on every run.
-$content = Get-Content $RC -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-if (-not $content) { $content = '' }
+# A profile that already starts with a BOM keeps it, and Windows PowerShell 5.1 still gets one
+# (its Set-Content -Encoding UTF8 always wrote one, and 5.1 needs it to read non-ASCII right).
+$raw = [System.IO.File]::ReadAllBytes($RC)
+$hadBom = $raw.Length -ge 3 -and $raw[0] -eq 0xEF -and $raw[1] -eq 0xBB -and $raw[2] -eq 0xBF
+$content = [System.IO.File]::ReadAllText($RC, [System.Text.Encoding]::UTF8)
+$writeEnc  = New-Object System.Text.UTF8Encoding($hadBom -or $PSVersionTable.PSVersion.Major -lt 6)
+$appendEnc = New-Object System.Text.UTF8Encoding($false)   # never a BOM in the middle of the file
 
-# Strip banner block: # ==== claude-spawn-wrappers ... # ==== END claude-spawn-wrappers
-$content = [regex]::Replace(
-    $content,
-    '(?s)# ==== claude-spawn-wrappers.*?# ==== END claude-spawn-wrappers ====\r?\n?',
-    ''
-)
-
-# Strip banner block: # ==== claude-primary-session ... # ==== END claude-primary-session
-# Banner-wrapping the dynamic primary-session function lets re-installs cleanly
-# strip it regardless of the previous primary-session name -- handles rename
-# N->N+1 without leaving orphan function definitions in the profile.
-$content = [regex]::Replace(
-    $content,
-    '(?s)# ==== claude-primary-session.*?# ==== END claude-primary-session ====\r?\n?',
-    ''
-)
-
-# Strip inline function defs (no banner) -- only matches well-formed function blocks.
-# These are the legacy-strip pass for any old installs that didn't use banners
-# yet. Safe no-op if not present.
-$stripFns = @('Invoke-ClaudeWithRespawn', 'spawn', 'spawn-kill')
-foreach ($fn in $stripFns) {
-    $content = [regex]::Replace(
-        $content,
-        "(?sm)^function\s+$fn\s*\{.*?^\}\r?\n?",
-        ''
-    )
+# One pass, line by line, that knows which block it is in:
+#   - banner block  # ==== claude-spawn-wrappers ...   through  # ==== END claude-spawn-wrappers ====
+#   - banner block  # ==== claude-primary-session ...  through  # ==== END claude-primary-session ====
+#     (its own banner, so a re-install strips it whatever the previous primary name was)
+#   - inline function defs from a first-time manual install (Invoke-ClaudeWithRespawn, spawn,
+#     spawn-kill), through the first line that starts with a closing brace.
+# A block whose end never comes used to be read as ending at the NEXT run's END line, deleting
+# every line in between (#449, the PowerShell side of #442). Now an unclosed block is refused
+# before anything is written, and the operator is told which block to repair.
+$kept = New-Object System.Text.StringBuilder
+$state = 0; $what = ''; $at = 0; $n = 0
+foreach ($line in [regex]::Split($content, '(?<=\n)')) {
+    if ($line -eq '') { continue }
+    $n++
+    if ($state -eq 0) {
+        if ($line -cmatch '^# ==== claude-spawn-wrappers')  { $state = 1; $what = 'claude-spawn-wrappers banner'; $at = $n; continue }
+        if ($line -cmatch '^# ==== claude-primary-session') { $state = 2; $what = 'claude-primary-session banner'; $at = $n; continue }
+        if ($line -cmatch '^function\s+(Invoke-ClaudeWithRespawn|spawn|spawn-kill)\s*\{') {
+            $state = 3; $what = "$($Matches[1]) function"; $at = $n; continue
+        }
+        [void]$kept.Append($line)
+        continue
+    }
+    if ($state -eq 1) { if ($line -cmatch '^# ==== END claude-spawn-wrappers')  { $state = 0 }; continue }
+    if ($state -eq 2) { if ($line -cmatch '^# ==== END claude-primary-session') { $state = 0 }; continue }
+    if ($line -cmatch '^\}') { $state = 0 }
+}
+if ($state -ne 0) {
+    Write-Host "[warn] $RC has a $what starting at line $at that never ends." -ForegroundColor Yellow
+    Write-Host "    Stripping it would delete every line after it, so nothing was changed." -ForegroundColor Yellow
+    Write-Host "    Add its END line (or closing '}') by hand, or remove that block, then re-run this script." -ForegroundColor Yellow
+    exit 1
 }
 
 # Trim trailing blank lines so the appended banner block starts cleanly.
-$content = $content -replace '(\r?\n)+$', "`n"
-Set-Content -Path $RC -Value $content -NoNewline -Encoding UTF8
+$content = $kept.ToString() -replace '(\r?\n)+$', "`n"
+
+# From the first write on, ANY way out but success restores the backup: under
+# $ErrorActionPreference = 'Stop' a failure between the strip and the append used to stop the
+# script with the profile stripped and nothing restored, because the only restore was the verify's
+# own else-branch (#449). An error reaches `catch`; Ctrl+C (a stopped pipeline) skips `catch` and
+# runs only `finally`, so `finally` restores whatever was not finished or already restored.
+$script:installDone = $false
+$script:profileRestored = $false
+function Restore-Profile {
+    [System.IO.File]::WriteAllBytes($RC, [System.IO.File]::ReadAllBytes($BACKUP))
+    $script:profileRestored = $true
+    Write-Host "    Restored $RC from $BACKUP" -ForegroundColor Yellow
+}
+try {
+[System.IO.File]::WriteAllText($RC, $content, $writeEnc)
 Write-Host "[ok] Stripped old wrapper content (banner blocks + inline functions, if any)"
 
 # ---- Append new wrapper block ----
@@ -212,6 +242,9 @@ function Invoke-ClaudeWithRespawn {
     # pin rather than an inherit. tests/model-routing.test.sh fails if the two disagree.
     $modelToUse = if ($env:CLAUDE_MODEL) { $env:CLAUDE_MODEL } else { 'claude-opus-5-5[1m]' }
     $modelArgs = @('--model', $modelToUse)
+    # CLAUDE_INHERIT_MODEL=1 (spawn -InheritModel): no --model at all, so the session runs on the
+    # model the operator saved, as a plain `claude` does. $env:CLAUDE_MODEL is not consulted either.
+    if ($env:CLAUDE_INHERIT_MODEL -eq '1') { $modelArgs = @() }
     # Effort and advisor (optional; set by spawn -Effort/-Advisor or an inbox request). Unset ->
     # no flags, byte-identical to before. The advisor goes through a settings FILE: the claude
     # .cmd shim mangles quotes inside an argument, so inline JSON is not safe here.
@@ -357,9 +390,12 @@ function spawn {
         # .sh case block and with the bare-word guard below.
         [ValidateSet('frontier','judgment','scale','fast','mechanical')] [string] $Tier,
         # -Model <id> overrides -Tier; pins an explicit/specialist model (e.g.
-        # claude-fable-5-1) per-spawn with NO global env mutation (set for the call
+        # claude-fable-5-2) per-spawn with NO global env mutation (set for the call
         # only, then restored below).
         [string] $Model,
+        # -InheritModel -- start the worker with no --model at all: the model the operator saved,
+        # not this launcher's pin. Not with -Tier or -Model (they name a model; this names none).
+        [switch] $InheritModel,
         # -Effort low|medium|high|xhigh|max -- the worker's effort (Claude Code's --effort).
         [ValidateSet('low','medium','high','xhigh','max')] [string] $Effort,
         # -Advisor <rung|model> -- an advisor model for the worker; a rung resolves like -Tier,
@@ -380,7 +416,7 @@ function spawn {
     # an existing flag resolves to would change the cost and behaviour of work already
     # running. 'scale' is its successor for new work.
     $spawnModel = switch ($Tier) {
-        'frontier'   { 'claude-fable-5-1' }
+        'frontier'   { 'claude-fable-5-2' }
         'scale'      { 'claude-sonnet-5-5' }
         'fast'       { 'claude-haiku-5-5' }
         'mechanical' { 'claude-sonnet-4-6' }   # legacy alias -- do not remap
@@ -388,9 +424,12 @@ function spawn {
     }
     # -Model overrides -Tier: pin an explicit model outside the tier ladder.
     if ($Model) { $spawnModel = $Model }
+    if ($InheritModel -and ($Tier -or $Model)) {
+        Write-Error "spawn: -InheritModel starts the session with no model flag; it cannot be combined with -Tier or -Model"; return
+    }
     $spawnAdvisor = switch ($Advisor) {
         ''         { $null }
-        'frontier' { 'claude-fable-5-1' }
+        'frontier' { 'claude-fable-5-2' }
         'judgment' { 'claude-opus-5-5' }
         'scale'    { 'claude-sonnet-5-5' }
         'fast'     { 'claude-haiku-5-5' }
@@ -406,7 +445,7 @@ function spawn {
         Write-Host "[spawn] No name given -- using handle: $Name"
         Write-Host "[spawn] Tip: name a specific agent for matched expertise (e.g. ``spawn accountant``)."
         Write-Host "[spawn] Tip: -Tier fast (high-frequency) | scale (volume) | judgment (default: reasoning) | frontier (hardest, long-running autonomy)."
-        Write-Host "[spawn] Tip: add ``-Model <id>`` to pin a specific model (e.g. ``-Model claude-fable-5-1``) -- no global env hack."
+        Write-Host "[spawn] Tip: add ``-Model <id>`` to pin a specific model (e.g. ``-Model claude-fable-5-2``) -- no global env hack."
         Write-Host "[spawn] See agents/_index.md for the full list."
         Write-Host "[spawn] Opening session: $Name"
     }
@@ -607,13 +646,14 @@ function spawn {
     if ((-not $env:CLAUDECODE) -or $env:AIOS_GLASS_TERM) {
         # In-process path: set CLAUDE_MODEL for the call only, then restore (no leak).
         # Set the per-spawn variables for the call only, then restore them (no leak).
-        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS }
+        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL }
         if ($spawnModel)   { $env:CLAUDE_MODEL = $spawnModel }
+        $env:CLAUDE_INHERIT_MODEL = if ($InheritModel) { '1' } else { $null }
         if ($Effort)       { $env:CLAUDE_EFFORT = $Effort }
         if ($spawnAdvisor) { $env:CLAUDE_ADVISOR_MODEL = $spawnAdvisor }
         if ($AddDir)       { $env:CLAUDE_ADD_DIRS = ($AddDir -join "`n") }
         try { Invoke-ClaudeWithRespawn -Name $Name -BootstrapFile $taskFile }
-        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D }
+        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I }
         return
     }
 
@@ -629,6 +669,7 @@ function spawn {
     # Inject the model into the new shell's env before it launches (mirrors the
     # in-process path). Empty when no --tier override -> frontier default.
     $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = '$spawnModel'" } else { '' }
+    $inheritStmt = if ($InheritModel) { "`$env:CLAUDE_INHERIT_MODEL = '1'" } else { "`$env:CLAUDE_INHERIT_MODEL = `$null" }
     $effortStmt = if ($Effort) { "`$env:CLAUDE_EFFORT = '$Effort'" } else { '' }
     $advisorStmt = if ($spawnAdvisor) { "`$env:CLAUDE_ADVISOR_MODEL = '$spawnAdvisor'" } else { '' }
     # The folders reach the new shell as base64 DATA, never as code: PowerShell also reads the
@@ -641,6 +682,7 @@ function spawn {
     $inner = @"
 . `$PROFILE
 $modelStmt
+$inheritStmt
 $effortStmt
 $advisorStmt
 $addDirStmt
@@ -680,49 +722,99 @@ Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
     }
 }
 
+function _aios_CreationDate([int] $Id) {
+    # The creation time of the process at that pid now, or $null when there is none (#445). spawn-kill
+    # reads it again just before each Stop-Process: Windows reuses a pid, and the creation time is what
+    # tells the process resolved a moment ago from a new one that took its number.
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$Id" -ErrorAction SilentlyContinue
+    if ($p) { return $p.CreationDate }
+    return $null
+}
+
 function spawn-kill {
-    # Kill a spawned worker session cleanly on Windows.
+    # Close one named session on Windows (#417). The target is the session whose name in the session
+    # registry ($env:CLAUDE_CONFIG_DIR\sessions or ~\.claude\sessions, *.json only) is EXACTLY the
+    # name given. It used to be the first process whose command line matched
+    # "*--remote-control*--name*$Name*", so a longer name, or a prompt that mentioned the name, was
+    # enough to be killed, and a session started without --remote-control was never found.
     #
-    # Windows has no POSIX process groups, so the bash trick of `kill -KILL -- -PGID`
-    # doesn't translate. Strategy: kill the PARENT process (the launcher pwsh that
-    # holds the _claude_with_respawn loop) to take down the respawn cycle, then
-    # kill claude itself to mop up any orphan that didn't cascade.
-    #
-    # Note: Windows Terminal doesn't expose a per-tab close API -- the tab will
-    # remain visible after the agent process exits. The tab can be closed
-    # manually (Ctrl+Shift+W). The agent process itself is dead -- that's the
-    # part that matters for stopping work.
-    #
-    # Needs Windows validation on PS 5.1 + PS 7+. Untested on Windows as of
-    # 2026-05-18; bash version on macOS is the proven path.
+    # Two live sessions with the name: refuses and lists them. None: says so and removes nothing.
+    # Windows has no process groups: claude is stopped, and its parent too ONLY when the parent is the
+    # shell this wrapper's spawn opened for it (its -EncodedCommand runs Invoke-ClaudeWithRespawn for
+    # this name), so the respawn loop ends with it. Any other parent (an IDE terminal, a user's shell)
+    # is left alone. The session's files are removed only after it is gone.
     [CmdletBinding()]
     param([Parameter(Mandatory, Position=0)] [string] $Name)
 
-    # PowerShell doesn't expose process command lines via Get-Process -- use CIM.
-    # claude.exe on Windows is the Claude Code binary; node.exe is a possible
-    # fallback for some install paths.
-    $claudeProc = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-                  Where-Object {
-                    ($_.Name -eq 'claude.exe' -or $_.Name -eq 'node.exe') -and
-                    $_.CommandLine -like "*--remote-control*--name*$Name*"
-                  } | Select-Object -First 1
-
-    if (-not $claudeProc) {
-        Write-Warning "[spawn-kill] no claude process found for '$Name'"
-        Remove-Item -Force -ErrorAction SilentlyContinue "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1"
+    $cfg = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
+    $dir = Join-Path $cfg 'sessions'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        Write-Warning "[spawn-kill] cannot read the session registry ($dir); nothing was done."
         return
     }
-
-    $parentPid = $claudeProc.ParentProcessId
-    if ($parentPid) {
-        Stop-Process -Id $parentPid -Force -ErrorAction SilentlyContinue
+    try { $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction Stop) }
+    catch {
+        Write-Warning "[spawn-kill] cannot read the session registry ($dir); nothing was done."
+        return
     }
-    Stop-Process -Id $claudeProc.ProcessId -Force -ErrorAction SilentlyContinue
-
-    Remove-Item -Force -ErrorAction SilentlyContinue "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1"
-
-    Write-Host "[ok] killed '$Name' (PID $($claudeProc.ProcessId), parent $parentPid)"
-    Write-Host "      Windows Terminal tab will remain open; close manually with Ctrl+Shift+W"
+    $hits = @()
+    foreach ($f in $files) {
+        if ($f.Extension -ne '.json') { continue }
+        try { $rec = Get-Content -Raw -LiteralPath $f.FullName -ErrorAction Stop | ConvertFrom-Json } catch { continue }
+        if ($null -eq $rec -or -not ($rec.name -is [string]) -or $rec.name -cne $Name) { continue }
+        $sp = 0
+        if (-not [int]::TryParse([string]$rec.pid, [ref]$sp) -or $sp -le 0) { continue }
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$sp" -ErrorAction SilentlyContinue
+        if (-not $proc -or ($proc.Name -ne 'claude.exe' -and $proc.Name -ne 'node.exe')) { continue }
+        # A pid is reused: a process created after the session registered is not that session. An entry
+        # or a process whose start cannot be read is not provably that session either.
+        $s = $rec.startedAt
+        if (-not ($s -is [int] -or $s -is [long] -or $s -is [double] -or $s -is [decimal])) { continue }
+        $started = [double]$s
+        if (-not ($started -gt 0 -and $started -lt 1e14) -or -not $proc.CreationDate) { continue }
+        $createdMs = ($proc.CreationDate.ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds
+        if ($createdMs -gt $started + 5000) { continue }
+        $hits += $proc
+    }
+    if ($hits.Count -eq 0) {
+        Write-Warning "[spawn-kill] no live session named '$Name'; nothing was done."
+        return
+    }
+    if ($hits.Count -gt 1) {
+        Write-Warning "[spawn-kill] $($hits.Count) live sessions are named '$Name'; refusing to choose. Close the right one from its own terminal:"
+        $hits | ForEach-Object { Write-Warning "  pid $($_.ProcessId)  started $($_.CreationDate)" }
+        return
+    }
+    $claudeProc = $hits[0]
+    $loop = $null
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($claudeProc.ParentProcessId)" -ErrorAction SilentlyContinue
+    if ($parent -and ($parent.Name -eq 'powershell.exe' -or $parent.Name -eq 'pwsh.exe') -and
+        $parent.CommandLine -match '-EncodedCommand\s+(\S+)') {
+        try {
+            $inner = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name '$Name' ")) { $loop = $parent }
+        } catch { $loop = $null }
+    }
+    # Before each stop: is the same process still at that pid? (#445, as the bash wrapper re-checks.)
+    $sameAsResolved = { param($proc) $now = _aios_CreationDate $proc.ProcessId; [bool]($now -and $proc.CreationDate -and $now -eq $proc.CreationDate) }
+    if (-not (& $sameAsResolved $claudeProc)) {
+        Write-Warning "[spawn-kill] '$Name' ended before it was signalled; nothing was done."
+        return
+    }
+    if ($loop -and -not (& $sameAsResolved $loop)) { $loop = $null }   # its pid now names another process
+    if ($loop) { Stop-Process -Id $loop.ProcessId -Force -ErrorAction SilentlyContinue }
+    if (& $sameAsResolved $claudeProc) { Stop-Process -Id $claudeProc.ProcessId -Force -ErrorAction SilentlyContinue }
+    Wait-Process -Id $claudeProc.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+    if (& $sameAsResolved $claudeProc) {
+        Write-Warning "[spawn-kill] '$Name' (PID $($claudeProc.ProcessId)) is still running."
+        return
+    }
+    Remove-Item -LiteralPath "$env:TEMP\spawn-task-$Name.md","$env:TEMP\spawn-launch-$Name.ps1" -Force -ErrorAction SilentlyContinue
+    if ($loop) {
+        Write-Host "[ok] killed '$Name' (PID $($claudeProc.ProcessId) and its respawn shell $($loop.ProcessId))"
+    } else {
+        Write-Host "[ok] ended '$Name' (PID $($claudeProc.ProcessId); its parent was left alone: not a shell this wrapper opened for it)"
+    }
 }
 # Account commands. The aliases and the rotation order live in ~/.aios/accounts.json and are
 # resolved by the script. It is a bash script, so it runs under Git Bash: a bare `bash` here can
@@ -751,7 +843,7 @@ function claude-switch { Invoke-ClaudeIdentity switch @args }
 # ==== END claude-spawn-wrappers ====
 '@
 
-Add-Content -Path $RC -Value $WRAPPER -Encoding UTF8
+[System.IO.File]::AppendAllText($RC, $WRAPPER + [Environment]::NewLine, $appendEnc)
 
 # ---- Append the dynamic primary-session function ----
 # Operators get a shell function matching their declared primary session
@@ -776,7 +868,7 @@ function $PRIMARY_NAME {
 # ==== END claude-primary-session ====
 "@
 
-Add-Content -Path $RC -Value $PRIMARY_FN -Encoding UTF8
+[System.IO.File]::AppendAllText($RC, $PRIMARY_FN + [Environment]::NewLine, $appendEnc)
 
 Write-Host "[ok] Appended new wrapper block + $PRIMARY_NAME() shorthand to $RC"
 
@@ -835,10 +927,17 @@ if ($PARSE_OK -eq 1 -and $RESPAWN_FN_OK -eq 1 -and $SPAWN_FN_OK -eq 1 -and $RESP
     Write-Host "      . `$PROFILE"
     Write-Host "  - New PowerShell windows pick up the new wrappers automatically."
     Write-Host "  - Backup at $BACKUP if you need to roll back."
+    $script:installDone = $true
     exit 0
 } else {
     Write-Host "[warn] Verification failed. Restoring backup and exiting." -ForegroundColor Yellow
-    Copy-Item -Path $BACKUP -Destination $RC -Force
-    Write-Host "    Restored $RC from $BACKUP" -ForegroundColor Yellow
+    Restore-Profile
     exit 1
+}
+} catch {
+    Write-Host "[fail] The install stopped partway: $($_.Exception.Message)" -ForegroundColor Red
+    Restore-Profile
+    exit 1
+} finally {
+    if (-not $script:installDone -and -not $script:profileRestored) { Restore-Profile }
 }

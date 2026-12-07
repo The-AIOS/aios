@@ -104,6 +104,16 @@ jobs:
           command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
+      - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
+        # #347: an update to a hook or the status line asks first; unattended, it is held. bash + zsh.
+        run: bash tests/self-running.test.sh
+      - name: a floating connector registration moves to the pinned version, keeping everything else
+        # #357: the pin reaches existing installs; @latest -> pinned, an operator's own version kept. bash + zsh.
+        run: bash tests/pin-connector.test.sh
+      - name: the pairs line parses by the grammar the App shares, and check names an older surface
+        # #438: one fixture both repos test against; an invalid line is absent, never guessed.
+        run: bash tests/changelog-pairs.test.sh
+
       - name: close-session idempotency gate stays falsifiable
         run: |
           set -e
@@ -524,12 +534,12 @@ jobs:
             fi
           done
 
-          # The four verdicts are the contract the surfaces switch on.
-          for v in starred unstarred declined unknown; do
+          # The five verdicts are the contract the surfaces switch on (link added in #351).
+          for v in starred unstarred declined unknown link; do
             grep -q "$v" "$SH" || { echo "::error::$SH lost verdict '$v'"; exit 1; }
             grep -q "$v" "$PS" || { echo "::error::$PS lost verdict '$v'"; exit 1; }
           done
-          echo "OK: star-check implementations agree — repos [$R_SH] and all four verdicts present in both"
+          echo "OK: star-check implementations agree — repos [$R_SH] and all five verdicts present in both"
 
   manifests:
     name: Plugin manifests
@@ -1100,6 +1110,22 @@ jobs:
         # reported by operators, neither catchable here because nothing tested this file.
         run: bash tests/install-wrappers.test.sh
 
+      - name: every hook finds its siblings and its root when loaded through a file symlink
+        # #446: abspath looked beside the link; realpath finds the real folder.
+        run: bash tests/helpers-through-symlink.test.sh
+
+      - name: spawn-kill closes the session named, by the registry, and no other (#417)
+        # It found its target with an unanchored pattern and took the first match, so `deploy`
+        # could kill `deploy-eu`. Toy sessions only: nothing on the runner is signalled.
+        run: bash tests/spawn-kill.test.sh
+
+      - name: install-wrappers writes the rc safely (symlink kept, unclosed block refused, rollback on any failure)
+        # #442: three ways the installer damaged the file it exists to edit. End to end, throwaway HOMEs.
+        run: bash tests/install-wrappers-rc.test.sh
+      - name: /today says when the vault has no backup, a public one, or one pushes stopped reaching
+        # #359: one line from git itself; silent when it cannot tell, or when the operator opted out.
+        run: bash tests/vault-backup.test.sh
+
       - name: rotation threshold reaches its enforcing process
         # THRESHOLD_5H/7D lived in claude-identity.sh and nothing read them: never
         # exported, no consumer in that file, and the hot path (statusLine ->
@@ -1188,6 +1214,7 @@ jobs:
         run: bash tests/housekeeping-checks-that-cannot-fail.test.sh
       - name: /today's precondition and backup probes, and its carry rules
         # Both probes are extracted from today.md and run against temp vaults; the carry rules are anchored on the wording that removes each contradiction.
+        # A carried line that is not a checkbox is named by /today and expanded by /close-day, never skipped. (#504)
         run: bash tests/today-carries-and-probes.test.sh
       - name: /today re-reads the daily note before writing it
         # A write_note from the copy read in Message 1b replaces the whole note, losing any [x] or block another session added in between.
@@ -1401,6 +1428,12 @@ jobs:
         # and shipped-invocation half, which is where the class actually recurs.
         run: bash tests/headless-allowlist.test.sh
 
+      - name: the live headless checks start no session unless asked, and then on the cheapest rung
+        # tests/headless-allowlist.test.sh starts nine real claude -p sessions. Run by default they
+        # ran on every local full suite, on the operator's default model (#421). A stand-in claude
+        # on PATH records every call: none without AIOS_LIVE_CHECKS=1, each with --model <fast>.
+        run: bash tests/headless-live-opt-in.test.sh
+
       - name: the pre-push owner guard is inert until configured
         # Contributed in #92. The property that matters is INERTNESS: canonical ships
         # with no organisation names inside it, and a fresh clone must exit 0 until the
@@ -1495,6 +1528,14 @@ jobs:
         # that actually bind, and that close-day checks the silent direction unprompted.
         run: bash tests/agents-mirror-contract.test.sh
 
+      - name: the agents mirror means the same thing to its writer and its readers
+        # `/today` writes the section; the App and Glass parse it. The readers agreed with
+        # each other and not with the template: the line `/today` is told to write never
+        # matched its own task checked elsewhere, and a project wikilink in the task text
+        # was dispatched as the agent. The shared cases file is what all three answer to;
+        # this runs it against the reference reading and against the templates themselves.
+        run: bash tests/agents-can-handle-cases.test.sh
+
       - name: a changelog entry answers what-you-can-do and what-to-do, and stops
         # Every entry is read by every operator's session on every /aios:update, so a
         # sentence here is re-read forever. This file drifted to 5,000-word entries twice
@@ -1541,6 +1582,18 @@ jobs:
         # ignored AND removed. These import the shipped paused_until() rather than restating
         # its parsing, so the checks cannot pass while the real function drifts.
         run: bash tests/quota-watch-pause.test.sh
+
+      - name: --availability says the watcher's thresholds and the pause, and nothing else new
+        # The App and Glass offer the account swap where these fields say, with no number of their
+        # own: rotate_at, swap_offer_at (threshold minus the margin, floor 1), rotation_paused_until.
+        # Also pins the shape the surfaces parse (a list) and that a non-finite pause is malformed.
+        run: bash tests/availability-thresholds.test.sh
+
+      - name: the rotation threshold and the on/off switch are a stored setting, with the environment still winning
+        # #430: `claude-identity.sh rotation [--set]` is the one writer of quota-rotation.json; the watcher,
+        # --threshold and --availability read it. A bad stored value is ignored and reported, never honoured,
+        # and only a literal false turns rotation off. Includes a watcher tick with rotation off and on.
+        run: bash tests/quota-rotation-setting.test.sh
 
       - name: a paused quota watcher logs PAUSED once per pause, not once per tick
         # A long pause wrote the same line every few minutes (thousands in two weeks) and buried the
@@ -1644,6 +1697,13 @@ jobs:
         # Two ingests at once shared /tmp/ingest-source.md, so one could file the other's source. (#297)
         run: bash tests/ingest-temp-paths.test.sh
 
+      - name: an Intel Mac is not routed to the Apple-Silicon-only transcriber
+        # transcribe.py runs mlx-whisper (arm64 only); /aios:ingest sent every Mac to it and the
+        # script answered an Intel Mac with a pip install that cannot succeed. (#487)
+        # On Apple Silicon with no hooks/.venv, the hint prints the whole install and its
+        # first step runs as printed; watch-video passes --language. (#503)
+        run: bash tests/transcribe-apple-silicon-only.test.sh
+
       - name: rotation notifies once per capped stretch, not every 5 minutes
         # With every account capped and the machine idle, each decline used to log and notify. (#298)
         run: bash tests/quota-decline-once.test.sh
@@ -1692,7 +1752,8 @@ jobs:
         run: bash tests/suggest-agent-hint.test.sh
 
       - name: one rule decides what is an agent, and the bundled tree follows it
-        # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314).
+        # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314). The rule is the
+        # `agent` tag, the one the App and Glass apply; tests/fixtures/agent-rule.cases.json holds the shared cases (#418).
         run: bash tests/list-agents.test.sh
 
       - name: a team plan is checked, and launched only on the operator's yes
@@ -1806,6 +1867,13 @@ jobs:
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
 
+      - name: note-append --before reads a block path that contains backslashes
+        # The block path used to reach awk through -v, which escape-processes it, so a
+        # Windows temp path read as an empty block and the note was rewritten unchanged
+        # while the commit said "nothing to commit" (#361). A directory named with \t and
+        # \U sequences reproduces that on Linux.
+        run: bash tests/note-append-backslash-path.test.sh
+
       - name: routine health — a job that fails or stops running is reported
         # hooks/pipeline/aios-health.py: one file per scheduled job with a deadline. A job that
         # stops running writes nothing, so it can only be caught by its deadline passing; the
@@ -1814,9 +1882,16 @@ jobs:
         run: bash tests/aios-health.test.sh
 
       - name: the session-start identity check needs no permission prompt
-        # hooks/context/whoami resolves the name (env var, else the transcript) so CLAUDE.md's first action
-        # carries no `$` for Claude Code to refuse to pre-check.
+        # hooks/context/whoami resolves the name (the transcript's last record, else the env var) so
+        # CLAUDE.md's first action carries no `$` for Claude Code to refuse to pre-check.
         run: bash tests/whoami.test.sh
+
+      - name: a session has one name, whoever reads it
+        # The name a session answers to is the LAST agent-name record of its transcript. whoami (bash)
+        # and hooks/context/session_name.py (what the Python hooks import) are run over the same
+        # transcripts and must agree; the context-load audit and the account-swap resume use it, and
+        # the resume still addresses a wrapper's restart loop by the name the loop was started with.
+        run: bash tests/session-name.test.sh
 
       - name: transcripts are sorted, and only throwaways are archived, after verification
         run: bash tests/transcript-inventory.test.sh
@@ -1879,6 +1954,27 @@ jobs:
         # AGREEMENT plus the presence of the rules that change an agent's behaviour --
         # never a verb list of its own, which would be the third copy.
         run: bash tests/bus-verb-parity.test.sh
+
+      - name: the inbox contract numbers are declared once, and both documents repeat them
+        # The stamp an agent reads in ~/.aios/spawn-inbox/README.md is only useful beside two
+        # numbers: the contract the verbs arrived in and the one in force. inbox-contract.json
+        # declares both; CLAUDE.md and the orchestration-ladder skill each repeat them. No
+        # network and no other repo -- this is the check that blocks (#409).
+        run: bash tests/inbox-contract-number.test.sh
+
+      - name: the declared inbox contract equals what the App and Glass stamp (reads both repos)
+        # The declaration is hand-typed and the stamp is written by code that is not in this
+        # repo, so this reads INBOX_CONTRACT from the default branch of both surfaces. It is the
+        # only step here that needs the network. Exit 1 means both were read and the number
+        # differs: red. Exit 75 means a surface could not be reached: nothing was compared, so it
+        # is neither a pass nor a failure of this change -- it is surfaced as a warning.
+        run: |
+          rc=0; bash tests/inbox-contract-stamp.test.sh || rc=$?
+          if [ "$rc" = 75 ]; then
+            echo "::warning::inbox contract NOT checked against the surfaces: a surface repo could not be read. Re-run this job; a pass here would have meant nothing."
+            exit 0
+          fi
+          exit "$rc"
 
       - name: a spawned worker's context rule agrees across both copies
         # The rule lives in two places because a worker is born on two paths: the wrapper
@@ -2025,6 +2121,12 @@ jobs:
         # is the only thing standing between it and every Windows operator.
         run: python3 tests/lint-windows-stdout.py
 
+      - name: every hook locates itself through a file symlink
+        # abspath(__file__) looks beside a symlinked hook, so its sibling imports fail or its
+        # root is the link's folder (#446, #464). Fixed by hand in 36 places over two releases;
+        # this lint is what keeps a new one from coming back.
+        run: python3 tests/lint-file-self-locate.py
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
@@ -2110,6 +2212,14 @@ jobs:
         # mornings in a row. A message naming the WRONG cause is worse than a generic one:
         # a generic message makes you look, a wrong specific one makes you work.
         run: bash tests/pipeline-executor-status.test.sh
+
+      - name: Slack in the daily plan says what is true for the operator's token type
+        # #479. The Slack readers assumed a browser session token, where conversations.list
+        # carries `unread_count`. A Slack app's user token answers the same call with no such
+        # field, so /today printed "No unread conversations." over real unreads. The list was
+        # also read one page deep, and public channels never joined were read as monitored.
+        # Every Slack response is fabricated: no network, no token.
+        run: bash tests/pipeline-executor-slack.test.sh
 
       - name: calendar times render in the operator's timezone, not the wire format
         # Google returns an owned calendar's start time with a local offset and a SUBSCRIBED
@@ -2346,6 +2456,8 @@ jobs:
         run: /bin/bash tests/aios-health.test.sh
       - name: whoami under bash 3.2
         run: /bin/bash tests/whoami.test.sh
+      - name: one session name for every reader under bash 3.2 (BSD grep and sed)
+        run: /bin/bash tests/session-name.test.sh
       - name: transcript inventory under bash 3.2
         run: /bin/bash tests/transcript-inventory.test.sh
       - name: release new-command check under bash 3.2
@@ -2358,6 +2470,12 @@ jobs:
       - name: install-wrappers regression under bash 3.2
         # The installer writes to a *stock* Mac's shell rc, which is exactly where 3.2 lives.
         run: /bin/bash tests/install-wrappers.test.sh
+
+      - name: spawn-kill under bash 3.2, on macOS process groups (#417)
+        run: /bin/bash tests/spawn-kill.test.sh
+
+      - name: install-wrappers writes the rc safely under bash 3.2
+        run: /bin/bash tests/install-wrappers-rc.test.sh
 
       - name: helper artifacts stay out of a --vault commit under bash 3.2
         # The suite drives the real aios-commit --vault, whose shebang resolves to 3.2 here.
@@ -2660,6 +2778,118 @@ jobs:
           if ($n -ne 1) { Write-Host "::error::Expected exactly 1 spawn definition after re-run, found $n"; exit 1 }
           Write-Host "ok: idempotent, still parses, exactly one spawn definition"
 
+      - name: spawn-kill closes only the session named, found in the session registry (#417)
+        # Executed, not inspected: the old function matched "*--remote-control*--name*$Name*" and
+        # was never run on Windows. Every session here is a TOY (a copy of ping.exe named claude.exe)
+        # registered in a throwaway registry; nothing else on the runner is signalled.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . $PROFILE
+          $root = Join-Path $env:RUNNER_TEMP 'sk'
+          New-Item -ItemType Directory -Force -Path (Join-Path $root 'cfg\sessions') | Out-Null
+          $env:CLAUDE_CONFIG_DIR = Join-Path $root 'cfg'
+          $toy = Join-Path $root 'claude.exe'
+          Copy-Item "$env:WINDIR\System32\PING.EXE" $toy
+          $toys = @()
+          function Start-Toy { $p = Start-Process -FilePath $toy -ArgumentList '-n','600','127.0.0.1' -WindowStyle Hidden -PassThru; $script:toys += $p.Id; $p.Id }
+          function Reg([int]$id, [string]$n) {
+            $rec = @{ pid = $id; name = $n; startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } | ConvertTo-Json
+            Set-Content -Path (Join-Path $env:CLAUDE_CONFIG_DIR "sessions\$id.json") -Value $rec -Encoding ASCII
+          }
+          function Alive([int]$id) { [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
+          function Fail([string]$m) { Write-Host "::error::$m"; $script:toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; exit 1 }
+          try {
+            $eu = Start-Toy; Reg $eu 'deploy-eu'
+            $out = spawn-kill deploy 3>&1 | Out-String
+            if ($out -notmatch "no live session named 'deploy'" -or -not (Alive $eu)) { Fail "a prefix matched: $out" }
+            Write-Host "ok: only deploy-eu live, 'deploy' finds nothing and deploy-eu lives"
+
+            $d = Start-Toy; Reg $d 'deploy'
+            $out = spawn-kill deploy 3>&1 | Out-String
+            Start-Sleep -Milliseconds 500
+            if ((Alive $d) -or -not (Alive $eu)) { Fail "deploy=$(Alive $d) deploy-eu=$(Alive $eu): $out" }
+            Write-Host "ok: 'deploy' ends deploy, deploy-eu lives, and this shell (its parent) was left alone"
+
+            $a = Start-Toy; $b = Start-Toy; Reg $a 'twin'; Reg $b 'twin'
+            $out = spawn-kill twin 3>&1 | Out-String
+            if ($out -notmatch '2 live sessions are named' -or -not (Alive $a) -or -not (Alive $b)) { Fail "twins: $out" }
+            Write-Host "ok: two sessions named twin: refused, both live"
+
+            $f = Join-Path $env:TEMP 'spawn-task-gone.md'; Set-Content -Path $f -Value 'x'
+            $out = spawn-kill gone 3>&1 | Out-String
+            if (-not (Test-Path $f)) { Fail "a session that was not found had its files removed" }
+            Write-Host "ok: no live session: nothing removed"
+
+            # The respawn shell this wrapper opens: its -EncodedCommand calls Invoke-ClaudeWithRespawn for
+            # the name. Closing the session closes that shell too, so its loop cannot start a new one.
+            $inner = "function Invoke-ClaudeWithRespawn { param(`$Name, `$BootstrapFile) & '$toy' -n 600 127.0.0.1 }`nInvoke-ClaudeWithRespawn -Name 'loopy' -BootstrapFile 'x'"
+            $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($inner))
+            # -NoExit, as spawn opens it: the shell outlives its session unless spawn-kill closes it.
+            $sh = Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-EncodedCommand',$enc -WindowStyle Hidden -PassThru
+            $toys += $sh.Id
+            $c = $null
+            for ($i = 0; $i -lt 50 -and -not $c; $i++) {
+              Start-Sleep -Milliseconds 200
+              $c = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sh.Id) AND Name='claude.exe'"
+            }
+            if (-not $c) { Fail "the toy respawn shell did not start its session" }
+            $toys += $c.ProcessId; Reg $c.ProcessId 'loopy'
+            $out = spawn-kill loopy 3>&1 | Out-String
+            Start-Sleep -Milliseconds 500
+            if ((Alive $c.ProcessId) -or (Alive $sh.Id)) { Fail "loop: session=$(Alive $c.ProcessId) shell=$(Alive $sh.Id): $out" }
+            Write-Host "ok: the session and the respawn shell this wrapper opened for it both end"
+
+            # #445: just before each Stop-Process the pid must still name the process resolved a moment
+            # ago. A reused pid is simulated by overriding the one function that re-reads the creation
+            # time, at this script's scope, where spawn-kill resolves it (the profile was dot-sourced here).
+            $realCreation = ${function:_aios_CreationDate}
+            $r = Start-Toy; Reg $r 'reused'
+            function _aios_CreationDate([int] $Id) { return [datetime]'2001-01-01' }
+            $out = spawn-kill reused 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            if (-not (Alive $r) -or $out -notmatch 'ended before it was signalled') { Fail "a reused session pid was signalled: alive=$(Alive $r): $out" }
+            Write-Host "ok: a session pid that no longer names the resolved process is not stopped (#445)"
+
+            # Only the respawn shell's pid reused: the session ends, the process now at the shell's pid is left alone.
+            $sh2 = Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-EncodedCommand',([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes(($inner -replace 'loopy','loopy2')))) -WindowStyle Hidden -PassThru
+            $toys += $sh2.Id
+            $c2 = $null
+            for ($i = 0; $i -lt 50 -and -not $c2; $i++) {
+              Start-Sleep -Milliseconds 200
+              $c2 = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($sh2.Id) AND Name='claude.exe'"
+            }
+            if (-not $c2) { Fail "the second toy respawn shell did not start its session" }
+            $toys += $c2.ProcessId; Reg $c2.ProcessId 'loopy2'
+            $shellPid = $sh2.Id
+            function _aios_CreationDate([int] $Id) { if ($Id -eq $shellPid) { return [datetime]'2001-01-01' }; & $realCreation $Id }
+            $out = spawn-kill loopy2 3>&1 | Out-String
+            Set-Item -Path function:_aios_CreationDate -Value $realCreation
+            Start-Sleep -Milliseconds 500
+            if ((Alive $c2.ProcessId) -or -not (Alive $sh2.Id)) { Fail "reused shell pid: session=$(Alive $c2.ProcessId) shell=$(Alive $sh2.Id): $out" }
+            Write-Host "ok: when only the respawn shell's pid was reused, the session ends and that pid is left alone (#445)"
+          } finally {
+            $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
+        # #449, the PowerShell side of #442: each case fails on the installer before the fix.
+        # Installs run in child processes with $PROFILE pointed at scratch files, so the
+        # profile the steps above installed is never touched.
+        shell: powershell
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same cases under PowerShell 7
+        # Whether a write or Copy-Item keeps a symlinked profile a link differs between
+        # editions, so the cases run under both, and this one runs even when 5.1 failed.
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
       - name: aios-star-check.ps1 parses and fails closed
         # SAME REASON THIS LANE EXISTS. aios-star-check.ps1 was authored on a machine with no
         # PowerShell at all -- the exact condition under which install-wrappers.ps1 shipped
@@ -2720,6 +2950,62 @@ jobs:
             exit 1
           }
           Write-Host "ok: decline recorded, hash= untouched, verdict=declined thereafter"
+          # #460: the rewrite is the tracker's own format. The fixture above was written with a BOM
+          # (as the old writer left it): after -Decline it is healed, line 1 is repo= with no BOM or CR.
+          $b = [System.IO.File]::ReadAllBytes($t)
+          if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { Write-Host "::error::-Decline left a BOM before repo=: the bash reader's ^repo= no longer matches"; exit 1 }
+          if ($b -contains 13) { Write-Host "::error::-Decline wrote CRLF: a \r stays on every value the bash reader takes"; exit 1 }
+          if (-not ([System.Text.Encoding]::UTF8.GetString($b).StartsWith("repo=x`n"))) { Write-Host "::error::line 1 is not repo=x after -Decline"; exit 1 }
+          Write-Host "ok: -Decline writes UTF-8 with no BOM and LF; repo= is line 1 (a BOM tracker is healed)"
+          # A one-line tracker stays two lines: without @(), += glued the record onto repo=.
+          $one = Join-Path $env:TEMP 'star-one-line.aios-update'
+          [System.IO.File]::WriteAllText($one, "repo=x`n", (New-Object System.Text.UTF8Encoding $false))
+          $env:AIOS_TRACKER = $one
+          & .\hooks\pipeline\aios-star-check.ps1 -Decline | Out-Null
+          $l = [System.IO.File]::ReadAllText($one).TrimEnd("`n").Split("`n")
+          if ($l.Count -ne 2 -or $l[0] -ne 'repo=x' -or $l[1] -notmatch '^star-ask=declined:') { Write-Host "::error::a one-line tracker after -Decline: $($l -join ' | ')"; exit 1 }
+          Write-Host "ok: a one-line tracker gets its record on a line of its own"
+
+          # #351: with gh signed out, an aged vault gets `link` (once), the asking surface first.
+          $env:GH_CONFIG_DIR = Join-Path $env:TEMP 'no-gh-config'; New-Item -ItemType Directory -Force -Path $env:GH_CONFIG_DIR | Out-Null
+          Remove-Item Env:\GH_TOKEN, Env:\GITHUB_TOKEN -ErrorAction SilentlyContinue
+          $mkv = {
+            param([string]$dir, [string]$when)
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            # As bash and Python write it: UTF-8, no BOM, LF.
+            [System.IO.File]::WriteAllText((Join-Path $dir '.aios-update'), "repo=x`nhash=abc123`n", (New-Object System.Text.UTF8Encoding $false))
+            git -C $dir init -q
+            $env:GIT_AUTHOR_DATE = $when; $env:GIT_COMMITTER_DATE = $when
+            git -C $dir -c user.email=t@t -c user.name=t add .aios-update
+            git -C $dir -c user.email=t@t -c user.name=t commit -qm init
+            Remove-Item Env:\GIT_AUTHOR_DATE, Env:\GIT_COMMITTER_DATE
+          }
+          $aged = Join-Path $env:TEMP 'star-link-aged'; & $mkv $aged '2025-01-01T00:00:00Z'
+          $env:AIOS_TRACKER = Join-Path $aged '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 -Surface app 2>$null) -join ' '
+          if ($out -notmatch "verdict='link'" -or $out -notmatch "repos='The-AIOS/aios-app The-AIOS/aios" -or $out -notmatch "urls='https://github.com/The-AIOS/aios-app") {
+            Write-Host "::error::gh signed out, aged vault, -Surface app must give link with the App first and its URL. Got: $out"; exit 1
+          }
+          Write-Host "ok: no gh sign-in, aged vault -> link, the App's repo and URL first"
+          & .\hooks\pipeline\aios-star-check.ps1 -Shown | Out-Null
+          $c = Get-Content $env:AIOS_TRACKER
+          if (-not ($c | Where-Object { $_ -match '^star-link=shown' }) -or -not ($c | Where-Object { $_ -eq 'hash=abc123' })) {
+            Write-Host "::error::-Shown must record star-link= and leave hash= alone. Got: $($c -join ' | ')"; exit 1
+          }
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'already shown') { Write-Host "::error::after -Shown the links must not be shown again. Got: $out"; exit 1 }
+          Write-Host "ok: -Shown recorded once; the links are not shown again"
+          $b = [System.IO.File]::ReadAllBytes($env:AIOS_TRACKER)
+          $txt = [System.Text.Encoding]::UTF8.GetString($b)
+          if (($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB) -or ($b -contains 13) -or -not $txt.StartsWith("repo=x`n")) {
+            Write-Host "::error::after -Shown the tracker must still read as bash does (no BOM, LF, repo= on line 1). Got bytes: $(($b[0..5] | ForEach-Object { '{0:X2}' -f $_ }) -join ' ')"; exit 1
+          }
+          Write-Host "ok: after -Shown, repo= is still line 1, with no BOM and no CR"
+          $young = Join-Path $env:TEMP 'star-link-young'; & $mkv $young ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+          $env:AIOS_TRACKER = Join-Path $young '.aios-update'
+          $out = (& .\hooks\pipeline\aios-star-check.ps1 2>$null) -join ' '
+          if ($out -notmatch "verdict='unknown'" -or $out -notmatch 'waits for') { Write-Host "::error::a vault under 7 days must get no link. Got: $out"; exit 1 }
+          Write-Host "ok: under 7 days -> no link (the tenure gate the bash sibling has)"
 
   explain:
     name: What to do about a failed check

@@ -64,7 +64,7 @@ import re
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _fs import write_json_atomic  # noqa: E402
 
 # Text from the data file carries accents and dashes. On a Windows console stdout
@@ -101,8 +101,9 @@ def log_file() -> str:
 
 
 def identities_dir() -> str:
-    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    return os.path.join(cfg, "identities")
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from _fs import config_dir
+    return os.path.join(config_dir(), "identities")
 
 
 def _legacy_user_md() -> str:

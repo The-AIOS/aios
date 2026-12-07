@@ -28,6 +28,9 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "context"))
+from session_name import name_in_record  # noqa: E402  (the one reader of the agent-name record)
+
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -58,13 +61,9 @@ def scan(path):
     name, prompt = None, None
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
-            if '"agent-name"' in line:
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if rec.get("type") == "agent-name" and rec.get("agentName"):
-                    name = rec["agentName"]
+            found = name_in_record(line)
+            if found:
+                name = found
             elif prompt is None and '"type":"user"' in line.replace(" ", ""):
                 try:
                     rec = json.loads(line)
@@ -117,7 +116,8 @@ def brief_of(prompt):
 
 def origin_of(prompt):
     try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "context"))
+        # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))), "context"))
         import bus_log
         return "inbox" if bus_log.is_bus_prompt(prompt) else "typed"
     except Exception:

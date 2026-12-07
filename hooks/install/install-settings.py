@@ -44,10 +44,21 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # hooks/install/ -> root
-PROVENANCE_MATCHER = ("mcp__forum__.*|mcp__google-workspace__.*|mcp__claude_ai_.*|mcp__slack__.*|"
-                      "mcp__atlassian__.*|mcp__claude-in-chrome__.*|mcp__notebooklm.*|WebFetch|WebSearch")
+# Every connector, not a list of known ones (#349): provenance.py labels any mcp__ result that is not
+# a write, so the hook has to run for all of them. A list here meant a new connector's text was never
+# even seen by the hook.
+PROVENANCE_MATCHER = "mcp__.*|WebFetch|WebSearch"
+# The matchers AIOS itself wrote before that, and only those, are widened in place (`~ widen D`).
+# Any other value is the operator's own choice and is left as it is, with a note.
+OLD_PROVENANCE_MATCHERS = {
+    "mcp__forum__.*|mcp__google-workspace__.*|mcp__claude_ai_.*|mcp__slack__.*|"
+    "mcp__atlassian__.*|mcp__claude-in-chrome__.*|mcp__notebooklm.*|WebFetch|WebSearch",
+    "mcp__forum__.*|mcp__google-workspace__.*|mcp__claude_ai_Gmail__.*|mcp__claude_ai_Google_Drive__.*|"
+    "mcp__claude_ai_Slack__.*|mcp__slack__.*|mcp__claude_ai_Microsoft_365__.*|mcp__atlassian__.*|WebFetch|WebSearch",
+}
 
 
 def windows_python():
@@ -362,6 +373,23 @@ def main():
                     upgrades.append((wanted[signature(cmd)], hk))
                 if signature(cmd) in wanted and moved(cmd):
                     moves.append((wanted[signature(cmd)], hk))
+    # The provenance matcher: widen one AIOS wrote; leave the operator's own, and say so.
+    prov = {signature(cmd) for key, ev, _, cmd, _ in plan(platform, ROOT, True)[0] if key == "D" and ev == "PostToolUse"}
+    widens, prov_note = [], None
+    for group in (settings.get("hooks") or {}).get("PostToolUse", []) or []:
+        if not isinstance(group, dict):
+            continue
+        sigs = [signature(str(hk.get("command", ""))) for hk in (group.get("hooks") or []) if isinstance(hk, dict)]
+        if not sigs or not any(sg in prov for sg in sigs):
+            continue
+        m = group.get("matcher")
+        if m == PROVENANCE_MATCHER:
+            continue
+        if m in OLD_PROVENANCE_MATCHERS and all(sg in prov for sg in sigs):
+            widens.append(group)
+        else:
+            prov_note = ("the provenance hook runs with a matcher of your own, so it is left as it is; "
+                         "the AIOS one now covers every connector: %s" % PROVENANCE_MATCHER)
     status_add = "statusLine" not in settings
     status_note = None
     status_upgrade = None
@@ -452,6 +480,10 @@ def main():
         print("  ~ guard %s  a missing hook file is skipped instead of blocking every prompt" % key)
     for key in sorted({k for k, _ in moves}):
         print("  ~ move  %s  its file moved into a folder in hooks/ (#309); the path is updated, nothing else" % key)
+    if widens:
+        print("  ~ widen D  provenance labels text from every connector, not only the ones AIOS knew by name (#349)")
+    if prov_note:
+        print("  ! note  D  " + prov_note)
     if not venture_guard:
         print("  - later C  the venture guard is added when you mount a company (/aios:company --mount)")
     if retention_add:
@@ -462,7 +494,7 @@ def main():
         print("  = keep  R  already set up")
     print("  Everything else in the file is kept.")
 
-    if not adds and not status_add and not status_upgrade and not upgrades and not moves and not retention_add:
+    if not adds and not status_add and not status_upgrade and not upgrades and not moves and not widens and not retention_add:
         print("Nothing to change.")
         return 0
     if not a.apply:
@@ -486,6 +518,8 @@ def main():
         hk["command"] = guard(str(hk["command"]))
     for _, hk in moves:   # after the guard, so a freshly guarded old path moves too
         hk["command"] = moved(str(hk["command"])) or hk["command"]
+    for group in widens:
+        group["matcher"] = PROVENANCE_MATCHER
     if retention_add:
         settings["cleanupPeriodDays"] = RETENTION_DAYS
 
@@ -515,7 +549,9 @@ def main():
         with open(real, encoding="utf-8") as f:
             back = json.load(f)
         ok = (all(present(back, ev, cmd) for _, ev, _, cmd, _ in rows) and "statusLine" in back
-              and "cleanupPeriodDays" in back)
+              and "cleanupPeriodDays" in back
+              and not (widens and any(isinstance(g, dict) and g.get("matcher") in OLD_PROVENANCE_MATCHERS
+                                      for g in (back.get("hooks") or {}).get("PostToolUse", []) or [])))
     except (OSError, ValueError):
         ok = False
     if not ok:
