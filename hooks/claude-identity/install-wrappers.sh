@@ -333,26 +333,43 @@ _claude_with_respawn() {
   local marker="${run_dir:+$run_dir/swap-respawn-$name.flag}"
   local sid_file="${run_dir:+$run_dir/swap-respawn-$name.session}"
   local consecutive_failures=0
-  # --add-dir for every launch whose prompt is a FILE in a handoff folder: under
-  # permissions.blockReadsOutsideWorkingDirectories a session cannot read outside its working
-  # folders, and the run dir is outside ~/aios. Only that one folder is granted, never the run dir
-  # (see _aios_handoff_dir). Plus any folder spawn was given. Rebuilt each pass, because the swap
-  # branch below hands the session a new file. --add-dir takes several values, so it must be
-  # followed by a flag, never by the prompt: below it is always followed by --remote-control.
+  # A prompt that is a FILE in a handoff folder ("Read <file> and follow ...") reaches the session
+  # as the file's TEXT, read here by this shell, and no folder is granted for it (The-AIOS/aios-app#212).
+  # Claude Code asks "Is this a directory you created or one you trust?" for every folder a launch
+  # adds that it has not seen, and every handoff folder is new by design. A worker opened where
+  # nobody is watching (the spawn inbox, AIOS Glass, an unattended account swap) sat on that
+  # question: no session registered, no transcript, and send / kill could not reach it. Trusting
+  # ~/.aios/run once (#323) only helps an operator who has done it; a session granted nothing has
+  # nothing to be asked about, and it can read less than before.
+  # A file over 100 KB keeps the old way, the "Read" line plus --add-dir on that one folder (never
+  # the run dir, see _aios_handoff_dir): Linux caps a single argument at 128 KiB. So does a file that
+  # cannot be read. Plus any folder spawn was given. Rebuilt each pass, because the swap branch below
+  # hands the session a new file. --add-dir takes several values, so it must be followed by a flag,
+  # never by the prompt: below it is always followed by --remote-control.
   # Declared once, before the loop: a bare `local` on an existing name prints it in zsh.
   local -a add_dir_args=()
-  local _ad="" _seen="" _f="" _h=""
+  local _ad="" _seen="" _f="" _h="" _p="" _n=""
 
   while true; do
     add_dir_args=(); _seen="
 "
-    # The handoff folder of the prompt file, computed HERE and not inside $( ... ) in the heredoc
+    # The handoff file of the prompt, computed HERE and not inside $( ... ) in the heredoc
     # below: bash 3.2 misparses a case pattern's ) inside a command substitution.
-    _f=""
+    _f=""; _p="$bootstrap"
     if [ -n "$run_dir" ]; then
       case "$bootstrap" in
-        "Read $run_dir/handoff-"*) _f=${bootstrap#Read }; _f=${_f% and follow the instructions inside.}; _f=${_f%/*} ;;
+        "Read $run_dir/handoff-"*) _f=${bootstrap#Read }; _f=${_f% and follow the instructions inside.} ;;
       esac
+    fi
+    if [ -n "$_f" ]; then
+      # `command cat` skips an alias or function named cat (zsh expands aliases inside $( )), and
+      # $( ) only drops trailing newlines. Anything short of the whole text keeps the grant.
+      _n=$(wc -c < "$_f" 2>/dev/null | tr -d ' ')
+      if [ -f "$_f" ] && [ ! -L "$_f" ] && [ -n "$_n" ] && [ "$_n" -le 100000 ] && _p=$(command cat -- "$_f") && [ -n "$_p" ]; then
+        _f=""
+      else
+        _p="$bootstrap"; _f=${_f%/*}
+      fi
     fi
     while IFS= read -r _ad; do
       [ -n "$_ad" ] || continue
@@ -373,7 +390,7 @@ ADDDIRS
     # CLI — see detect_primary_session; this guard now covers only the explicit
     # "claude" session-name case.) Safe for all primary names.
     if [ -n "$bootstrap" ]; then
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$bootstrap"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
     else
       command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
     fi

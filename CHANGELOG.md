@@ -59,6 +59,18 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-07 — A spawned worker gets its task as text, so no folder question stops it
+
+`hash: ` · [aios-app#212](https://github.com/The-AIOS/aios-app/issues/212)
+
+> **What you can now do.** Spawn a worker from the inbox, from Glass, or after an account swap, with nobody watching its terminal, and have it start. Before, it could wait on Claude Code's "do you trust this directory?" question about its task folder, with no session registered and out of reach of `send` and `kill`.
+
+**`spawn` hands the worker its task as text** (aios-app#212). The spawn wrapper wrote every task into a new private folder and started the worker with `--add-dir` on that folder. Claude Code asks about every folder it has not seen, so a worker opened where nobody was looking waited on that question. The wrapper's own shell now reads the task file into the worker's first prompt, and no folder is added for it. A task over 100 KB, or one that cannot be read, keeps the old way. A resume after an account swap gets the same treatment. Windows is unchanged.
+
+**Action required** — check each first; do only what applies:
+1. **Unless Step 2.4 held it, the spawn wrapper is re-installed.** `hooks/claude-identity/install-wrappers.sh` changed (`install-wrappers.ps1` did not). Run it as `/aios:update` does.
+2. **Last: open a new terminal** (or `source ~/.zshrc`) so the re-installed `spawn` loads.
+
 ## 2026-12-02 — An update shows you a changed hook before it runs, connectors on fixed versions, and vault history that `git push` sends only to your backup
 
 `hash: 60f8122 · a31e480` · [#347](https://github.com/The-AIOS/aios/issues/347) · [#349](https://github.com/The-AIOS/aios/issues/349) · [#357](https://github.com/The-AIOS/aios/issues/357) · [#454](https://github.com/The-AIOS/aios/issues/454) · [#371](https://github.com/The-AIOS/aios/issues/371) · [#442](https://github.com/The-AIOS/aios/issues/442) · [#449](https://github.com/The-AIOS/aios/issues/449) · [#462](https://github.com/The-AIOS/aios/issues/462) · [#430](https://github.com/The-AIOS/aios/issues/430) · [#359](https://github.com/The-AIOS/aios/issues/359) · [#354](https://github.com/The-AIOS/aios/issues/354) · [#351](https://github.com/The-AIOS/aios/issues/351) · [#445](https://github.com/The-AIOS/aios/issues/445) · [#446](https://github.com/The-AIOS/aios/issues/446) · [#383](https://github.com/The-AIOS/aios/issues/383) · [#447](https://github.com/The-AIOS/aios/issues/447) · [#405](https://github.com/The-AIOS/aios/issues/405) · [#438](https://github.com/The-AIOS/aios/issues/438) · AIOS App 0.18.1 · AIOS Glass 0.5.19

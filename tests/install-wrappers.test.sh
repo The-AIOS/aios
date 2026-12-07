@@ -93,6 +93,7 @@ cat > "$tmp/bin/claude" <<STUB
 #!/bin/sh
 printf "%s\\n" "\$@" > "$tmp/args"
 prev=""; for a in "\$@"; do [ "\$prev" = "--settings" ] && cat "\$a" > "$tmp/settings" && printf "%s" "\$a" > "$tmp/settings-path"; prev="\$a"; done
+printf "%s" "\$prev" > "$tmp/lastarg"   # the prompt, byte for byte (args above is one line per argument)
 exit 0
 STUB
 chmod +x "$tmp/bin/claude"
@@ -115,19 +116,28 @@ out=$( env -u CLAUDECODE CLAUDE_ADVISOR_MODEL='x","permissions":{"allow":["Bash"
 ls "$tmp"/aios-advisor-* >/dev/null 2>&1 && no "a refused advisor still left a settings file" || ok "no advisor settings file left in TMPDIR"
 rm -f "$tmp/args"; runspawn worker "task"
 grep -x -- '--effort\|--settings' "$tmp/args" >/dev/null 2>&1 && no "a spawn without the flags passed --effort or --settings" || ok "without the flags, no --effort and no --settings (byte-identical to before)"
-# --add-dir (#231): under blockReadsOutsideWorkingDirectories a worker cannot read outside its
-# working folders, and its task lives under the run dir. The task gets its OWN handoff folder and
-# only that folder is granted: the whole run dir would expose every other session's task and the
-# launchers the surfaces execute. A folder given to spawn passes through, once.
+# The task (#231, The-AIOS/aios-app#212): it is written to its OWN private handoff folder, and the
+# launcher's shell reads that file into the prompt, so the session is granted no folder for it.
+# Claude Code asks whether to trust every folder it has not seen, and a worker opened where nobody
+# is watching sat on that question with no session registered. Only a task over 100 KB keeps the
+# old way (Linux caps one argument at 128 KiB): its "Read" line, and --add-dir on that ONE folder,
+# never the run dir. A folder given to spawn passes through, once.
 RUN="$tmp/.aios/run"; adds(){ grep -A1 -x -- '--add-dir' "$tmp/args" 2>/dev/null | grep -v -x -- '--add-dir\|--'; }
-H=$(adds | grep "^$RUN/handoff-[0-9a-f]\{16\}$")
-[ -n "$H" ] && [ "$(adds | grep -c .)" = 1 ] && ok "a spawn with a task passes --add-dir for ONE handoff folder" || no "the grant is not one handoff folder" "$(adds | tr '\n' ' ')"
-adds | grep -q -x "$RUN" && no "the whole run dir was granted" || ok "the run dir itself is never granted"
-[ -f "$H/aios-spawn-task-worker.md" ] && ok "the handoff folder holds the worker's task file" || no "no task file in the handoff folder" "$(ls -la "$H" 2>&1)"
+TF=$(ls "$RUN"/handoff-*/aios-spawn-task-worker.md 2>/dev/null | head -1); H=$(dirname "$TF")
+[ -z "$(adds)" ] && ok "a spawn with a task grants no folder, so nothing raises the trust question" || no "a spawn with a task still grants" "$(adds | tr '\n' ' ')"
+[ -n "$TF" ] && [ "$(cat "$tmp/lastarg")" = "$(cat "$TF")" ] && ok "the session's prompt is the task file's text, not a pointer to it" || no "the prompt is not the task file's text" "$(head -c 120 "$tmp/lastarg")"
+case "$(cat "$tmp/lastarg")" in *"
+task") ok "the task itself ends the prompt, after the preamble" ;; *) no "the task is not at the end of the prompt" ;; esac
+case "$H" in "$RUN"/handoff-????????????????) ok "the task file sits in its own handoff folder" ;; *) no "no task file in a handoff folder" "$(ls -la "$RUN" 2>&1)" ;; esac
 HM=$(stat -c '%a' "$H" 2>/dev/null || stat -f '%Lp' "$H" 2>/dev/null); [ "$HM" = 700 ] && ok "the handoff folder is mode 700" || no "handoff folder mode $HM"
+rm -f "$tmp/args"; runspawn worker "$(head -c 100001 /dev/zero | tr '\0' 'x')"
+H=$(adds | grep "^$RUN/handoff-[0-9a-f]\{16\}$")
+[ -n "$H" ] && [ "$(adds | grep -c .)" = 1 ] && ok "a task over 100 KB keeps --add-dir for ONE handoff folder" || no "the oversized task's grant is not one handoff folder" "$(adds | tr '\n' ' ')"
+case "$(cat "$tmp/lastarg")" in "Read $H/aios-spawn-task-worker.md and follow the instructions inside.") ok "a task over 100 KB is still handed over as a Read line" ;; *) no "the oversized task's prompt is wrong" "$(head -c 120 "$tmp/lastarg")" ;; esac
+adds | grep -q -x "$RUN" && no "the whole run dir was granted" || ok "the run dir itself is never granted"
 NXT=$(grep -A2 -x -- '--add-dir' "$tmp/args" | sed -n 3p); case "$NXT" in --*) ok "--add-dir is followed by a flag, so the prompt is never read as a folder" ;; *) no "--add-dir is followed by '$NXT'" "the flag takes several values; a prompt after it is read as a directory" ;; esac
 rm -f "$tmp/args"; mkdir -p "$tmp/extra"; runspawn --add-dir "$tmp/extra" worker "task"
-adds | grep -q -x "$tmp/extra" && [ "$(adds | grep -c .)" = 2 ] && ok "a given --add-dir reaches claude beside the handoff folder" || no "a given --add-dir was lost" "$(adds | tr '\n' ' ')"
+adds | grep -q -x "$tmp/extra" && [ "$(adds | grep -c .)" = 1 ] && ok "a given --add-dir reaches claude, and alone" || no "a given --add-dir was lost, or a handoff folder came with it" "$(adds | tr '\n' ' ')"
 rm -f "$tmp/args"; runspawn --add-dir "$tmp/extra" --add-dir "$tmp/extra" worker "task"
 [ "$(adds | grep -c -x "$tmp/extra")" = 1 ] && ok "a folder given twice arrives once" || no "a given folder was passed twice"
 mkdir -p "$RUN/handoff-0000000000000000"; touch -t 202001010000 "$RUN/handoff-0000000000000000"
@@ -140,6 +150,17 @@ grep -q "\$_.Name -match '^handoff-\[0-9a-f\]{16}\$'" "$(dirname "$SRC")/install
 rm -f "$tmp/args"
 env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn primary ""' _ "$FNS" >/dev/null 2>&1
 [ -f "$tmp/args" ] && [ -z "$(adds)" ] && ok "a launch with no prompt file adds no --add-dir" || no "a plain launch got --add-dir" "$(adds | tr '\n' ' ')"
+# The text arrives exactly as written, through the shells the launcher runs in: bash (3.2 on macOS
+# too) and the operator's zsh, where a `cat` alias would otherwise rewrite it.
+NASTY=$(printf '%s\n' "it's a \"quoted\" word, a backslash \\ and a trailing one \\" '$HOME `uname` $(whoami) ${USER} %PATH% !! stay literal' '* ? [abc] ~ globs stay literal' "$(printf '\tTAB and a CR\r inside')" '-a leading dash' 'unicode: ñandú, 東京, 🙂')
+for sh in /bin/bash bash zsh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  HF="$RUN/handoff-1111111111111111"; mkdir -p -m 700 "$HF"; printf '%s\n\n' "$NASTY" > "$HF/aios-spawn-task-rt.md"; rm -f "$tmp/args" "$tmp/lastarg"
+  env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" "$sh" -c 'alias cat="echo HIJACKED" 2>/dev/null; eval "$1"; _claude_with_respawn rt "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-rt.md" >/dev/null 2>&1
+  [ "$(cat "$tmp/lastarg" 2>/dev/null)" = "$NASTY" ] && [ -z "$(adds)" ] && ok "$sh: the task arrives byte for byte (only trailing newlines dropped), and no folder is granted" \
+    || no "$sh: the task was changed on its way to claude" "$(head -c 160 "$tmp/lastarg" 2>/dev/null)"
+  rm -rf "$HF"
+done
 # --inherit-model (The-AIOS/aios-app#230): a surface that takes a request naming neither a tier nor
 # a model must start what the other surface starts, and the App starts a plain `claude`: no --model,
 # so the operator's saved model. The launcher otherwise ALWAYS passes --model (its pin), so without
