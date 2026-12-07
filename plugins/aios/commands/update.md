@@ -538,6 +538,16 @@ elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root /
   WHY="the classifier could not answer: $(tail -1 "$SR.err")"
   fallback > "$SR"
 fi
+# A spec this run already switched to is not held (#483): when the previous spec, which had no
+# Step 2.4, ran Step 2.5 first, the vault's update.md is already the clone's, so nothing is left to
+# hold and a hold record naming it would say this machine still runs the old one. Compared with
+# line endings stripped; a copy that cannot be read stays held.
+SPEC_F="plugins/aios/commands/update.md"; P="$HOME/aios/.aios-run"
+if grep -xF "$SPEC_F" "$SR" >/dev/null && [ -f "$HOME/aios/$SPEC_F" ] && [ -f "/tmp/aios-update-check/$SPEC_F" ]; then
+  LC_ALL=C tr -d '\r' < "$HOME/aios/$SPEC_F" > "$P/.u-vault" && LC_ALL=C tr -d '\r' < "/tmp/aios-update-check/$SPEC_F" > "$P/.u-clone" \
+    && cmp -s "$P/.u-vault" "$P/.u-clone" && { grep -vxF "$SPEC_F" "$SR" > "$SR.tmp"; mv "$SR.tmp" "$SR"; echo "update.md: already this update's (Step 2.5 applied it), so not held"; }
+  rm -f "$P/.u-vault" "$P/.u-clone"
+fi
 [ -n "$WHY" ] && echo "held by the fixed list: $WHY"
 cat "$SR"
 ```
