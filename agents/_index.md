@@ -105,7 +105,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal | on-demand |
+| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement | on-demand |
 | [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark | on-demand |
 | [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro | on-demand |
 | [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory | on-demand |
@@ -118,7 +118,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | [[refactor-engineer]] | Proactively shrink a *mature* codebase — simplify, unship dead features, optimize perf | refactor, simplify, unship, dead code, performance, optimize, technical debt, complexity, cleanup, archetype: sweeper | on-demand / periodic |
 | [[code-documenter]] | Generate/update README, CLAUDE.md, inline docs | update docs, document code, sync docs, archetype: maintainer | on-demand |
 | [[bug-triager]] | Classify GitHub issues, suggest priority + assignee | triage issues, classify bugs, bug triage, issue backlog, archetype: maintainer | on-demand / weekly |
-| [[security-engineer]] | STRIDE threat modeling, SAST setup, secrets management, vulnerability triage with prioritized remediation | threat model, STRIDE, SAST, semgrep, sonarqube, codeql, security review, secrets management, vault, vulnerability scan, CVSS, security audit, archetype: maintainer | on-demand / quarterly |
+| [[security-engineer]] | STRIDE threat modeling, SAST setup, secrets management, vulnerability triage with prioritized remediation | threat model, STRIDE, SAST, semgrep, sonarqube, codeql, security review, secrets management, vault, vulnerability scan, vulnerability, vulnerabilities, CVSS, security audit, archetype: maintainer | on-demand / quarterly |
 | [[technical-cofounder]] | Build real products end-to-end — discovery → ship → handoff | build app, build product, MVP, prototype, ship, launch, archetype: prototyper, archetype: builder | on-demand |
 | [[growth-engineer]] | Iterate a *shipped* product toward PMF — funnel, activation, retention, growth experiments | PMF, product-market fit, retention, activation, funnel, churn, conversion, growth, adoption, cohort, A/B test, north star, archetype: grower | on-demand |
 | [[aios-builder]] | Scaffold a new custom AIOS element (agent/skill/plugin/command/template/hook/MCP) — compliant structure + registration | new agent, new skill, new plugin, new command, new template, new hook, new MCP, scaffold custom, add custom element, archetype: builder | on-demand |
