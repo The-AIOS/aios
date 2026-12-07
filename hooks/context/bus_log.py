@@ -3,12 +3,13 @@
 
 WHY. The AIOS App and Glass deliver a `send` / `spawn` / `resume` request by TYPING its text into
 the target session's terminal. The transcript then records that text exactly like the operator
-typing: origin.kind "human", promptSource "typed". So `guard-outward-action.py`, which trusts
-human-typed records, would read an hourly routine's prompt that happens to contain "sent" as the
-operator asking to send. The transcript record cannot tell the two apart; this log can.
+typing: origin.kind "human", promptSource "typed", so a routine's prompt would read as the
+operator's own words. The transcript record cannot tell the two apart; this log can.
 
 Every request text is fingerprinted into ~/.aios/bus-sent.jsonl ($AIOS_BUS_LOG overrides) when
-it is written, and the gate refuses to count a "typed" message whose fingerprint is in the log.
+it is written, and provenance.py (Hook D) labels a prompt whose fingerprint is in the log as
+delivered, not typed (is_bus_prompt). That is this log's one reader: the outward-action gate it
+was first written for was replaced by provenance.py (#192).
 Two capture points, so no writer is missed:
   --hook   PreToolUse on Write|Edit: a Claude session writing ~/.aios/spawn-inbox/*.json.
            Synchronous, so the text is logged before the file exists and pickup cannot beat it.
@@ -33,6 +34,20 @@ for _stream in (sys.stdout, sys.stderr):
 LOG = os.environ.get("AIOS_BUS_LOG") or os.path.expanduser("~/.aios/bus-sent.jsonl")
 INBOX = os.path.expanduser("~/.aios/spawn-inbox")
 KEEP_SECONDS = 14 * 86400
+
+
+# Claude Code hands a long typed prompt to UserPromptSubmit wrapped as one pasted block:
+#   \n\n<pasted_content id="df89">\n{text}\n</pasted_content id="df89">\n
+# The surface typed {text}, and that is what was fingerprinted, so a long delivery lost its label.
+# Only a prompt that is one such block and nothing else is unwrapped: words the operator typed
+# around a pasted text make the prompt theirs.
+PASTE = re.compile(r'\s*<pasted_content(?:\s+id="[^"]*")?>(.*?)</pasted_content(?:\s+id="[^"]*")?>\s*', re.S)
+
+
+def unwrap(text):
+    """The text inside Claude Code's paste wrapper when the prompt is exactly one pasted block, else text."""
+    m = PASTE.fullmatch(text or "")
+    return m.group(1) if m else text
 
 
 def norm(text):
@@ -85,11 +100,12 @@ def in_inbox(path, inbox=None, pathmod=os.path):
 
 
 def is_bus_prompt(text):
-    """True when this exact text (whitespace and case aside) went through the inbox in 14 days."""
+    """True when this exact text (whitespace and case aside) went through the inbox in 14 days,
+    as typed or as Claude Code delivers a long one: wrapped as one pasted block (unwrap)."""
     if not text:
         return False
-    h, cutoff = fp(text), time.time() - KEEP_SECONDS
-    return any(e.get("fp") == h and e.get("at", 0) >= cutoff for e in _entries())
+    hs, cutoff = {fp(text), fp(unwrap(text))}, time.time() - KEEP_SECONDS
+    return any(e.get("fp") in hs and e.get("at", 0) >= cutoff for e in _entries())
 
 
 def main():
