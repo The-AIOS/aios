@@ -131,6 +131,100 @@ else
   rm -rf "$FX"
 fi
 
+echo "── Layers 1 and 3 never lock the main out of the mini ──"
+# Followed as written, the old layers shut the always-on host off from its own LAN: pf blocked the LAN
+# before its one pass rule could match (`quick`: first match wins), that rule wanted source port 22
+# (a client's source port is random), Screen Sharing had no rule at all, and sshd was told to listen
+# on 127.0.0.1 only. The rules below are the ones FORTRESS.md ships, replayed packet by packet by a
+# first-match reader of their own small grammar, which must first fail the old ruleset.
+PF="$T/aios-fortress.pf"
+awk '/^# \/etc\/pf\.anchors\/aios-fortress/{on=1} on&&/^```/{exit} on' "$DOC" > "$PF"
+[ -s "$PF" ] && ok "FORTRESS.md ships the pf rules as the aios-fortress anchor" || no "no aios-fortress anchor block in FORTRESS.md"
+cat > "$T/old.pf" <<'OLD'
+block in quick from <local_nets>
+pass in quick proto tcp from 192.168.x.x port 22 to any port 22
+pass out proto udp from any to any port 53
+table <local_nets> { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12 }
+OLD
+cat > "$T/pfeval.py" <<'PYE'
+import ipaddress, re, sys
+def load(path, main_ip):
+    macros, tables, rules = {}, {}, []
+    for raw in open(path, encoding="utf-8"):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r'(\w+)\s*=\s*"([^"]*)"', line)
+        if m:
+            macros[m.group(1)] = main_ip if m.group(2) == "192.168.x.x" else m.group(2); continue
+        m = re.fullmatch(r'table\s+<(\w+)>\s+(?:const\s+)?\{([^}]*)\}', line)
+        if m:
+            tables[m.group(1)] = [ipaddress.ip_network(x.strip()) for x in m.group(2).split(",")]; continue
+        m = re.fullmatch(r'(pass|block)\s+(in|out)(\s+quick)?(?:\s+all|(?:\s+proto\s+(tcp|udp))?\s+from\s+(\S+)(?:\s+port\s+(\d+))?(?:\s+to\s+any(?:\s+port\s+(\d+|\{[^}]*\}))?)?)(?:\s+keep state)?', line)
+        if not m:
+            sys.exit("cannot read rule: " + line)
+        act, d, quick, proto, src, sport, dport = m.groups()
+        ports = None if not dport else {int(x) for x in re.findall(r"\d+", dport)}
+        rules.append((act, d, bool(quick), proto, src, int(sport) if sport else None, ports))
+    return macros, tables, rules
+def verdict(path, proto, src, sport, dport, main_ip="192.168.1.20"):
+    macros, tables, rules = load(path, main_ip)
+    ip = ipaddress.ip_address(src)
+    def src_ok(s):
+        if s is None or s == "any": return True
+        if s.startswith("$"): return ip == ipaddress.ip_address(macros[s[1:]])
+        if s.startswith("<"): return any(ip in n for n in tables.get(s[1:-1], []))
+        if s == "192.168.x.x": return ip == ipaddress.ip_address(main_ip)
+        return ip == ipaddress.ip_address(s)
+    last = "pass"   # pf: the last matching rule decides, unless a matching `quick` rule ends the search first
+    for act, d, quick, p, s, sp, dp in rules:
+        if d != "in": continue
+        if p and p != proto: continue
+        if not src_ok(s): continue
+        if sp is not None and sp != sport: continue
+        if dp is not None and dport not in dp: continue
+        if quick: return act
+        last = act
+    return last
+print(verdict(sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])))
+PYE
+v(){ python3 "$T/pfeval.py" "$@" 2>&1; }
+[ "$(v "$T/old.pf" tcp 192.168.1.20 51234 22)" = block ] && ok "control: the reader finds the old rules blocked SSH from the main" \
+  || no "control: the reader passed the old rules" "it cannot catch the lockout it exists for"
+want(){ got=$(v "$PF" "$1" "$2" "$3" "$4"); [ "$got" = "$5" ] && ok "$6 → $5" || no "$6 → $got (want $5)" "the anchor block in FORTRESS.md"; }
+want tcp 192.168.1.20 51234 22   pass  "SSH from the main, from a random source port"
+want tcp 192.168.1.20 51234 5900 pass  "Screen Sharing from the main"
+want tcp 100.101.102.103 51234 22 pass "SSH over Tailscale (100.x is not the LAN)"
+want udp 192.168.1.1 67 68       pass  "a DHCP reply from the router"
+want tcp 192.168.1.50 51234 22   block "SSH from another LAN host"
+want tcp 192.168.1.50 51234 445  block "file sharing from another LAN host"
+if command -v pfctl >/dev/null 2>&1; then
+  sed 's/192\.168\.x\.x/192.168.1.20/' "$PF" > "$T/check.pf"
+  pfctl -nf "$T/check.pf" >/dev/null 2>"$T/pfctl.err" && ok "pfctl parses the shipped anchor" || no "pfctl refuses the shipped anchor" "$(cat "$T/pfctl.err")"
+else
+  ok "pfctl parse: skipped (no pfctl here; the macOS lane runs it)"
+fi
+grep -q '/etc/pf.anchors/aios-fortress' "$DOC" && ! grep -qE 'Create `/etc/pf\.conf`' "$DOC" \
+  && ok "the rules go in an anchor; Apple's /etc/pf.conf is extended, never replaced" || no "FORTRESS.md replaces /etc/pf.conf"
+! grep -q '/Library/LaunchDaemons/com.apple.pfctl.plist' "$DOC" \
+  && ok "no step names a com.apple.pfctl.plist that does not exist in /Library" || no "the persist step names a file that does not exist"
+grep -A12 'com.the-aios.fortress-pf.plist >/dev/null' "$DOC" | grep -q '<string>-e</string>' \
+  && ok "pf is enabled at boot by a LaunchDaemon of the operator's own" || no "nothing enables pf after a reboot"
+SSHD="$T/000-fortress.conf"
+awk '/^# No ListenAddress/{on=1} on&&/^```/{exit} on' "$DOC" | sed 's/<agent_user_account>/agentuser/' > "$SSHD"
+[ -s "$SSHD" ] && ! grep -qE '^[[:space:]]*ListenAddress' "$SSHD" \
+  && ok "the sshd settings set no ListenAddress (127.0.0.1 shut the main out)" || no "the sshd block still sets ListenAddress" "$(grep -n ListenAddress "$SSHD")"
+grep -q '/etc/ssh/sshd_config.d/000-fortress.conf' "$DOC" && ok "the sshd settings go in a drop-in that sorts before Apple's" || no "the sshd settings are not a drop-in"
+# macOS only: the layer is written for it, and elsewhere sshd -t as a user can fail on a missing
+# privilege-separation folder, which says nothing about the settings.
+SSHDBIN=$(command -v sshd 2>/dev/null || ls /usr/sbin/sshd 2>/dev/null)
+if [ "$(uname -s)" = Darwin ] && [ -n "$SSHDBIN" ] && ssh-keygen -q -t ed25519 -N '' -f "$T/hk" 2>/dev/null; then
+  printf 'Include %s\n' "$SSHD" > "$T/sshd_config"
+  "$SSHDBIN" -t -f "$T/sshd_config" -h "$T/hk" 2>"$T/sshd.err" && ok "sshd -t accepts the shipped settings" || no "sshd -t refuses the shipped settings" "$(cat "$T/sshd.err")"
+else
+  ok "sshd -t: skipped (not macOS, or no sshd here)"
+fi
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 [ "$FAIL" -eq 0 ]

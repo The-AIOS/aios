@@ -2467,6 +2467,8 @@ jobs:
       - name: deletion announcements and the agent push guard under bash 3.2
         run: /bin/bash tests/mass-delete-force-push-guard.test.sh
 
+      - name: FORTRESS layers 1 and 3 against the real pfctl and sshd (bash 3.2)
+        run: /bin/bash tests/fortress-ladder.test.sh
       - name: install-wrappers regression under bash 3.2
         # The installer writes to a *stock* Mac's shell rc, which is exactly where 3.2 lives.
         run: /bin/bash tests/install-wrappers.test.sh

@@ -127,33 +127,55 @@ The setup is split into six layers. Layers 1-3 are mini-only (the fortress walls
 
 ### Layer 1 — Network isolation (mini only)
 
-Create `/etc/pf.conf` on the mini with these rules:
+First give the main a fixed LAN address (a DHCP reservation in your router): the rules name it. Then write the rules to an anchor file of their own on the mini, `/etc/pf.anchors/aios-fortress`. Do not replace `/etc/pf.conf`: it holds Apple's own anchors, which the system uses.
 
 ```
-# Block all local network traffic except SSH from the authorized main IP
+# /etc/pf.anchors/aios-fortress
+main = "192.168.x.x"   # the main machine's reserved LAN address
+table <local_nets> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }
+
+# Every connection the mini opens keeps state, so its replies come back, the LAN's included.
+pass out quick all keep state
+# The main reaches SSH and Screen Sharing. With `quick` the first matching rule decides,
+# so these come before the block below. (A client's source port is random: never match on it.)
+pass in quick proto tcp from $main to any port { 22, 5900 } keep state
+# DHCP replies, so the mini's address lease can renew.
+pass in quick proto udp from any port 67 to any port 68
+# Nothing else on the LAN may open a connection to the mini.
 block in quick from <local_nets>
-pass in quick proto tcp from 192.168.x.x port 22 to any port 22
-
-# Allow outbound DNS and HTTPS
-pass out proto udp from any to any port 53
-pass out proto tcp from any to any port 80
-pass out proto tcp from any to any port 443
-
-# Local network ranges
-table <local_nets> { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12 }
 ```
 
-Enable + persist:
+Load it from `/etc/pf.conf`, check it parses, then enable pf:
 
 ```bash
+printf 'anchor "aios-fortress"\nload anchor "aios-fortress" from "/etc/pf.anchors/aios-fortress"\n' | sudo tee -a /etc/pf.conf
+sudo pfctl -nf /etc/pf.conf        # parse only: fix any error before loading
 sudo pfctl -e -f /etc/pf.conf
-sudo launchctl load -w /Library/LaunchDaemons/com.apple.pfctl.plist
-sudo pfctl -sr   # verify rules loaded
+sudo pfctl -a aios-fortress -sr    # the anchor's rules, as pf read them
 ```
 
-Replace `192.168.x.x` with the actual LAN IP of the MacBook. After reboot, verify the rules survived with `sudo pfctl -sr`.
+Do this over a session you already have open on the mini. Open a second SSH session from the main before you close the first: if it fails, the first still works to undo it (`sudo pfctl -d`).
 
-**What this blocks:** ARP spoofing, local-network scans, service discovery, SSRF attacks against internal services. The mini can still reach the internet, but the rest of the local network is invisible to it.
+Keep pf on across reboots with a LaunchDaemon of your own. macOS loads `/etc/pf.conf` at boot (`com.apple.pfctl`, in `/System/Library/LaunchDaemons`) but never enables pf, so after a reboot the rules sit loaded and unused:
+
+```bash
+sudo tee /Library/LaunchDaemons/com.the-aios.fortress-pf.plist >/dev/null <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.the-aios.fortress-pf</string>
+  <key>ProgramArguments</key><array><string>/sbin/pfctl</string><string>-e</string><string>-f</string><string>/etc/pf.conf</string></array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+PLIST
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.the-aios.fortress-pf.plist
+```
+
+After a reboot, `sudo pfctl -s info | head -1` reads `Status: Enabled` and `sudo pfctl -a aios-fortress -sr` lists the rules. A macOS update can restore Apple's `/etc/pf.conf` without the two anchor lines; the same check shows it.
+
+**What this blocks:** ARP spoofing, local-network scans, service discovery, SSRF attacks against internal services. The mini can still reach the internet, but the rest of the local network is invisible to it. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from anywhere over Tailscale (Layer 6), whose `100.x` addresses are not in `<local_nets>`.
 
 ### Layer 2 — Apple ecosystem lockdown (mini only)
 
@@ -172,7 +194,7 @@ defaults write ~/Library/Preferences/com.apple.mDNSResponder.plist NoMulticastAd
 # Disable Bluetooth (optional but recommended for headless mini)
 sudo defaults write /Library/Preferences/com.apple.Bluetooth.plist ControllerPowerState -int 0
 
-# Disable File / Screen Sharing
+# Disable File Sharing (SMB). Leave Screen Sharing on: the main uses it, and Layer 1 lets only the main in.
 sudo launchctl unload -w /System/Library/LaunchDaemons/com.apple.smbd.plist
 ```
 
@@ -190,17 +212,17 @@ Generate a dedicated key pair **on the main machine**:
 ssh-keygen -t ed25519 -f ~/.ssh/agent_fortress -C "agent_access"
 ```
 
-Configure `/etc/ssh/sshd_config` **on the mini**:
+Turn on Remote Login on the mini (System Settings → General → Sharing → Remote Login). Then put these settings in a file of their own, `/etc/ssh/sshd_config.d/000-fortress.conf`, **on the mini**. macOS's `sshd_config` includes that folder at its top, and `sshd` keeps the first value it reads for each setting, so a file named to sort first wins over Apple's `100-macos.conf`. Check it with `sudo sshd -t` (silent when valid).
 
 ```
-Port 22
-ListenAddress 127.0.0.1
-ListenAddress ::1
+# No ListenAddress. On macOS, launchd owns port 22 on every interface and starts sshd per
+# connection, so ListenAddress is ignored; on an sshd that honours it, 127.0.0.1 shuts the
+# main out. Layer 1 decides who on the LAN may connect.
 
 # Key-based auth only
 PubkeyAuthentication yes
 PasswordAuthentication no
-ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no
 
 # Restrictions
 PermitRootLogin no
@@ -229,14 +251,7 @@ echo "ssh-ed25519 AAAA... agent_access" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-Reload SSH on the mini:
-
-```bash
-sudo launchctl unload /System/Library/LaunchDaemons/ssh.plist
-sudo launchctl load /System/Library/LaunchDaemons/ssh.plist
-```
-
-Test from the main:
+Nothing needs reloading: `sshd` starts per connection, so the next login reads the new settings. Keep the session you have open, and test from a second one on the main:
 
 ```bash
 ssh -i ~/.ssh/agent_fortress <agent_username>@<mini_local_ip>
