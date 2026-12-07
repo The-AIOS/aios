@@ -41,7 +41,7 @@ PASS=0; FAIL=0
 ok(){ printf '  ok   %s\n' "$1"; PASS=$((PASS+1)); }
 no(){ printf '  FAIL %s\n' "$1"; [ $# -gt 1 ] && printf '       %s\n' "$2"; FAIL=$((FAIL+1)); }
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # A fixture standing in for the canonical clone: real Tier-1 layers, the two Tier-0
 # folders, an operator vault/ tree, and a layer that does NOT appear in any hardcoded

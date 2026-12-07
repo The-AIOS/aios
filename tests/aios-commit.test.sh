@@ -20,7 +20,7 @@ no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 
 for f in "$AC" "$ANA" "$SCAN"; do [ -x "$f" ] || { echo "::error::missing/!exec: $f"; exit 1; }; done
 
-newrepo(){ local d; d=$(mktemp -d); git -C "$d" init -q; git -C "$d" config user.email t@t.io; git -C "$d" config user.name t; echo "$d"; }
+newrepo(){ local d; d=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$d" init -q; git -C "$d" config user.email t@t.io; git -C "$d" config user.name t; echo "$d"; }
 
 echo "── aios-commit: refuses no-path (never -A) ──"
 R=$(newrepo); ( cd "$R"; echo x>f; git add -A; git commit -qm init
@@ -215,7 +215,7 @@ grep -q 'index still lags HEAD' "$AC" && grep -q 'git diff --cached --name-only 
 # and the hook now skips it (tested below with the --vault rename). A stand-in makes the
 # failure genuine and deterministic.
 echo "── aios-commit: the sync reports its own failure, not just the resulting staleness ──"
-R=$(mktemp -d); SHIM=$(mktemp -d); REALGIT=$(command -v git)
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; SHIM=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; REALGIT=$(command -v git)
 printf '#!/bin/sh\nif [ -z "$GIT_INDEX_FILE" ] && [ "$1" = add ] && [ "$2" = --all ]; then echo "fatal: simulated index write failure" >&2; exit 128; fi\nexec "%s" "$@"\n' "$REALGIT" > "$SHIM/git"; chmod +x "$SHIM/git"
 ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false \
   && mkdir -p "00 - notes" && echo one > "00 - notes/a.md" && git add -A && git commit -qm init \
@@ -288,7 +288,7 @@ rm -rf "$R"
 # forced to infer it from the commit SUBJECT — a convention, not a fact. This
 # records it. Additive by design: no env var → no trailer, so a human at a
 # terminal or an older Claude is unaffected.
-R=$(mktemp -d); ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t \
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t \
   && git config commit.gpgsign false && echo x > a.md && git add a.md && git commit -qm base ) >/dev/null 2>&1
 
 ( cd "$R" && echo y > a.md && CLAUDE_CODE_SESSION_ID="sess-abc-123" "$AC" --no-push -m "feat: tagged" -- a.md >/dev/null 2>&1 \
@@ -321,7 +321,7 @@ rm -rf "$R"
 # Reported as "the sweep misses tracked dotfiles"; re-measured as "the index was lying". The
 # reporter could not reconstruct the state, so it is constructed here — deliberately, because a
 # fix for a state nobody can reproduce is a fix nobody can verify.
-R=$(mktemp -d "${TMPDIR:-/tmp}/ac-idx.XXXXXX")
+R=$(mktemp -d "${TMPDIR:-/tmp}/ac-idx.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 ( cd "$R" && git init -q . && git config user.email t@t.io && git config user.name T \
   && git config commit.gpgsign false && mkdir -p vault && echo A > vault/n.md \
   && git add -A && git commit -qm base ) >/dev/null 2>&1
@@ -396,12 +396,12 @@ h5w(){ # $1 hook → "<stderr WARNING count>:<git status line count>"
   printf '%s:%s' "$(printf '%s' "$e" | grep -c 'WARNING')" "$(git -C "$r" status --porcelain | grep -c .)"; rm -rf "$r"
 }
 [ "$(h5w "$AC")" = "0:0" ] && ok "git mv then --vault → no warning, clean status" || no "git mv then --vault → warning:status = $(h5w "$AC")" "a false sync warning on a successful commit"
-H5W=$(mktemp -d); mkdir -p "$H5W/git"; cp "$ROOT/hooks/git/secret-scan.sh" "$H5W/git/"
+H5W=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H5W/git"; cp "$ROOT/hooks/git/secret-scan.sh" "$H5W/git/"
 mkdir -p "$H5W/vault"; sed '/the old half of a staged/,/^    fi$/d' "$AC" > "$H5W/vault/aios-commit"; chmod +x "$H5W/vault/aios-commit"
 case "$(h5w "$H5W/vault/aios-commit")" in 0:*) no "control: without the skip the warning did not return" "the check above proves nothing";; *) ok "control: without the skip, the false warning returns";; esac
 rm -rf "$H5W"
 H5_PIN=a1bdd93a25a85749df66db0a94a8ea4701fbefc7
-H5_OLD=$(mktemp -d); mkdir -p "$H5_OLD/git"
+H5_OLD=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H5_OLD/git"
 if git -C "$ROOT" cat-file -e "$H5_PIN:hooks/aios-commit" 2>/dev/null \
    && git -C "$ROOT" show "$H5_PIN:hooks/aios-commit" > "$H5_OLD/aios-commit" \
    && git -C "$ROOT" show "$H5_PIN:hooks/git/secret-scan.sh" > "$H5_OLD/git/secret-scan.sh" \
@@ -446,7 +446,7 @@ rm -rf "$R"
 
 echo "── no git identity: the commit lands and says whose name it went out under (#224) ──"
 # With no user.email anywhere, git guesses one from the account and host, and nothing said so.
-R=$(mktemp -d); git -C "$R" init -q; echo a > "$R/a.md"
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$R" init -q; echo a > "$R/a.md"
 OUT=$( cd "$R" && env -u GIT_AUTHOR_EMAIL -u EMAIL GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
        "$AC" -m "no identity" --no-push -- a.md 2>&1 >/dev/null )
 # Whether git can then commit depends on the machine: macOS guesses user@host.local, while a host

@@ -11,7 +11,7 @@ pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "  ok   $1"; }
 no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "team-plan"
-T=$(mktemp -d "${TMPDIR:-/tmp}/tp.XXXXXX"); mkdir -p "$T/inbox" "$T/surfaces"
+T=$(mktemp -d "${TMPDIR:-/tmp}/tp.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$T/inbox" "$T/surfaces"
 export AIOS_ROOT="$ROOT" AIOS_INBOX_DIR="$T/inbox" AIOS_SURFACES_DIR="$T/surfaces" AIOS_BUS_LOG="$T/bus.jsonl"
 plan(){ # file, then rows (one per arg)
   f="$T/$1"; shift

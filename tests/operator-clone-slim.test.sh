@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; [ -n "${2:-}" ] && echo "      $2"; FAIL=$((FAIL+1)); }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 CMD="$(grep -o "sparse-checkout set --no-cone '/\*' '!/tests/'" "$ROOT/SETUP.md" | head -1)"
 [ -n "$CMD" ] && ok "SETUP prescribes the sparse-checkout" || no "SETUP no longer carries the step"

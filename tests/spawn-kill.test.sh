@@ -17,7 +17,7 @@ no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "spawn-kill"
 case "$(uname -s)" in Darwin|Linux) ;; *) echo "  skip: process groups are macOS/Linux only"; exit 0 ;; esac
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/sk.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/sk.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 TOYS=""                                  # every pid this test started; the only pids it may signal
 # Cleanup signals a toy only while its pid still runs one of our programs (its command line names
 # this test's folder: `ps -o args=` carries the path on Linux and macOS alike, where `comm` is the

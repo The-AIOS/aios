@@ -13,7 +13,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 PYBIN=""; for c in python3 python "py -3"; do $c -c 'import sys' >/dev/null 2>&1 && { PYBIN="$c"; break; }; done
 [ -n "$PYBIN" ] || { echo "  - skip: no python"; exit 0; }
 H=hooks/security/transcript-inventory.py
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 P="$T/cfg/projects/-proj"; mkdir -p "$P"
 mk(){ printf '%s\n' "$2" > "$P/$1.jsonl"; touch -t "$3" "$P/$1.jsonl"; }
 OLD=202001010000; NEW=$(date +%Y%m%d%H%M)

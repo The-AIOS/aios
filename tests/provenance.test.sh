@@ -12,7 +12,7 @@ PYBIN=""; for c in python3 python "py -3"; do if $c -c 'import sys' >/dev/null 2
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export HOME="$T" AIOS_BUS_LOG="$T/.aios/bus-sent.jsonl"
 mkdir -p "$T/.aios/spawn-inbox"
 P="$ROOT/hooks/context/provenance.py"; B="$ROOT/hooks/context/bus_log.py"

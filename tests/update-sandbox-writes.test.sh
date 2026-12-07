@@ -21,7 +21,7 @@ grep -q 'tee "$HOME/aios/.aios-run/update-files"' "$U" && ok "Step 2 saves its l
 grep -q 'rm -f "$HOME/aios/.aios-run/update-files"' "$U" && ok "a list from an earlier run is removed before this run's Step 2" || no "a stale list could stand in for this run's"
 
 # Live: Step 2 against a read-only clone.
-T=$(mktemp -d "${TMPDIR:-/tmp}/usw.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/usw.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 mkdir -p "$T/clone" "$T/home/aios"
 ( cd "$T/clone" && git init -q && mkdir -p hooks agents plugins tests .github vault && echo a > hooks/a.sh && echo x > agents/x.md && echo p > plugins/p.md \
   && echo t > tests/t.sh && echo g > .github/g.yml && echo v > vault/v.md && echo r > README.md \

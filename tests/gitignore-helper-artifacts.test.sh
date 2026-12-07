@@ -70,7 +70,7 @@ CONTENT=(
 # artifact and every content file in as new untracked files, and run the real
 # --vault commit. $1 = path of a .gitignore to install, or "" for none.
 commit_with(){
-  local r; r=$(mktemp -d)
+  local r; r=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
   git -C "$r" init -q
   git -C "$r" config user.email t@t.io; git -C "$r" config user.name t
   mkdir -p "$r/vault"; echo seed > "$r/vault/seed.md"

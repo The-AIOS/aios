@@ -14,7 +14,7 @@ PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; }
 expect(){ [ "$1" = "$2" ] && ok "$3" || no "$3 — exit $1, expected $2"; }
-T=$(mktemp -d "${TMPDIR:-/tmp}/massdel.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/massdel.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 git init -q --bare "$T/remote.git"
 R="$T/repo"; git init -q "$R"; cd "$R" || exit 1

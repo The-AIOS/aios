@@ -2127,6 +2127,12 @@ jobs:
         # this lint is what keeps a new one from coming back.
         run: python3 tests/lint-file-self-locate.py
 
+      - name: every test's scratch folder is checked before anything is removed under it
+        # X=$(mktemp -d) leaves X empty when mktemp fails, and a later rm -rf "$X/..." becomes
+        # rm -rf "/...". The lint refuses an unguarded assignment outside set -e, and one behind
+        # local/export (which hide the failure); its own test proves it refuses each form. (#509)
+        run: python3 tests/lint-mktemp-guard.py && bash tests/lint-mktemp-guard.test.sh
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.

@@ -28,7 +28,7 @@ if [ -z "$PYBIN" ]; then echo "SKIP: no working Python found" >&2; exit 0; fi
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 S=hooks/security/transcript-secret-scan.py
 R="$T/projects/p1"; ST="$T/state"; mkdir -p "$R"
 KEY="sk-ant-$(printf 'Ab1Cd2Ef%.0s' 1 2 3 4)"          # 32 chars after the prefix

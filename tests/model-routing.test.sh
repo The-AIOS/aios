@@ -119,7 +119,7 @@ grep -qF '"MODEL-ROUTING.md"' plugins/aios/commands/update.md \
   || no "MODEL-ROUTING.md is NOT in update.md's sync list" "it would never reach an operator vault"
 
 echo "── the rail refuses rather than guessing (env + HOME scrubbed) ──"
-TMPH=$(mktemp -d)
+TMPH=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 # NOTE: USERPROFILE is set alongside HOME on purpose. On Windows, Python's
 # `Path.home()` / `expanduser('~')` read USERPROFILE and IGNORE HOME, so a test
 # that isolates a Python hook with HOME alone does not isolate it at all — it

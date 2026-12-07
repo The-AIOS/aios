@@ -13,7 +13,7 @@ PYBIN="${PYBIN:-python3}"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; [ -n "${2:-}" ] && echo "      $2"; FAIL=$((FAIL+1)); }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 S="$T/settings.json"
 run(){ AIOS_ROOT="$T/aios" $PYBIN "$H" --settings "$S" "$@"; }
 mkdir -p "$T/aios"

@@ -11,7 +11,7 @@ H="$ROOT/hooks/install/pin-connector.py"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
-T=$(mktemp -d "${TMPDIR:-/tmp}/pinc.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/pinc.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; unset CLAUDE_CONFIG_DIR; mkdir -p "$HOME/aios" "$T/bin" "$T/proj"
 # Claude Code keys a local registration by the PHYSICAL working directory (macOS: /var is /private/var).
 PROJ=$(cd -P "$T/proj" && pwd)

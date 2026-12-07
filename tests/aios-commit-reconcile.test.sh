@@ -8,7 +8,7 @@
 # Two clones of one bare remote; the twin always pushes first. bash 3.2-safe.
 set -uo pipefail
 AC="$(cd "$(dirname "$0")/.." && pwd)/hooks/vault/aios-commit"
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
 g(){ git -c user.name=t -c user.email=t@x "$@"; }
 git init -q --bare "$T/r.git"; g -C "$T/r.git" symbolic-ref HEAD refs/heads/main

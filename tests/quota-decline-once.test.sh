@@ -22,7 +22,7 @@ for _cand in python3 python "py -3"; do
   if $_cand -c 'import sys' >/dev/null 2>&1; then PYBIN="$_cand"; break; fi
 done
 [ -n "$PYBIN" ] || { echo "SKIP: no working Python found" >&2; exit 0; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/.claude"
 HOME="$T" USERPROFILE="$T" USER_MD_PATH=/dev/null AIOS_QUOTA_NOTIFY=0 \
   $PYBIN - "hooks/claude-identity/_watch.py" <<'PY'
