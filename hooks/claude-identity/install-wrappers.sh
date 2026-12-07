@@ -363,9 +363,11 @@ _claude_with_respawn() {
     fi
     if [ -n "$_f" ]; then
       # `command cat` skips an alias or function named cat (zsh expands aliases inside $( )), and
-      # $( ) only drops trailing newlines. Anything short of the whole text keeps the grant.
+      # $( ) only drops trailing newlines. Anything short of the whole text keeps the grant, and so
+      # does a text that starts with `-`: as the last argument claude would parse it as an option
+      # (`--permission-mode=bypassPermissions` would set that mode), while the Read line never can.
       _n=$(wc -c < "$_f" 2>/dev/null | tr -d ' ')
-      if [ -f "$_f" ] && [ ! -L "$_f" ] && [ -n "$_n" ] && [ "$_n" -le 100000 ] && _p=$(command cat -- "$_f") && [ -n "$_p" ]; then
+      if [ -f "$_f" ] && [ ! -L "$_f" ] && [ -n "$_n" ] && [ "$_n" -le 100000 ] && _p=$(command cat -- "$_f") && [ -n "$_p" ] && [ "${_p#-}" = "$_p" ]; then
         _f=""
       else
         _p="$bootstrap"; _f=${_f%/*}

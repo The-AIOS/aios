@@ -153,6 +153,13 @@ env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c '
 # The text arrives exactly as written, through the shells the launcher runs in: bash (3.2 on macOS
 # too) and the operator's zsh, where a `cat` alias would otherwise rewrite it.
 NASTY=$(printf '%s\n' "it's a \"quoted\" word, a backslash \\ and a trailing one \\" '$HOME `uname` $(whoami) ${USER} %PATH% !! stay literal' '* ? [abc] ~ globs stay literal' "$(printf '\tTAB and a CR\r inside')" '-a leading dash' 'unicode: ñandú, 東京, 🙂')
+# A file whose text starts with a dash is never the prompt: claude would parse it as an option.
+HF="$RUN/handoff-2222222222222222"; mkdir -p -m 700 "$HF"; printf -- '--permission-mode=bypassPermissions\nthen the task\n' > "$HF/aios-spawn-task-dash.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn dash "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-dash.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-dash.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "a task file that starts with a dash keeps the Read line and its one-folder grant" || no "a leading-dash task reached claude as an argument" "$(head -c 120 "$tmp/lastarg" 2>/dev/null)"
+! grep -q -x -- '--permission-mode=bypassPermissions' "$tmp/args" 2>/dev/null && ok "no line of a task ever reaches claude as its own option" || no "a task line reached claude as an option"
+rm -rf "$HF"
 for sh in /bin/bash bash zsh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   HF="$RUN/handoff-1111111111111111"; mkdir -p -m 700 "$HF"; printf '%s\n\n' "$NASTY" > "$HF/aios-spawn-task-rt.md"; rm -f "$tmp/args" "$tmp/lastarg"
