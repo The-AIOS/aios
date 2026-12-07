@@ -29,7 +29,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 HELPER="$PWD/hooks/vault/aios-note-append"
 CLOSE_DAY="plugins/aios/commands/close-day.md"
 CLOSE_SESSION="plugins/aios/commands/close-session.md"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 [ -x "$HELPER" ] || { printf '  FAIL  %s missing or not executable\n' "$HELPER"; exit 1; }
 

@@ -24,7 +24,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ $# -gt 1 ] && printf '     
 
 echo "== today: re-check the note before writing it back =="
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # ── 1. the fingerprint command, as the spec prescribes it ────────────────────
 fpline=$(grep -n -m1 'git hash-object "vault/01 - calendar/' "$SPEC" | cut -d: -f1)

@@ -63,7 +63,7 @@ RAW="${AIOS_SURFACE_RAW_BASE:-https://raw.githubusercontent.com/The-AIOS}"
 CORE_TAGS="${AIOS_CORE_TAG_BASE:-$RAW/aios-app}"
 PKG_REL="packages/core/src/sendQueue.ts"
 OLD_REL="src/core/sendQueue.ts"
-TMP="$(mktemp -d)"; SERVER=''; trap '[ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; SERVER=''; trap '[ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 CUR="$([ -f "$DECL" ] && grep -oE '"current" *: *[0-9]+' "$DECL" | grep -oE '[0-9]+$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 stamp_in(){ grep -oE '^export const INBOX_CONTRACT *= *[0-9]+' "$1" | grep -oE '[0-9]+$' | sort -u | tr '\n' ' ' | sed 's/ $//'; }

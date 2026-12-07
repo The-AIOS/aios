@@ -39,7 +39,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 
 H="hooks/context/context-floor.py"
 [ -f "$H" ] || { printf '  FAIL  %s missing\n' "$H"; exit 1; }
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 export TMPDIR="$TMP"   # a default (file-mode) run writes its floor here, never the real temp dir
 
 # $1 root · $2 entries-per-observed-file · $3 body-words-per-entry

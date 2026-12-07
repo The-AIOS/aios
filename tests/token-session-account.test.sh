@@ -26,7 +26,7 @@ for f in "$D/_cache.py" "$D/_watch.py" "$D/claude-identity.sh" "$D/context-monit
 done
 D="$(cd "$D" && pwd)"
 
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 SEAT=seat@example.com; TOK=other@example.com; SPARE=spare@example.com
 FILES="keychain.json oauthAccount.json userID.txt"

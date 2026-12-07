@@ -14,7 +14,7 @@ no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "session-names"
 [ -f "$S" ] || { no "the script ships at $S"; echo "$pass passed, $fail failed"; exit 1; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/sn.XXXXXX"); P="$T/cfg/projects/-x"; mkdir -p "$P" "$T/home/.aios/run/handoff-1" "$T/elsewhere"
+T=$(mktemp -d "${TMPDIR:-/tmp}/sn.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; P="$T/cfg/projects/-x"; mkdir -p "$P" "$T/home/.aios/run/handoff-1" "$T/elsewhere"
 printf 'You are the accountant for Acme.\n' > "$T/home/.aios/run/handoff-1/aios-spawn-task-acme.md"
 printf 'PRIVATE NOTE\n' > "$T/private-notes.md"
 printf 'NOT A BRIEF LOCATION\n' > "$T/elsewhere/spawn-task-x.md"
