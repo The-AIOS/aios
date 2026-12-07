@@ -310,6 +310,39 @@ if [ "$(id -u)" != 0 ]; then
   has "and reads as such" "cannot be read" "$(line "$B")"
 fi
 
+echo "== 6. a capture never files one account's token under another's name (#494) =="
+# A session still on A renews its token and writes it back after a swap to B: the store holds
+# A's credential while .claude.json says B. The credential carries accountUuid/organizationUuid.
+cred() {  # cred <accountUuid> <organizationUuid>
+  printf '{"claudeAiOauth":{"accessToken":"%s","refreshToken":"%s","accountUuid":"%s","organizationUuid":"%s"}}' "$SECRET" "$SECRET" "$1" "$2"
+}
+seat_u() {  # seat_u <email> <accountUuid> <organizationUuid> <blob>
+  printf '{"oauthAccount":{"emailAddress":"%s","accountUuid":"%s","organizationUuid":"%s"},"userID":"uid-%s"}' "$1" "$2" "$3" "$1" > "$H/.claude.json"
+  printf '%s' "$4" > "$H/live.json"; printf '%s' "$4" > "$H/.claude/.credentials.json"
+}
+sandbox; capture "$A" "$(good)"; capture "$B" "$(good)"
+seat_u "$B" uB orgB "$(cred uA orgA)"
+before="$(cat "$H/.claude/identities/$B/keychain.json")"
+out="$(sw --capture 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && has "--capture refuses a credential whose account differs" "accountUuid and organizationUuid" "$out" || no "--capture saved another account's token" "$out"
+[ "$(cat "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and B's saved identity is untouched" || no "B's snapshot was overwritten" ""
+has "it names the cause" "renews its token and writes it back" "$out"
+hasnt "and prints no token" "$SECRET" "$out"
+seat_u "$B" uB orgB "$(cred uB orgX)"
+out="$(sw --capture 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && has "a differing organization alone is refused too" "organizationUuid" "$out" || no "captured a token of another organization" "$out"
+# The rotation: switching away from that state goes on, and leaves B's copy as it was.
+seat_u "$B" uB orgB "$(cred uA orgA)"
+out="$(sw "$A" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(active)" = "$A" ] && ok "a switch away still completes" || no "the switch stopped" "$out"
+[ "$(cat "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and does not file A's token under B" || no "the rotation captured A's token as B" ""
+has "and says what it did not save" "left as it is" "$out"
+# Controls: the same account captures; a credential that carries no ids is not judged.
+seat_u "$B" uB orgB "$(cred uB orgB)"
+sw --capture >/dev/null 2>&1 && grep -F '"accountUuid":"uB"' "$H/.claude/identities/$B/keychain.json" >/dev/null && ok "CONTROL: B's own credential captures" || no "refused B's own credential" ""
+seat_u "$B" uB orgB "$(good)"
+sw --capture >/dev/null 2>&1 && ok "CONTROL: a credential without ids captures as before" || no "a credential without ids was refused" ""
+
 echo
 echo "-- $PASS passed, $FAIL failed --"
 [ "$FAIL" -eq 0 ]
