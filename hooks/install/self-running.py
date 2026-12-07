@@ -11,7 +11,10 @@ held back so /today and /close-day can say so.
 Commands
   list      [--vault V] [--root R ...] [--settings F ...]
             Every framework file in the class: each file a settings command names under the vault,
-            plus every hooks/ file those load (imports, sourced or invoked scripts), transitively.
+            the vault's git hooks, MCP servers registered by a vault path, the AIOS's own installed
+            scheduled jobs that run a framework file (launchd agents, systemd user units, Windows tasks),
+            plus every file those load (imports, sourced or invoked scripts, a sibling script named
+            by a path built in code), transitively.
   classify  --changed FILE [same options]
             The lines of FILE (changed paths, one per line) that are in the class.
   hold      --upstream HASH PATH ...      Record PATHs as held by an unattended update.
@@ -29,6 +32,7 @@ the user's (CLAUDE_CONFIG_DIR or ~/.claude)/settings.json plus the vault's .clau
 named on stderr and skipped: a missing file wires nothing), 2 on a usage error.
 """
 import argparse
+import html
 import json
 import os
 import re
@@ -122,6 +126,68 @@ def git_hook_seeds(vault, roots):
             for f in os.listdir(d):
                 if os.path.isfile(os.path.join(d, f)):
                     out.add(rel + "/" + f)
+    return out
+
+
+def job_commands(vault):
+    """What the operator's installed scheduled jobs run (#502): every launchd agent in
+    ~/Library/LaunchAgents, every systemd user unit, and on Windows every scheduled task, read by
+    their program arguments as settings commands are read. Selected by what they run, never by
+    their label: a legacy or hand-made job that runs a framework file counts (the caller keeps
+    only the vault's framework files). Read, never run; a job that is not installed adds nothing."""
+    home = os.path.expanduser("~")
+    marks = [m.rstrip("/").encode() for m in prefixes(vault)] + [b"/aios/", b"\\aios\\"]
+    out = []
+    la = os.path.join(home, "Library", "LaunchAgents")
+    if os.path.isdir(la):
+        import plistlib
+        for f in sorted(os.listdir(la)):
+            if not f.endswith(".plist"):
+                continue
+            p = os.path.join(la, f)
+            raw = b""
+            try:
+                with open(p, "rb") as fh:
+                    raw = fh.read()
+                d = plistlib.loads(raw)
+            except Exception as e:
+                # Another vendor's unreadable plist is not ours to judge; one that names the
+                # framework is, and it cannot be known what it runs.
+                if any(m and m in raw for m in marks):
+                    raise FailClosed("%s could not be read (%s)" % (p, e.__class__.__name__))
+                continue
+            if not isinstance(d, dict):
+                continue
+            args = d.get("ProgramArguments") or ([d["Program"]] if d.get("Program") else [])
+            out.append(" ".join('"%s"' % str(x).replace('"', "") for x in args) + " " + " ".join(str(x) for x in args))
+    sd = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
+    if os.path.isdir(sd):
+        for f in sorted(os.listdir(sd)):
+            if not f.endswith(".service"):
+                continue
+            try:
+                with open(os.path.join(sd, f), encoding="utf-8", errors="replace") as fh:
+                    out += [l.split("=", 1)[1] for l in fh if re.match(r"\s*Exec\w*=", l)]
+            except OSError as e:
+                raise FailClosed("%s could not be read (%s)" % (os.path.join(sd, f), e.__class__.__name__))
+    if sys.platform == "win32":
+        out += windows_task_commands()
+    return out
+
+
+def windows_task_commands():
+    """Every scheduled task's <Command> and <Arguments>, from one `schtasks /Query /XML` (a read).
+    FAIL CLOSED: a listing that cannot be read means the class cannot be known."""
+    import subprocess
+    try:
+        r = subprocess.run(["schtasks", "/Query", "/XML", "ONE"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise FailClosed("the scheduled tasks could not be listed (%s)" % e.__class__.__name__)
+    if r.returncode != 0:
+        raise FailClosed("the scheduled tasks could not be listed (schtasks exit %d)" % r.returncode)
+    out = []
+    for c, a in re.findall(r"<Command>(.*?)</Command>\s*(?:<Arguments>(.*?)</Arguments>)?", r.stdout, re.S):
+        out.append(html.unescape(c) + " " + html.unescape(a or ""))
     return out
 
 
@@ -291,7 +357,26 @@ def loads(rel, roots, vault, modules):
     for p in named_in_command(text, vault):
         if exists(p, roots):
             out.add(p)
+    # A sibling script reached by a path built in code (os.path.join(os.path.dirname(...), "rc-reconnect"),
+    # "$(dirname "$0")/rc-reconnect"): any extensionless script in the same folder whose name the text
+    # contains as a word. Over-matching only asks more (#502).
+    for sib in extensionless_siblings(here, roots):
+        if re.search(r"(?<![\w-])" + re.escape(os.path.basename(sib)) + r"(?![\w-])", text):
+            out.add(sib)
     out.discard(rel)
+    return out
+
+
+def extensionless_siblings(here, roots):
+    out = set()
+    for r in roots:
+        d = os.path.join(r, here) if here else r
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            rel = (here + "/" if here else "") + f
+            if "." not in f and os.path.isfile(os.path.join(d, f)) and is_code(rel, roots):
+                out.add(rel)
     return out
 
 
@@ -311,6 +396,10 @@ def hooks_modules(roots):
 def the_class(vault, roots, settings):
     seeds = set(p for p in ALWAYS if exists(p, roots))
     for c in commands(settings):
+        for p in named_in_command(c, vault):
+            if not NOT_FRAMEWORK.search(p) and exists(p, roots):
+                seeds.add(p)
+    for c in job_commands(vault):
         for p in named_in_command(c, vault):
             if not NOT_FRAMEWORK.search(p) and exists(p, roots):
                 seeds.add(p)
