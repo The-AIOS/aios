@@ -1699,6 +1699,8 @@ jobs:
       - name: an Intel Mac is not routed to the Apple-Silicon-only transcriber
         # transcribe.py runs mlx-whisper (arm64 only); /aios:ingest sent every Mac to it and the
         # script answered an Intel Mac with a pip install that cannot succeed. (#487)
+        # On Apple Silicon with no hooks/.venv, the hint prints the whole install and its
+        # first step runs as printed; watch-video passes --language. (#503)
         run: bash tests/transcribe-apple-silicon-only.test.sh
 
       - name: rotation notifies once per capped stretch, not every 5 minutes
