@@ -138,6 +138,16 @@ mv "$V/hooks/install/self-running.py" "$T/sr.away"
 out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
 printf '%s' "$out" | grep -F "first update that ships the classifier" >/dev/null && has "$got" hooks/context/_prov_lib.py && ! has "$got" README.md \
   && ok "the bootstrap (no installed classifier): the fixed list is held, named as such" || no "bootstrap: out='$out' held='$got'"
+# The bootstrap when the previous spec already switched to the new update.md (Step 2.5 ran first,
+# #483): the vault's copy equals the clone's, so it is not held; the hook still is.
+cp "$V/plugins/aios/commands/update.md" "$T/u.vault"; cp "$U/plugins/aios/commands/update.md" "$V/plugins/aios/commands/update.md"
+out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
+has "$got" hooks/context/_prov_lib.py && ! has "$got" plugins/aios/commands/update.md && printf '%s' "$out" | grep -F "already this update's" >/dev/null \
+  && ok "bootstrap after the spec switched: update.md is not held (19, not 20), the hook still is" || no "an already-applied update.md was held: out='$out' held='$got'"
+printf '%s\r\n' "$(cat "$U/plugins/aios/commands/update.md")" > "$V/plugins/aios/commands/update.md"
+step bash >/dev/null; got=$(cat "$V/.aios-run/update-self-running")
+! has "$got" plugins/aios/commands/update.md && ok "the same with CRLF line endings (a Windows checkout)" || no "CRLF read as a different update.md: '$got'"
+cp "$T/u.vault" "$V/plugins/aios/commands/update.md"
 mv "$T/sr.away" "$V/hooks/install/self-running.py"
 # Nothing that runs by itself changed: nothing held, so an unattended update applies as it always did.
 printf '%s\n' README.md docs/guide.md plugins/aios/commands/today.md > "$V/.aios-run/update-files"
