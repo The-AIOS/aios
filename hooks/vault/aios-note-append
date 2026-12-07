@@ -65,6 +65,24 @@ if [ "$CREATE" = 1 ]; then
   mkdir -p "$(dirname "$NOTE")" 2>/dev/null || die "could not create the note's directory: $(dirname "$NOTE")"
 fi
 
+# ── editing lease: let the operator finish typing, then re-read ──
+# The AIOS App holds a lease on a note while the operator has unsaved changes in it. Waiting here
+# means the append (which re-reads the note under the lock) lands on what the operator just saved.
+# The wait is BEFORE acquire, never under the lock: a peer queued for the lock times out after about
+# a minute, so a held lock plus a long wait would make that peer's append fail. The reader caps the
+# wait at 10 s whatever AIOS_NOTE_APPEND_LEASE_MAX says. Best effort by design: no python, a missing
+# reader or any failure means no wait, and a lease still live after the maximum is written past
+# (the App's save merges). It must never make the append fail, and it prints nothing on stdout.
+EL="$SELF/../context/editing-lease.py"
+if [ -f "$EL" ]; then
+  for PYX in python3 python; do
+    if command -v "$PYX" >/dev/null 2>&1 && "$PYX" -c '' >/dev/null 2>&1; then
+      "$PYX" "$EL" --wait "$NOTE" --max "${AIOS_NOTE_APPEND_LEASE_MAX:-10}" >&2 || true
+      break
+    fi
+  done
+fi
+
 # ── per-file mutex (mkdir; dead-holder reclaim) ──
 LOCK="${NOTE}.aios-lock"
 LOCKDIR="$(dirname "$NOTE")"

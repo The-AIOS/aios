@@ -36,6 +36,7 @@ assert all(n in cmds for n in need), cmds
 assert d["model"]=="x" and d["permissions"]["allow"]==["Bash(ls:*)"]
 assert d["statusLine"]["command"].endswith("context-monitor.py") and "tee" not in d["statusLine"]["command"]  # one program (#292)
 assert "guard-venture-mount" not in cmds  # no company mounted
+assert "editing-lease.py --hook" in cmds, cmds  # hook H is universal
 PY
 ls "$T"/settings.json.bak-aios-* >/dev/null 2>&1 && ok "the previous file was backed up" || no "no backup written"
 cp "$S" "$T/once.json"; out=$(run --platform posix --apply)
@@ -60,6 +61,21 @@ perm=$($PYBIN -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)
 rm -f "$S"; run --platform posix --apply >/dev/null
 perm=$($PYBIN -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$S")
 [ "$perm" = "0o600" ] && ok "a new settings.json is created 0600" || no "new file created $perm"
+
+echo "── hook H: the editing lease ──"
+AIOS_WIN_PYTHON=python3 $PYBIN - "$H" <<'PY' && ok "install-settings plans hook H on mac/linux and Windows" || no "hook H not planned as specified"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("ins", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rows = {p: [r for r in m.plan(p, "C:/x/aios", False)[0] if r[0] == "H"] for p in ("posix", "windows")}
+for p, r in rows.items():
+    assert len(r) == 1, (p, r)
+    key, ev, mt, cmd, to = r[0]
+    assert (ev, mt, to) == ("PreToolUse", "Edit|Write|MultiEdit", 10), r
+    assert "editing-lease.py" in cmd and cmd.endswith("--hook"), cmd
+assert rows["posix"][0][3].endswith("python3 ~/aios/hooks/context/editing-lease.py --hook"), rows["posix"][0][3]
+assert 'python3 "C:/x/aios/hooks/context/editing-lease.py" --hook' in rows["windows"][0][3], rows["windows"][0][3]
+assert "H" in m.WHAT and m.MOVED["editing-lease.py"] == "context"
+PY
 
 echo "── a symlinked settings.json stays a link; surprising shapes exit 1 with no backup ──"
 mkdir -p "$T/real"; printf '{"model": "x"}\n' > "$T/real/target.json"; rm -f "$S"

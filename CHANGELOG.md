@@ -59,6 +59,20 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-04 — Agents wait while you type in a note
+
+`hash: `
+
+> **What you can now do.** Keep typing in a note in the AIOS App while your agents work on the same vault: they hold their writes to that note until you pause.
+
+**An agent can no longer write over a note you are typing in.** The App holds a small lease file in `~/.aios/editing/` while a note has unsaved changes. A new `PreToolUse` hook, `hooks/context/editing-lease.py`, refuses an agent's `Edit`, `Write` or `MultiEdit` on a leased note with one line telling it to wait a few seconds, read the note again and retry. `aios-note-append` waits for the lease to lapse before it appends, for at most `AIOS_NOTE_APPEND_LEASE_MAX` seconds (default 10), and then writes anyway. With no App, or no lease, nothing changes. It never blocks on an error.
+
+**What you need to do.** Say yes once to add the hook; the steps are below.
+
+- **State:** the hook is Hook H in `SETUP.md` § 10. Check `~/.claude/settings.json` for a `PreToolUse` entry running `editing-lease.py --hook`.
+- **Ask:** if it is missing, say that this adds one hook to `~/.claude/settings.json`, which runs a script from this framework before each `Edit` and `Write`, and that the script only reads one small file. Recommend yes: without it, an agent can write a note while you are typing in it.
+- **Act:** on yes, run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter §10 names), show its summary, then `--apply`. It adds H and changes nothing else. Restart the session afterwards; hooks load at session start.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
