@@ -9,6 +9,7 @@
 #
 # Canonical-only (Tier 0). bash 3.2. Run: bash tests/self-running.test.sh
 set -uo pipefail
+export AIOS_QUOTA_NOTIFY=0   # section 12 names _watch.py as a fixture; nothing here runs the watcher
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H="$ROOT/hooks/install/self-running.py"
 PASS=0; FAIL=0
@@ -246,6 +247,61 @@ done <<EOF
 $WIN
 EOF
 [ "$(printf '%s\n' "$WIN" | grep -c '^ok ')" = 14 ] && ok "windows: all fourteen spellings decided" || no "windows: expected fourteen decisions, got: $WIN"
+echo "── 12. the AIOS's own scheduled jobs are roots, and a sibling reached by a computed path is followed (#502) ──"
+# A watcher a launchd agent runs, which starts a sibling by a path built from its own folder.
+w hooks/claude-identity/claude-identity.sh $'#!/usr/bin/env bash\nexec python3 "$(dirname "$0")/_watch.py" "$@"'
+w hooks/claude-identity/_watch.py $'#!/usr/bin/env python3\nimport os\ndef rc(self_path):\n    script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")\n    return script'
+w hooks/claude-identity/rc-reconnect $'#!/usr/bin/env bash\necho reconnect'
+w hooks/claude-identity/other-tool $'#!/usr/bin/env bash\necho nobody names me'
+w hooks/context/only-in-a-foreign-job.py $'print(1)'
+H12="$T/h12"; mkdir -p "$H12/Library/LaunchAgents" "$H12/.claude"; cp "$T/home/.claude/settings.json" "$H12/.claude/settings.json"
+L0=$(HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>/dev/null)
+has "$L0" hooks/claude-identity/rc-reconnect && no "rc-reconnect listed with no job installed" || ok "no job installed: the watcher's scripts are not roots"
+cat > "$H12/Library/LaunchAgents/com.aios.claude-quota-watch.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>com.aios.claude-quota-watch</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>-c</string>
+<string>"\$HOME/aios/hooks/claude-identity/claude-identity.sh" watch</string></array></dict></plist>
+PL
+cat > "$H12/Library/LaunchAgents/com.example.other.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>ProgramArguments</key><array><string>python3</string><string>$V/hooks/context/only-in-a-foreign-job.py</string></array></dict></plist>
+PL
+L=$(HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>"$T/err12")
+has "$L" hooks/claude-identity/claude-identity.sh && has "$L" hooks/claude-identity/_watch.py && ok "launchd agent com.aios.*: the script it runs, and what that loads, are in the class" || no "launchd job not followed: $(cat "$T/err12")"
+has "$L" hooks/claude-identity/rc-reconnect && ok "a sibling started by os.path.join(dirname(...), \"rc-reconnect\") is in the class" || no "rc-reconnect, started by a computed path, is missing"
+has "$L" hooks/claude-identity/other-tool && no "an extensionless sibling nothing names was pulled in" || ok "an extensionless sibling nothing names stays out"
+has "$L" hooks/context/only-in-a-foreign-job.py && no "another vendor's launchd job became a root" || ok "a launchd job not named com.aios.* is not a root"
+# The same watcher under systemd (Linux), from XDG_CONFIG_HOME.
+H13="$T/h13"; mkdir -p "$H13/cfg/systemd/user" "$H13/.claude"; cp "$T/home/.claude/settings.json" "$H13/.claude/settings.json"
+printf '[Service]\nExecStart=/usr/bin/env bash -c %s\n' "'\"\$HOME/aios/hooks/claude-identity/claude-identity.sh\" watch'" > "$H13/cfg/systemd/user/aios-claude-quota-watch.service"
+L=$(HOME="$H13" XDG_CONFIG_HOME="$H13/cfg" CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>/dev/null)
+has "$L" hooks/claude-identity/rc-reconnect && has "$L" hooks/claude-identity/claude-identity.sh && ok "systemd user unit aios-*.service: its ExecStart is a root" || no "systemd unit not followed"
+# The same watcher as a Windows scheduled task, with schtasks' answers in place (no Windows lane here).
+L=$(python3 - "$H" "$V" "$T/home/.claude/settings.json" <<'PY3'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
+class R:
+    def __init__(s, out): s.stdout, s.returncode = out, 0
+def run(cmd, **k):
+    if "/XML" in cmd:
+        # install-quota-watch.ps1's form: -lc '"<watcher>" watch >> $HOME/.claude/quota-watch-task.log 2>&1', XML-escaped
+        return R('<Task><Actions><Exec><Command>C:\\Program Files\\Git\\bin\\bash.exe</Command>'
+                 '<Arguments>-lc &apos;&quot;' + sys.argv[2] + '/hooks/claude-identity/claude-identity.sh&quot; watch &gt;&gt; $HOME/.claude/quota-watch-task.log 2&gt;&amp;1&apos;</Arguments></Exec></Actions></Task>')
+    return R('"\\AIOS Claude Quota Watch","N/A","Ready"\n"\\Microsoft\\Other","N/A","Ready"\n')
+subprocess.run = run
+sr.sys.platform = "win32"
+print("\n".join(sr.the_class(sys.argv[2], [sys.argv[2]], [sys.argv[3]])))
+PY3
+)
+has "$L" hooks/claude-identity/rc-reconnect && ok "Windows scheduled task \\AIOS…: its command and arguments are a root" || no "Windows task not followed: $L"
+# The real watcher in this repo, as its own launchd template installs it: rc-reconnect must be listed.
+H14="$T/h14"; mkdir -p "$H14/Library/LaunchAgents" "$H14/.claude"; printf '{}\n' > "$H14/.claude/settings.json"
+cp "$ROOT/hooks/claude-identity/com.aios.claude-quota-watch.plist" "$H14/Library/LaunchAgents/"
+L=$(HOME="$H14" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$ROOT" 2>/dev/null)
+has "$L" hooks/claude-identity/_watch.py && has "$L" hooks/claude-identity/rc-reconnect && ok "this repo's watcher, from its own plist: _watch.py and rc-reconnect are in the class" || no "this repo's rc-reconnect is not reached from the installed watcher"
+
 echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 
