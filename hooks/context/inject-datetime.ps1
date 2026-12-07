@@ -23,7 +23,9 @@ $offset = $tzInfo.GetUtcOffset($now)
 $offsetSign = if ($offset.TotalMinutes -ge 0) { "+" } else { "-" }
 $offsetStr = "{0}{1:00}{2:00}" -f $offsetSign, [math]::Abs($offset.Hours), [math]::Abs($offset.Minutes)
 
-$unix = [int64]([DateTimeOffset]::Now.ToUnixTimeSeconds())
+# From $now, never a second read of the clock: [DateTimeOffset]::Now here could land a second
+# after $now (or past midnight), and `unix` would disagree with `time` and `date`.
+$unix = [int64](([DateTimeOffset]$now).ToUnixTimeSeconds())
 
 @"
 <system-time>
