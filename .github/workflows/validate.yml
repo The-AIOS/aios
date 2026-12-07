@@ -1214,6 +1214,7 @@ jobs:
         run: bash tests/housekeeping-checks-that-cannot-fail.test.sh
       - name: /today's precondition and backup probes, and its carry rules
         # Both probes are extracted from today.md and run against temp vaults; the carry rules are anchored on the wording that removes each contradiction.
+        # A carried line that is not a checkbox is named by /today and expanded by /close-day, never skipped. (#504)
         run: bash tests/today-carries-and-probes.test.sh
       - name: /today re-reads the daily note before writing it
         # A write_note from the copy read in Message 1b replaces the whole note, losing any [x] or block another session added in between.
