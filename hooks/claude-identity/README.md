@@ -190,10 +190,10 @@ Since v0.8.18 the bundled `context-monitor.py` **writes the usage cache itself**
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p)) if os.path.exists(p) else {}
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 mon = os.path.expanduser("~/aios/hooks/claude-identity/context-monitor.py")
 d["statusLine"] = {"type": "command", "command": f"[ ! -f {mon} ] || python3 {mon}"}
-with open(p, "w") as f:
+with open(p, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2)
 print("statusLine wired:", d["statusLine"]["command"])
 PY
@@ -204,7 +204,7 @@ PY
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p))
+d = json.load(open(p, encoding="utf-8"))
 existing = d["statusLine"]["command"]
 if "context-monitor.py" in existing or "claude-identity.sh cache" in existing:
     print("already feeds the cache; nothing changed")
@@ -212,7 +212,7 @@ else:
     cache_cmd = os.path.expanduser("~/aios/hooks/claude-identity/claude-identity.sh") + " cache"
     inner = f"tee >({cache_cmd} > /dev/null) | ({existing})"
     d["statusLine"]["command"] = "bash -c '" + inner.replace("'", "'\\''") + "'"   # survives quotes in yours
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=2)
     print("statusLine wired:", d["statusLine"]["command"])
 PY
