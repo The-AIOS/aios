@@ -266,6 +266,14 @@ Wait for the response. Then write `### Carries forward` with the updated tags ap
 
 **Don't re-ask tagged carries.** If `_(carried ×8, reason: strategic-deferral)_` and today didn't change that context, carry it forward as `_(carried ×9, reason: strategic-deferral)_` — no prompt.
 
+## Carries forward holds only tasks (before the commit)
+
+`/today` carries the `- [ ]` lines of `### Carries forward`. A plain bullet there (a summary such as `- Parking lot: passes as is, +1 on the counter (…)`) reads fine tonight, and tomorrow every item behind it is gone from the plan with nothing saying so (#504). So once `### Carries forward` is written, and before the commit, read it line by line:
+
+- **Flag every line that is not `- [ ] …`**: a plain `- ` bullet, a `* ` bullet, a numbered line, a sentence. An indented line under a `- [ ]` task belongs to that task and is not flagged. Say it in the close: *"{N} lines under Carries forward are not tasks: {line}; … expanding them."*
+- **Expand each into checkboxes**: one `- [ ] {task} _(carried ×N, reason: {tag}, from: {origin})_` per item the line stands for, with that item's own count and tag, taken from where the items are written (today's Parking lot, the project note it names). A line that stands for no item (*"nothing else carries"*) is deleted.
+- **When the items behind it cannot be found**, ask once, inline: *"This carry line stands for items I can't find: {line}. Which are they?"* With nobody to answer (a routine), rewrite it as `- [ ] Expand: {line}` so tomorrow's `/today` carries it as a decision. Never commit it as a plain bullet.
+
 ## "File answers back" check
 
 After writing the Close of Day block, scan the day's sessions for discoveries worth filing as permanent pages — analyses, comparisons, research, frameworks, reflections, or insights that would be valuable in 3 months. These shouldn't live only in the daily note or chat history.
@@ -811,6 +819,7 @@ Before commit, walk the CLAUDE.md Session End rules to confirm the observed-cont
 - [ ] Updated other observed files when warranted (per CLAUDE.md → "Observed Context Rules" — patterns / preferences / business / ecosystem / growth / profile)
 - [ ] **Role log, when `declared/role-expectations.md` exists:** written today (§ Role log), or the close-of-day says in one line why not (no role-relevant work). The staleness hook above also prints the days since the last role log, so a skipped run shows up the next morning in `/today`.
 - [ ] Wrote to `antifragile.md` if the user corrected me OR I caught my own system-level mistake (per CLAUDE.md mandatory triggers)
+- [ ] **`### Carries forward` holds only `- [ ]` lines** (§ Carries forward holds only tasks): every other line was flagged and expanded into checkboxes, or rewritten as `- [ ] Expand: …`
 - [ ] Asked "What was most useful?" if the day was substantive (per CLAUDE.md Session End step 4); verbatim answer captured in the close-of-day `### Most useful` field
 
 If any unchecked, complete it now before commit.
@@ -893,5 +902,5 @@ Then stop. **Ask for nothing else in the same breath** — no task, no confirmat
 - Don't just list what happened — extract the insight underneath
 - Be honest about what was avoided (feeds /drift)
 - Keep it brief. This is capture, not analysis.
-- "Carries forward" items become tomorrow's carried tasks — nothing gets silently dropped
+- "Carries forward" items become tomorrow's carried tasks — nothing gets silently dropped, so every line there is a `- [ ]` task
 - Use `[[wiki-links]]` for project names, context files, and ventures mentioned in session-insights entries and daily note content. This keeps the graph connected.

@@ -42,12 +42,14 @@ So the shape of a run is: **get it into context → do what was asked → offer,
 
 ```bash
 # transcript spine (on-device: ffmpeg → mlx-whisper large-v3-turbo, arbitrary length)
-python3 ~/aios/hooks/media/transcribe.py <file-or-URL> /tmp/watch-transcript.txt
+python3 ~/aios/hooks/media/transcribe.py <file-or-URL> /tmp/watch-transcript.txt --language <code>
 
 # visual channel, layered on the transcript — NEVER instead of it
 python3 ~/aios/hooks/media/video-watch.py <file-or-URL> \
   --transcript /tmp/watch-transcript.txt --reader ocr --code
 ```
+
+**Pass `--language` for any recording that is not in English** (`es`, `pt`, `fr`, …; leave it out only for English). Without it Whisper detects the language from the opening audio, and a wrong guess comes back as English text for speech in another language: a full hour of it, before anything says so. If mlx-whisper is missing, the script prints the whole install for this vault; run it once.
 
 **Reader choice is the one real flag decision:**
 - `--reader ocr` — verbatim on-screen text via Apple Vision. **Default for slides, code, terminals, anything you need to quote exactly.** Add `--code` when frames contain code.
@@ -58,7 +60,7 @@ Everything else (`--scene-threshold`, `--max-frames`, `--sample-every`, `--max-w
 
 ## Platform reality — state it, don't hit it
 
-Both hooks are **macOS / Apple Silicon** (`mlx-whisper`, Apple Vision via `hooks/media/ocr-image.swift`). On Linux or Windows, say so and fall back to **MarkItDown**, which handles YouTube captions and short audio cross-platform. Don't let an operator watch a command fail to learn this.
+`transcribe.py` needs an **Apple Silicon Mac** (`mlx-whisper`; `uname -m` prints `arm64`). `video-watch.py` needs **macOS** (Apple Vision via `hooks/media/ocr-image.swift`), Intel or Apple Silicon. On an Intel Mac, take the transcript from **MarkItDown** and still layer `video-watch.py` on it; on Linux or Windows, say so and fall back to **MarkItDown** alone, which handles YouTube captions and short audio cross-platform. Don't let an operator watch a command fail to learn this.
 
 ## Set expectations before you burn the time
 

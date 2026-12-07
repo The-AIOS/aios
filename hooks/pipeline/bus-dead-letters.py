@@ -177,7 +177,8 @@ def _pid_state(pid):
     if n <= 1:
         return "gone"
     try:
-        here = os.path.dirname(os.path.abspath(__file__))
+        # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+        here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
         ident = os.path.join(os.path.dirname(here), "claude-identity")
         if ident not in sys.path:
             sys.path.insert(0, ident)
