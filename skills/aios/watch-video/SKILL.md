@@ -42,12 +42,14 @@ So the shape of a run is: **get it into context → do what was asked → offer,
 
 ```bash
 # transcript spine (on-device: ffmpeg → mlx-whisper large-v3-turbo, arbitrary length)
-python3 ~/aios/hooks/media/transcribe.py <file-or-URL> /tmp/watch-transcript.txt
+python3 ~/aios/hooks/media/transcribe.py <file-or-URL> /tmp/watch-transcript.txt --language <code>
 
 # visual channel, layered on the transcript — NEVER instead of it
 python3 ~/aios/hooks/media/video-watch.py <file-or-URL> \
   --transcript /tmp/watch-transcript.txt --reader ocr --code
 ```
+
+**Pass `--language` for any recording that is not in English** (`es`, `pt`, `fr`, …; leave it out only for English). Without it Whisper detects the language from the opening audio, and a wrong guess comes back as English text for speech in another language: a full hour of it, before anything says so. If mlx-whisper is missing, the script prints the whole install for this vault; run it once.
 
 **Reader choice is the one real flag decision:**
 - `--reader ocr` — verbatim on-screen text via Apple Vision. **Default for slides, code, terminals, anything you need to quote exactly.** Add `--code` when frames contain code.
