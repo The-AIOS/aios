@@ -27,7 +27,7 @@ sed -n '/^CLONE="\/tmp\/aios-update-check"   # each tool call/,/^STOP_HEADER=/p'
 [ "$(grep -c "Step 2's saved list is missing" "$U")" -ge 2 ] && ok "Steps 3 and 3.4 refuse to run on a missing list instead of applying nothing" || no "a step reads the saved list without checking it exists"
 grep -q "starting again at Step 1.5 under it, then Step 2's block run again" "$U" && ok "after a self-update, the changelog (1.5) and the file list (2) are redone under the new spec" || no "a self-update resumes past the changelog step (the old one showed only part of the entries)"
 ! grep -qE 'for d in "\$HOME"/\.claude/plugins/cache/[^ ]*\*' "$U" && ok "no cache lookup loops over a glob (zsh aborts on no match)" || no "a cache lookup still loops over a glob"
-T=$(mktemp -d "${TMPDIR:-/tmp}/urs.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/urs.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 R="$T/repo"; mkdir -p "$R"
 g(){ git -C "$R" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
 g init -q

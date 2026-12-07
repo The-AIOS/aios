@@ -29,7 +29,7 @@ no(){ printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; FAIL=$((FAIL+1)); }
 has(){ case "$3" in *"$2"*) ok "$1" ;; *) no "$1" "expected [$2] in: $3" ;; esac; }
 hasnt(){ case "$3" in *"$2"*) no "$1" "did not expect [$2] in: $3" ;; *) ok "$1" ;; esac; }
 
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/guards-XXXXXX")"
+BASE="$(mktemp -d "${TMPDIR:-/tmp}/guards-XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$BASE"' EXIT
 SECRET="sentinel-token-must-never-appear"
 A=first@example.com B=second@example.com

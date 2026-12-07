@@ -44,7 +44,7 @@ ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; return 0; }
 
 DOC="plugins/aios/commands/mcps-setup.md"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 [ -f "$DOC" ] || { printf '  FAIL  %s missing\n' "$DOC"; exit 1; }
 
 echo "── 1. the snippet is extractable from the doc ──"

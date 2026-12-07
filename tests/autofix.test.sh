@@ -22,7 +22,7 @@ no()  { FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf 
 
 [ -f "$FIX" ] || { printf '  FAIL  %s missing\n' "$FIX"; exit 1; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/aios-autofix.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/aios-autofix.XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 cp "$REPO/TOOLS.md" "$REPO/README.md" "$WORK/" 2>/dev/null
 cp -r "$REPO/agents" "$REPO/plugins" "$REPO/skills" "$WORK/" 2>/dev/null

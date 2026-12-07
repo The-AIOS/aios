@@ -10,7 +10,7 @@ pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "  ok   $1"; }
 no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "suggest-agent-hint"
-T=$(mktemp -d "${TMPDIR:-/tmp}/sah.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/sah.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 hint(){ # prompt [transcript] [cwd] -> agent name or "-"
   python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1],"transcript_path":sys.argv[2],"cwd":sys.argv[3]}))' "$1" "${2:-/nonexistent}" "${3:-$ROOT}" \
     | env -u CLAUDE_AGENT_NAME -u CLAUDE_CODE_ENTRYPOINT AIOS_ROOT="$ROOT" python3 "$H" | python3 -c 'import sys,re;t=sys.stdin.read();m=re.search(r"`([a-z0-9-]+)` agent",t);print(m.group(1) if m else "-")'

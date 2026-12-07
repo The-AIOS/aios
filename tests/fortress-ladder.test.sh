@@ -34,7 +34,7 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 DOC=FORTRESS.md
 HK=plugins/aios/commands/housekeeping.md
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "── the ladder exists and resolves the reference pointing at it ──"
 grep -qi 'containment ladder' "$DOC" && ok "FORTRESS.md defines the containment ladder" \
@@ -114,7 +114,7 @@ PROBE=$(grep -E 'githook:installed' FORTRESS.md | grep -vE '^[[:space:]]*#' | he
 if [ -z "$PROBE" ]; then
   no "could not find the git-hook probe line in FORTRESS.md" "the check cannot run"
 else
-  FX="$(mktemp -d)"; mkdir -p "$FX/home"
+  FX="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$FX/home"
   git init -q "$FX/home/aios"
   # A: installed the way the installer does it -- core.hooksPath + an executable hook there
   mkdir -p "$FX/home/aios/hooks/git"; printf '#!/bin/sh\nexit 0\n' > "$FX/home/aios/hooks/git/pre-commit"

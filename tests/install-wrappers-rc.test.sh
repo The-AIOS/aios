@@ -18,7 +18,7 @@ ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 [ -f "$SRC" ] || { echo "::error::missing $SRC"; exit 1; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/iwrc.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/iwrc.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 OWN=$'# my own settings\nexport MY_SETTING=1\nalias ll="ls -l"'
 # install HOME [installer]: run the installer (or a variant of it) with that HOME, zsh as the shell.
 install(){ HOME="$1" SHELL=/bin/zsh bash "${2:-$SRC}" </dev/null >"$1/out" 2>&1; }

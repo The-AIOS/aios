@@ -38,7 +38,7 @@ else
 fi
 
 # ── 1. today + housekeeping: named paths, no --vault ─────────────────────────
-TMP0="$(mktemp -d)"
+TMP0="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 # Prints every aios-commit invocation in <file> that uses --vault or names no `-- "vault/` path.
 # Judged per line, so a line holding TWO invocations is refused outright: one good call on it
 # would otherwise vouch for a pathless one beside it.
@@ -98,7 +98,7 @@ grep -q 'aios-commit --vault -m "Close day' "$C/close-day.md" \
   || ok "no --vault commit is labelled 'Close day'"
 
 # ── 3. RUN today's line against a vault with a peer's uncommitted file ───────
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP" "$TMP0"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP" "$TMP0"' EXIT
 fixture(){
   rm -rf "$TMP/home"; mkdir -p "$TMP/home/aios/vault/01 - calendar/2026-10" "$TMP/home/aios/vault/00 - notes" "$TMP/home/aios/hooks"
   V="$TMP/home/aios"

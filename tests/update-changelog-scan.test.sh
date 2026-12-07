@@ -158,7 +158,7 @@ fi
 # inside a command substitution left one python invocation resolving the
 # relative filename in the wrong directory, which printed a traceback while the
 # assertion still passed. A test that emits a traceback reads as broken.
-CTRL_DIR=$(mktemp -d); printf '## 2026-01-01 — no hash here\n\nbody\n' > "$CTRL_DIR/CHANGELOG.md"
+CTRL_DIR=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; printf '## 2026-01-01 — no hash here\n\nbody\n' > "$CTRL_DIR/CHANGELOG.md"
 CTRL=$($PYBIN - "$CTRL_DIR/CHANGELOG.md" <<'PY'
 import re, sys
 t = open(sys.argv[1], encoding='utf-8').read()
@@ -214,7 +214,7 @@ case "$NEWEST" in
 esac
 
 # Control: the check must be able to SEE an entry that lacks guidance.
-CTRL_DIR=$(mktemp -d); printf '## 2026-01-01 — silent ship\n\n`hash: abc1234`\n\nbody with no guidance\n' > "$CTRL_DIR/CHANGELOG.md"
+CTRL_DIR=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; printf '## 2026-01-01 — silent ship\n\n`hash: abc1234`\n\nbody with no guidance\n' > "$CTRL_DIR/CHANGELOG.md"
 CTRL=$(cd "$CTRL_DIR" && $PYBIN - <<'PY'
 import re
 t = open('CHANGELOG.md', encoding='utf-8').read()

@@ -97,7 +97,7 @@ echo "-- 4. CONTROL: the leak and vocabulary checks can actually fail --"
 # Both greps above are the kind that pass vacuously if a pattern is wrong. Plant
 # each defect in a fixture and require detection, or the three passes above are
 # worth nothing.
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 printf 'A student named Zai said it best.\n' > "$T/leak.md"
 printf 'This is the dopamine layer talking.\n' > "$T/chem.md"
 printf 'Personal share fell to 1.5%% against a 15-25%% target.\n' > "$T/num.md"
@@ -282,7 +282,7 @@ grep -qF 'never `grep -c`' "$CLOSE" && ok "close-day names the trap so it is not
 
 # The probe must actually work, both ways. Controls rather than assertions about text.
 PROBE='/^## Compass/{f=1;next} f&&/^## /{exit} f&&NF{print "present";exit}'
-TD=$(mktemp -d)
+TD=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 printf '# Growth\n\n## Compass\n*gloss*\n\nYou make people capable.\n\n## Edges\n' > "$TD/full.md"
 printf '# Growth\n\n## Compass\n\n## Edges\n' > "$TD/empty.md"
 printf '# Growth\n\n## Edges\n' > "$TD/none.md"

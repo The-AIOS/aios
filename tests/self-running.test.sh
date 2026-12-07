@@ -17,7 +17,7 @@ ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 [ -f "$H" ] || { echo "::error::missing $H"; exit 1; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/selfrun.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/selfrun.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 V="$T/home/aios"; mkdir -p "$V/hooks/context" "$V/hooks/claude-identity" "$V/hooks/pipeline" "$V/hooks/custom" "$V/.claude" "$T/home/.claude"
 w(){ mkdir -p "$(dirname "$V/$1")"; printf '%s\n' "$2" > "$V/$1"; }
 # Wired directly, and what they load:
