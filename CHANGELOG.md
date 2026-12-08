@@ -59,111 +59,40 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-08 — The old top-level hook paths are gone, and the update repoints what still runs them first
+## 2026-12-08 — An update asks before replacing what your scheduled jobs run, a company's agents are suggested by meaning, and a financial modeler builds your model with you
 
-`hash: ` · [#330](https://github.com/The-AIOS/aios/issues/330)
+`hash: db36b0a · c97e436` · [#330](https://github.com/The-AIOS/aios/issues/330) · [#502](https://github.com/The-AIOS/aios/issues/502) · [#483](https://github.com/The-AIOS/aios/issues/483) · [#485](https://github.com/The-AIOS/aios/issues/485) · [#513](https://github.com/The-AIOS/aios/issues/513) · [#494](https://github.com/The-AIOS/aios/issues/494) · [#512](https://github.com/The-AIOS/aios/issues/512) · [#332](https://github.com/The-AIOS/aios/issues/332) · [#516](https://github.com/The-AIOS/aios/issues/516) · [#533](https://github.com/The-AIOS/aios/issues/533) · [#466](https://github.com/The-AIOS/aios/issues/466) · [#492](https://github.com/The-AIOS/aios/issues/492) · [#311](https://github.com/The-AIOS/aios/issues/311) · [aios-app#212](https://github.com/The-AIOS/aios-app/issues/212)
+`pairs: aios-app ≥ 0.18.3 · aios-glass ≥ 0.5.21`
 
-> **What you can now do.** Update without a scheduled job silently breaking: before the old hook paths go, the update names every job and script of yours that still runs one and offers to point it at the new folder.
+> **What you can now do.** Update without a scheduled job of yours silently breaking: the update asks before replacing a script your jobs run, and before removing an old hook path one still calls. Say "build me a financial model" and get one built with you from how your business works, then corrected each month from your actuals. Ask for work that fits a mounted company's agent and have it suggested by meaning, worn only once you say so. Set up an always-on Mac mini from FORTRESS.md and still reach it from your main machine.
 
-**The forwarding files at the old `hooks/` paths are removed** (#330). v0.8.19 moved the hooks into folders (`hooks/context/`, `hooks/vault/`, `hooks/pipeline/` and the rest) and left a small forwarding file at each of the 45 old top-level paths for one release. They go now: `hooks/` holds only its folders, `_index.md`, `requirements.txt` and `.gitattributes`. The update removes each one you never edited; one you edited is asked about once, as for any file canonical deletes.
+**A financial modeler** (#437). The `financial-modeler` agent and the `financial-modeling` skill (finance-legal bundle) interview the founder in plain language (customers, how each group arrives, what it pays, how long it stays, the team, the money), write a short business spec, and build the workbook from it: five years by month, the three statements, unit economics per channel, funding and what each round buys, a dashboard, a test drive of which levers move cash, and live checks. Every input sits on one Assumptions tab; every other cell is a formula. It is a Google Sheet when Google Workspace is connected, else an Excel file. Each month the agent sets the actuals beside the forecast, fixes the assumptions that were wrong (never the outputs) and shows how the forecast moved; on a Google Sheet it replaces the file in place, so the link stays. Google drops sheet protection on import, so each build also writes a short Apps Script whose "Model" menu locks the calculated tabs.
 
-**Before deleting them, the update looks for what still runs them.** `hooks/install/self-running.py callers` reads your Claude Code settings, your scheduled jobs (launchd agents, systemd user units, your crontab, Windows scheduled tasks) and the scripts those run, and lists each that still names an old path, with its new path. With you there, the update asks once and repoints them; with nobody there, it keeps those forwarding files and says so. A settings hook on an old path is also repointed by the installer, as since v0.8.19.
+**The update follows your scheduled jobs** (#502, #330). Step 2.4, which asks before replacing a script that runs by itself, now also reads the AIOS's own scheduled jobs (launchd agents `com.aios.*`, systemd user units `aios-*.service`, Windows tasks `\AIOS…`) and the scripts beside them that they call by a built path, such as the quota watcher's `rc-reconnect`. The 45 forwarding files left at the old top-level `hooks/` paths when v0.8.19 moved the hooks into folders are removed. Before removing them, the update lists every settings hook, scheduled job (launchd, systemd, your crontab, Windows tasks) and script of yours that still names an old path, with its new path; with you there it asks once and repoints them, with nobody there it keeps those files. A crontab it cannot read stops that step rather than reading as empty.
 
-**Action required** — check each first; do only what applies:
-1. **A script that runs by itself changed** (`hooks/install/self-running.py`, which the update itself uses). Show its diff and ask once, as Step 2.4 says.
-2. **Only if the update lists `called` lines:** answer its one question; recommended: yes.
-3. **Only if your own files name an old top-level hook path** (`hooks/<file>` with no folder): search `USER.md` and `{agents,hooks,skills,plugins}/custom/` for one. List the commands that would break (skip prose that only mentions a path), ask once: *"Point these at the hooks' new folders?"* **Recommended: yes.** On yes, change only each path, with the Edit tool; the new path is `hooks/<folder>/<file>`, as `hooks/_index.md` lists.
-4. **Only if a `permissions.allow` rule** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names an old top-level hook path** (for example `Bash(~/aios/hooks/aios-commit:*)`): it no longer matches anything. Ask once: *"Replace these rules with the same rules for the hooks' new folders?"* On yes, change only each path, with the Edit tool.
+**Also in the update.** Step 2.4 no longer holds an `update.md` this same run already switched to (#483). An `mcps/_index.md` you never edited takes canonical's copy instead of being kept and reported (#485). The update's working copy and its lock live in `~/aios/.aios-run/` (`update-check`, `update-check.lock`); the copy is made with every step required to succeed, and the run stops if it fails or its origin is not the framework's (#527).
 
-## 2026-12-08 — Sessions know that a message to a busy session waits, and that a newer one replaces it
+**Agents are matched by meaning, a mounted company's included** (#514, #516, #533, #332). The prompt hint (Hook G), `/agent`'s fuzzy match and a spawned worker's *Fuzzy* rung read every agent through `hooks/agents/list-agents.py`, not only the index rows, so an agent under `agents/<company>/` is found by its own `keywords:` and `aliases:`. A bundled or `custom/` agent is still worn by default. A company's agent is suggested and worn only after you answer "here" or "open", because its text would enter the session as instructions; to let one in by default, name it in your `INTENT.md` *Wearing agents (hats)* row's Notes: `autonomous: acme-forecaster`, or `autonomous: acme/` for a whole company. A session starts in a company's agent only when its name is exactly that agent's or that row names it. The hint no longer reads code spans, URLs, paths or file names as evidence, and gives no hint on a message another session sent.
 
-`hash: ` · [#466](https://github.com/The-AIOS/aios/issues/466)
+**FORTRESS.md** (#515, #517, #529, #530). Followed as written, Layers 1 and 3 locked the agent host out of its own network. The firewall rules now sit in their own anchor, `/etc/pf.anchors/aios-fortress`: nothing may open a connection to the host except SSH and Screen Sharing, from the main on the LAN and from your devices over Tailscale; the host reaches its DNS server, DHCP and the internet, nothing on the LAN or the tailnet (the main included), on IPv4 only. pf is turned on behind a 5-minute timer that turns it off again unless kept, and enabled at boot by a LaunchDaemon of your own. The SSH settings go in `/etc/ssh/sshd_config.d/000-fortress.conf`. A new section, *Two machines, one operator*, covers signing sessions `<name>@<machine>`, a bus that runs from the main to the host only, and a scoped key for a test machine. Another, *The four properties of an unattended agent host*, maps separation, credential exposure, network allowlisting and the session record to what AIOS provides and where it stops short: secret files are still readable by the same user, the host's firewall limits where it connects but is not yet a destination allowlist, and transcript retention still needs a review plan (#311).
 
-> **What you can now do.** Run several sessions that message each other without losing messages: a session now checks what is still waiting for a busy receiver before assuming it knows, and writes each message under its own file name, carrying everything still open.
+**Sessions and messages** (#466, aios-app#212, #518). A `send` to a session in the middle of a turn waits until it is idle, a newer one from the same sender replaces it, and one written under a waiting message's file name is lost; CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill say how to check what is waiting, and to write each message under its own file name, carrying everything still open. `spawn` gives the worker its task as text, so no "do you trust this directory?" question stops a worker nobody is watching (macOS and Linux). A long message from another session keeps its "delivered, not typed" label.
 
-**A `send` to a busy session waits, and a later one can replace it.** The spawn inbox holds a message for a session in the middle of a turn and delivers it when that session next goes idle. While it waits, a newer message from the same sender replaces it, and a second message written under a held message's file name is lost. CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill now say so, with how to check what is waiting, and the habit that keeps messages from being lost: each message under its own file name, each one carrying everything still open.
-
-**Action required:** none.
-
-## 2026-12-07 — A financial modeler agent: a founder's model, built with them, kept alive every month
-
-`hash: `
-
-> **What you can now do.** Say "build me a financial model" and get one built with you from how your business actually works: five years by month, the three statements, unit economics per channel, funding and what each round buys, as a Google Sheet when Google Workspace is connected, else an Excel file. Then, each month, hand it last month's numbers and watch the forecast correct itself.
-
-**The `financial-modeler` agent and the `financial-modeling` skill** (finance-legal bundle). The agent interviews the founder in plain language (who the customers are, how each group arrives, what each one pays, how long they stay, the team, the money) and turns the answers into a short business spec. The skill's generator writes the workbook from it: every input on one Assumptions tab with a name, a status (measured, quoted, estimate...) and the tabs it moves; every other cell a formula; a scenario switch for the decisive inputs; a one-page dashboard; a Funding tab that shows who owns what after each round and what each round buys; a test drive that shows which levers move cash and which to say no to; and live checks that must all pass. It covers subscriptions, repeat orders, one-time fees, sales reps and events, inventory, loans, SAFEs and priced rounds, in any currency.
-
-**The monthly update.** When the books close, the agent puts the actuals next to the forecast, fixes the assumptions that were wrong (never the outputs), types the closed month in as history, and adds a row to the waterfalls so you can see how the forecast moved. On a Google Sheet it replaces the file in place, so the link and version history stay.
-
-**Calculated tabs in Google Sheets.** Google drops Excel's sheet protection on import, so each build also writes a short Apps Script you paste once; its "Model" menu locks the calculated tabs (warning only) after every upload.
-
-It follows the Techstars financial-modeling method for founders: revenue first, levers instead of growth rates, the founder builds it and knows it.
-
-**Action required:** none. Nothing runs on your machine during the update. The first model you build fetches one Python library, `openpyxl` 3.1.5 (it writes `.xlsx` workbooks with formulas and charts; the standard library cannot), through `uv` into the framework's own cache under `.aios-run/uv-cache`, never system-wide.
-
-## 2026-12-07 — A mounted company's agents are suggested by meaning, like the bundled ones
-
-`hash: `
-
-> **What you can now do.** Ask for work that fits one of a mounted company's agents and get that agent suggested, without having to know its name. The session asks before wearing it: answer "here" or "open".
-
-**Agent matching reads every agent, not only the index tables.** The hint that names an agent for a prompt (Hook G), `/agent`'s fuzzy match and a spawned worker's *Fuzzy* rung read only the rows of `agents/_index.md` and `agents/custom/_index.md`. So a company's agents under `agents/<company>/` were never found unless named exactly, and neither was an agent listed as a bullet. They now take the agents from `hooks/agents/list-agents.py`, the one agent rule: an agent with no row matches on its file's own `keywords:` and `aliases:`, and a venture's reference documents (laws, glossaries) are still not agents. An agent with a row matches exactly as before. Because nobody tuned the terms of an agent with no row, short and filler terms are dropped from them, and the hint names such an agent only when it outscores every agent with a row, never letting it tie one into silence; its name must be its file's, at most four words. A synced folder cannot take a bundled or `custom/` agent's name, and the hint walks `custom/` and the bundled tree first, each real folder once, within a fixed budget and reading only each file's head, so a synced folder can neither slow every prompt nor hide your own agents. Also: the hint read `agents/custom/_index.md`'s Domain column as its keywords, and it now reads the Match keywords column; a name in `custom/` wins over the same name elsewhere; and `commerce-agent-architect` is a row in the index.
-
-**A company's agent is suggested with an ask** (#516). A bundled or `custom/` agent still goes on by default; one from `agents/<company>/` is named in the suggestion line and worn only after you answer "here" or "open", because its text would enter the session as instructions. To let one in by default, name it in your `INTENT.md` *Wearing agents (hats)* row's Notes: `autonomous: acme-forecaster`, or a whole company, `autonomous: acme/`. The same holds when a session starts (#533): it puts on a company's agent only when its name is exactly that agent's, or when that row names it; a session named `forecaster-q1`, for a company's `forecaster`, is suggested it instead.
+**Smaller fixes.**
+- `claude-switch --capture` refuses a credential whose account differs from the one `.claude.json` names, and says to close the sessions still open on the other account; a switch away leaves that account's saved identity as it was (#494).
+- The weekday, date, time and Unix time on each prompt come from one reading of the clock, so they agree at midnight (`inject-datetime.sh`, `inject-datetime.ps1`; #511).
+- On Windows, `pin-connector.py` also leaves alone a registration holding a line break (#513).
+- `hooks/claude-identity/README.md`'s status-line snippets open `settings.json` as UTF-8 (#512).
 
 **Action required** — check each first; do only what applies:
-1. **A hook that runs by itself changed** (`hooks/agents/suggest-agent-hint.py`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt.
-
-## 2026-12-07 — A long message from another session keeps its "delivered, not typed" label
-
-`hash: `
-
-> **What you can now do.** Rely on the provenance label for every message a session receives through the spawn inbox, long ones included.
-
-**A long inbox message lost its provenance label** (#192's Hook D). Claude Code hands a long typed prompt to its hooks wrapped as one pasted block (`<pasted_content id="…">…</pasted_content id="…">`), while the surface fingerprinted the text it typed, so the two never matched and the message read as the operator's own. `hooks/context/bus_log.py` now also matches the text inside that wrapper, only when the prompt is one such block and nothing else: words the operator types around a pasted text keep the prompt theirs. Its docstring also named `guard-outward-action.py` as its reader; that gate was replaced by `provenance.py` in October, and the docstring now says so.
-
-**Action required** — check each first; do only what applies:
-1. **A hook script changed** (`hooks/context/bus_log.py`, which `provenance.py` imports). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt.
-
-## 2026-12-07 — A spawned worker gets its task as text, so no folder question stops it
-
-`hash: ` · [aios-app#212](https://github.com/The-AIOS/aios-app/issues/212)
-
-> **What you can now do.** Spawn a worker from the inbox, from Glass, or after an account swap, with nobody watching its terminal, and have it start. Before, it could wait on Claude Code's "do you trust this directory?" question about its task folder, with no session registered and out of reach of `send` and `kill`.
-
-**`spawn` hands the worker its task as text** (aios-app#212). The spawn wrapper wrote every task into a new private folder and started the worker with `--add-dir` on that folder. Claude Code asks about every folder it has not seen, so a worker opened where nobody was looking waited on that question. The wrapper's own shell now reads the task file into the worker's first prompt, and no folder is added for it. A task over 100 KB, or one that cannot be read, keeps the old way. A resume after an account swap gets the same treatment. Windows is unchanged.
-
-**Action required** — check each first; do only what applies:
-1. **Unless Step 2.4 held it, the spawn wrapper is re-installed.** `hooks/claude-identity/install-wrappers.sh` changed (`install-wrappers.ps1` did not). Run it as `/aios:update` does.
-2. **Last: open a new terminal** (or `source ~/.zshrc`) so the re-installed `spawn` loads.
-
-## 2026-12-07 — The date and time on every prompt come from one reading of the clock
-
-`hash: `
-
-> **What you can now do.** Rely on the weekday, date, time and Unix time that each prompt gives Claude to describe the same moment, midnight included.
-
-**The date and time hook reads the clock once.** `inject-datetime.sh` called `date` once per field, so a second ticking between two calls made the fields disagree, and around midnight a weekday from one day could sit beside the next day's date. It now makes one call, and its output is otherwise byte for byte what it was. On Windows, `inject-datetime.ps1` took its Unix time from a second reading of the clock; it now derives it from the first.
-
-**Action required** — check each first; do only what applies:
-1. **A hook that runs by itself changed** (`hooks/context/inject-datetime.sh`; Windows: `inject-datetime.ps1`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt; nothing needs restarting.
-
-## 2026-12-07 — FORTRESS.md's network and SSH layers no longer shut the main out of the mini
-
-`hash: `
-
-> **What you can now do.** Set up the always-on Mac mini from FORTRESS.md and still reach it from your main machine, by SSH and Screen Sharing, on your own network and over Tailscale.
-
-**Layers 1 and 3 locked the agent host out of its own network.** Followed as written, the firewall blocked the whole LAN before its one pass rule could match, and that rule asked for source port 22, which an SSH client never uses; Screen Sharing had no rule at all. The SSH layer set `ListenAddress 127.0.0.1`, which on macOS is ignored (launchd owns port 22) and elsewhere admits only the machine itself. The step meant to keep the firewall across reboots named a file that does not exist, so pf could come back disabled, and "Create `/etc/pf.conf`" replaced Apple's own anchors. The rules also let the mini reach web services on the LAN (they passed ports 53, 80 and 443 out to any address), and any LAN host reach the mini over IPv6. The layers now:
-- put the rules in their own anchor, `/etc/pf.anchors/aios-fortress`. Nothing may open a connection to the mini except SSH and Screen Sharing, from the main on the LAN and from your devices over Tailscale. The mini reaches its DNS server, DHCP, Tailscale's DNS and the internet: nothing on the LAN or the tailnet, and no broadcast or multicast. It runs on IPv4 only;
-- turn pf on behind a 5-minute timer that turns it off again unless kept: turning pf on freezes the session that runs the step, so that session cannot undo a mistake;
-- enable pf at boot with a LaunchDaemon of the operator's own;
-- put the SSH settings in a drop-in, `/etc/ssh/sshd_config.d/000-fortress.conf`, with no `ListenAddress`.
-
-`tests/fortress-ladder.test.sh` replays packets both ways through the shipped rules, replies and state included, runs the timer line with `pfctl` stubbed, and, on macOS, parses the rules with `pfctl` and the SSH settings with `sshd -t`.
-
-**Action required** — check each first; do only what applies:
-1. **Only if the operator set up a fortress host from FORTRESS.md before this update:** say in one line that its Layer 1 and Layer 3 steps changed, and offer to walk them through the new ones on that machine. Change nothing on it without their yes, and turn the firewall on with the doc's timer.
+1. **This update goes through the ask (Step 2.4).** Scripts that run by themselves change, `update.md` among them. Show the diff of each script Step 2.4 lists and ask once, as it says; with nobody present the whole update waits for you.
+2. **Only if you answer no at Step 2.4:** this run continues as the previous update, whose Step 3 removes the files canonical deleted without first checking what still runs them. So in Step 3's deletion block (item 4), read the list with `grep -vE '^hooks/[^/]+$' "$L"` in place of `cat "$L"`: every path directly under `hooks/` stays. Say they stay until you answer yes; the update is offered again.
+3. **Only if the update lists `called` lines:** answer its one question; recommended: yes.
+4. **Only if your own files name an old top-level hook path** (`hooks/<file>` with no folder): search `USER.md` and `{agents,hooks,skills,plugins}/custom/` for one. List the commands that would break (skip prose that only mentions a path), ask once: *"Point these at the hooks' new folders?"* **Recommended: yes.** On yes, change only each path, with the Edit tool; the new path is `hooks/<folder>/<file>`, as `hooks/_index.md` lists.
+5. **Only if a `permissions.allow` rule** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names an old top-level hook path** (for example `Bash(~/aios/hooks/aios-commit:*)`): it no longer matches anything. Ask once: *"Replace these rules with the same rules for the hooks' new folders?"* On yes, change only each path, with the Edit tool.
+6. **Only if the operator set up a fortress host from FORTRESS.md before this update:** say in one line that its Layer 1 and Layer 3 steps changed, and offer to walk them through the new ones on that machine. Change nothing on it without their yes, and turn the firewall on with the doc's timer.
+7. **Unless Step 2.4 held it, the spawn wrapper is re-installed** (`hooks/claude-identity/install-wrappers.sh` changed). Run it as `/aios:update` does. The first financial model you build fetches `openpyxl` 3.1.5 through `uv` into `.aios-run/uv-cache`, never system-wide.
+8. **Last: open a new terminal** (or `source ~/.zshrc`) so the re-installed `spawn` loads.
 
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 

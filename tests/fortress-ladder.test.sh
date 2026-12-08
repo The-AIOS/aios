@@ -350,7 +350,7 @@ echo "── the four properties of an unattended host (#311) ──"
 four() { awk '/^## The four properties of an unattended agent host$/{p=1;next} /^## /{p=0} p' "$DOC"; }
 [ "$(four | grep -c '^| \*\*')" -eq 4 ] && ok "four properties: one row each" || no "four properties: expected 4 rows" "$(four | grep -c '^| \*\*')"
 net=$(four | grep -F '**Network access is an allowlist.**')
-for pat in "Layer 1's \`pf\` rules" 'any internet address on any port' '**not yet a destination allowlist**'; do
+for pat in "Layer 1's \`pf\` rules" '(except its DNS server and DHCP)' 'any internet address on any port' '**not yet a destination allowlist**'; do
   printf '%s' "$net" | grep -F -- "$pat" >/dev/null && ok "four properties, network row: $pat" || no "four properties, network row: missing '$pat'" "it must describe Layer 1 as shipped"
 done
 for stale in 'permits outbound DNS, HTTP, and HTTPS' 'outbound web ports'; do
