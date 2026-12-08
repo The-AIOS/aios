@@ -64,11 +64,22 @@ grep -q 'FATAL: the clone into' "$TMP/cout" && ok "1r. …and says so" || no "1r
 # The origin check: a clone whose origin is not clone_url is never read (a git that rewrites it after
 # cloning stands in for any way the two could differ) ...
 mkdir -p "$TMP/shim"; REALGIT=$(command -v git)
-printf '#!/bin/sh
-"%s" "$@" || exit $?
-[ "$1" = clone ] && "%s" -C "$4" remote set-url origin https://example.invalid/other.git
+# The shim rewrites origin ONLY in a clone inside this fixture. An empty or outside target would make
+# `git -C` act on the current directory, the repository under test, whose origin is shared by every
+# worktree; so anything outside $TMP is refused, and the repository's origin is checked before and after.
+ROOT_ORIGIN_BEFORE=$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)
+cat > "$TMP/shim/git" <<SHIM
+#!/bin/sh
+"$REALGIT" "\$@" || exit \$?
+if [ "\$1" = clone ]; then
+  case "\$4" in
+    "$TMP"/*) "$REALGIT" -C "\$4" remote set-url origin https://example.invalid/other.git ;;
+    *) echo "shim: refusing to touch '\$4'" >&2; exit 97 ;;
+  esac
+fi
 exit 0
-' "$REALGIT" "$REALGIT" > "$TMP/shim/git"; chmod +x "$TMP/shim/git"
+SHIM
+chmod +x "$TMP/shim/git"
 run_clone_shim(){ ( PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
 have "$(run_clone_shim "$SRC")" "rc=1" "1t. a clone whose origin is not clone_url: rc 1"
 grep -q "the clone's origin is https://example.invalid/other.git, not" "$TMP/cout" && ok "1u. …naming both" || no "1u. no origin FATAL" "$(cat "$TMP/cout")"
@@ -79,6 +90,7 @@ printf '[url "%s/"]
 git init -q --bare "$TMP/aios.git" && git -C "$SRC" push -q "$TMP/aios.git" HEAD:refs/heads/main 2>/dev/null
 run_clone_rw(){ ( GIT_CONFIG_GLOBAL="$TMP/gitconfig"; export GIT_CONFIG_GLOBAL; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
 have "$(run_clone_rw "https://example.invalid/aios.git")" "rc=0" "1v. with an insteadOf rule rewriting clone_url: the clone passes the origin check"
+[ "$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)" = "$ROOT_ORIGIN_BEFORE" ] && ok "1w. the repository under test keeps its own origin" || no "1w. the test changed the repository's origin" "restore it: git remote set-url origin <your URL>"
 if [ "$(id -u)" != 0 ]; then
   P2="$TMP/home/aios/.aios-run/update-check"; mkdir -p "$P2/x/y"; chmod 500 "$P2/x"
   have "$(run_clone "$SRC")" "rc=1" "1s. an old tree that cannot be removed: rc 1, never read as this run's clone"
