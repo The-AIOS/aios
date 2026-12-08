@@ -340,6 +340,33 @@ If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git
 
 ### 1.5. Show changelog context
 
+**First, a run that switched to this spec at Step 2.5 from an older one.** A spec older than this one cloned into a folder under `/tmp` and took its lock there; this spec reads only `~/aios/.aios-run/update-check`. Run this block on every run; it does nothing unless that is the case:
+
+```bash
+# SWITCHED FROM AN OLDER SPEC (#527). The older steps' clone and lock are this run's own; Step 7 removes them.
+CLONE="$HOME/aios/.aios-run/update-check"; OLD_CLONE="/tmp/aios-update-check"
+P="$HOME/aios/.aios-run/update-switched-from"
+if [ ! -d "$CLONE/.git" ] && [ -d "$OLD_CLONE/.git" ]; then
+  mkdir -p "$HOME/aios/.aios-run" && git -C "$OLD_CLONE" rev-parse --verify -q 'HEAD^{commit}' > "$P" \
+    || { echo "FATAL: cannot read the commit this run began from; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
+  echo "SWITCHED: run Step 1's block as written, then the pin block below, then this step"
+else
+  echo "clone in place"
+fi
+```
+
+On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about. That commit must be in the origin-checked clone and must not be older than what this vault already has (when the stored hash is a commit there, it is an ancestor):
+
+```bash
+CLONE="$HOME/aios/.aios-run/update-check"; P="$HOME/aios/.aios-run/update-switched-from"; S="{stored_hash}"
+want=$(cat "$P") && [ -n "$want" ] && git -C "$CLONE" cat-file -e "$want^{commit}" 2>/dev/null \
+  && { ! git -C "$CLONE" cat-file -e "$S^{commit}" 2>/dev/null || git -C "$CLONE" merge-base --is-ancestor "$S" "$want"; } \
+  && git -C "$CLONE" checkout -q --detach "$want" && echo "clone held at $want" \
+  || { echo "FATAL: the new clone does not hold the commit this run began from (${want:-none}), or it is older than this vault's; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
+```
+
+Then go on with this step.
+
 **Do NOT `Read` the whole `CHANGELOG.md` — stream it and stop.** The file is large and grows monotonically (measured 2026-09-08: **74,627 words / 2,977 lines / 68 entries**), while a sync typically needs **one** entry. Entries are newest-first, so reading the head and stopping at the first fully-synced entry costs a fraction and loses nothing — the tail is, by construction, already synced.
 
 ```bash
@@ -638,7 +665,7 @@ a=$(h_file "$LOCAL_MD") && b=$(h_file "$CLONE/plugins/aios/commands/update.md") 
 4. **Load the new spec by READING IT, not by re-invoking the skill.** `Read` the just-applied `$HOME/aios/plugins/aios/commands/update.md` and follow *that* for the rest of this run, treating `AIOS_UPDATE_REINVOKED=1` as set.
 
    > **Why not `Skill(aios:update)`:** a skill already loaded in the current session is **not re-read from disk** — the harness answers *"already loaded above; instructions unchanged"* and the run silently continues on the OLD spec, which is the precise failure this step exists to prevent. Verified 2026-07-27. `Skill()` re-invocation only picks up a new spec in a *fresh* session, so it cannot be the mechanism. Reading the file is unconditional and works in-session.
-5. **Continue this run under the new spec** (do not exit expecting an inner run to do the work), **starting again at Step 1.5 under it, then Step 2's block run again**: an older spec's changelog step may have shown only part of the new entries (one could not run as written), so they are read again with the fixed one; and it may not have saved the file list Steps 3 and 3.4 read, which they refuse to run without. If for any reason the new spec cannot be read, finish the sync under the current spec and tell the operator to re-run `/aios:update` in a **fresh session** — **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working — to pick up the new logic — the update still lands either way.
+5. **Continue this run under the new spec** (do not exit expecting an inner run to do the work), **starting again at Step 1.5 under it, then Step 2's block run again** (Step 1.5's first block finds the clone this spec reads): an older spec's changelog step may have shown only part of the new entries (one could not run as written), so they are read again with the fixed one; and it may not have saved the file list Steps 3 and 3.4 read, which they refuse to run without. If for any reason the new spec cannot be read, finish the sync under the current spec and tell the operator to re-run `/aios:update` in a **fresh session** — **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working — to pick up the new logic — the update still lands either way.
 
 Report to operator at the end: *"`/aios:update` self-updated and continued under the new spec — {summary of what this run then processed}."* No operator action required. **Do not describe an "inner run" or a hand-off** — there is neither; one run applied the new spec and kept going. Wording that implies a second run makes a stalled sync look like a completed one, since the reader assumes something else finished the job.
 
@@ -799,7 +826,7 @@ For each changed Tier 1 file (skipping held ones):
    ```
 
    Item 3 has already applied this update's `self-running.py`, which has `callers`; an older copy without it exits 2, and every file is kept.
-   - **`called` lines** (`called<TAB>old path<TAB>new path<TAB>where`; `where` is a settings file, a launchd plist, a systemd unit, `crontab`, a Windows task, or a script followed by what runs it) → with the operator present, ask **once**, listing each: *"This update removes old hook paths that these still run: {where → old path}. Point each at its new path ({new path})? [yes/keep]"* **Recommended: yes**: a job left on the old path stops working when the file goes, and nothing reports it. On yes, change only each path, with the Edit tool (the crontab: `crontab -l > f` and stop if that fails, so an empty `f` is never installed; edit `f`; `crontab f`), then reload what reads it: a launchd agent with `launchctl bootout gui/$(id -u) <plist>` and `launchctl bootstrap gui/$(id -u) <plist>`, a systemd unit with `systemctl --user daemon-reload`, a Windows task with `schtasks /Change /TN <task> /TR "<command>"`. Run the `callers` line again; a path still listed, or any **keep**, goes in `$K` (`printf '%s\n' <path> >> "$K"`).
+   - **`called` lines** (`called<TAB>old path<TAB>new path<TAB>where`; `where` is a settings file, a launchd plist, a systemd unit, `crontab`, a Windows task, or a script followed by what runs it) → with the operator present, ask **once**, listing each: *"This update removes old hook paths that these still run: {where → old path}. Point each at its new path ({new path})? [yes/keep]"* **Recommended: yes**: a job left on the old path stops working when the file goes, and nothing reports it. On yes, change only each path, with the Edit tool (the crontab: `crontab -l > f` and stop if that fails, so an empty `f` is never installed; edit `f`; `crontab f`), then reload only a job file you changed: a launchd plist with `launchctl bootout gui/$(id -u) <plist>` and `launchctl bootstrap gui/$(id -u) <plist>`, a systemd unit with `systemctl --user daemon-reload`, a Windows task with `schtasks /Change /TN <task> /TR "<command>"`. A script a job runs is read again on its next run, so editing one needs no reload. Run the `callers` line again; a path still listed, or any **keep**, goes in `$K` (`printf '%s\n' <path> >> "$K"`).
    - **Nobody present**: repoint nothing. Every path with a `called` line goes in `$K`, and the report says *"Kept {N} old hook paths that {where} still runs; they keep working through their forwarding file. Run `/aios:update` with you here to point them at the new folders."*
    - A path in `$K` is skipped by the block below (`kept` lines), so its forwarding file stays.
 
@@ -1261,6 +1288,8 @@ cd ~/aios && ~/aios/hooks/vault/aios-commit -m "sync: framework → {short-HEAD}
 `EXEC` also repairs scripts an earlier sync already committed as 100644 — a mode-only change, carried in this same framework-sync commit. On macOS/Linux it stays empty: `cp` preserved the mode and git saw it.
 
 If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update`. **Framework-sync commits stay DISTINCT from operator session-work commits** (clean attribution), and a session's own commit (its named paths) or `/close-day`'s `--vault` sweep stays scoped to vault *content* — never framework infra, which is THIS command's domain. Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"` — list, then clone, lock last — unless Step 1's lock refused this run (then neither is this run's to remove).
+
+**A run that switched from an older spec** (Step 1.5's first block wrote `update-switched-from`) also owns the older steps' clone and lock, so the same cleanup removes them: `[ -f "$HOME/aios/.aios-run/update-switched-from" ] && rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock "$HOME/aios/.aios-run/update-switched-from"`.
 
 > **`hash=` is written ONLY by this command, after a clean fully-applied run. NEVER hand-edit it** — hand-bumping it past un-pulled commits is exactly what creates permanent orphans (see `antifragile.md` #65). The rule is about *that field*, and saying so precisely matters now that the file is no longer single-writer: `hooks/pipeline/aios-star-check --decline` appends `star-ask=` to the same file, deliberately, because a decline must be per-operator rather than per-machine and `.aios-update` is what travels with the vault. It touches nothing else and never reads `hash=`. A rule stated as *"never write this file"* would have been read as forbidding that, or quietly ignored — neither of which protects `hash=`.
 

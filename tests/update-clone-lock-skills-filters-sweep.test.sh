@@ -52,7 +52,11 @@ have "$wins" "1" "1l. two runs racing for one stale lock → exactly one acquire
 grep -qF 'Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"`' "$SPEC" && ok "1i. spec: Step 7's own cleanup line releases the lock with the clone" || no "1i. spec: Step 7's cleanup line does not release the lock" "a model following Step 7 leaves the lock behind"
 grep -q "except when Step 1's lock refused this run" "$SPEC" && ok "1j. spec: Step 7's cleanup is withheld from a refused run" || no "1j. spec: a refused run would still clean up"
 # The clone itself: under the operator's own ~/aios/.aios-run/, and every step of it must succeed.
-grep -q '/tmp/aios-update-check' "$SPEC" && no "1m. spec: a clone or lock path in the shared /tmp is still named" || ok "1m. spec: no clone or lock path in the shared /tmp"
+# The shared /tmp path may be named only where an older spec's clone is READ (Step 1.5's switch block) or
+# removed (Step 7's line for a switched run); never as this spec's clone or lock.
+if grep -nE '(^|[^_A-Z])(CLONE|LOCK)="/tmp/|git clone[^#]*/tmp/' "$SPEC" >/dev/null; then no "1m. spec: a clone or lock path in the shared /tmp is still this spec's"; else ok "1m. spec: no clone or lock of its own in the shared /tmp"; fi
+tmpnames=$(grep -c '/tmp/aios-update-check' "$SPEC"); tmpok=$(grep -cE '^CLONE="[$]HOME/aios/[.]aios-run/update-check"; OLD_CLONE="/tmp/aios-update-check"$|^\*\*A run that switched from an older spec\*\*' "$SPEC")
+have "$tmpnames" "$tmpok" "1m'. spec: /tmp/aios-update-check is named only in the switch block and its Step 7 cleanup"
 CLONEBLOCK=$(awk '/^\( set -e$/{f=1} f{print} f&&/^\) \|\| \{ echo "FATAL: the clone into/{exit}' "$SPEC")
 [ -n "$CLONEBLOCK" ] && ok "1n. the clone block extracted from Step 1" || no "1n. could not extract the clone block"
 SRC="$TMP/src"; git init -q "$SRC" && git -C "$SRC" -c user.email=t@t -c user.name=t commit -q --allow-empty -m i
@@ -175,6 +179,54 @@ old_sweep(){ find "$H/aios" -maxdepth 1 -type d ! -name '.*' -print | while IFS=
 done; }
 oldout=$(old_sweep | grep -c .)
 have "$oldout" "1" "4o. OLD sweep finds only the space-joined one (the defect, reproduced)"
+
+# ---------------------------------------------------------------------------
+# 5. a run that switched to this spec from one that cloned into /tmp (#527)
+# ---------------------------------------------------------------------------
+# Step 2.5 starts a switched run again at Step 1.5; the older steps' clone was in /tmp. The blocks run
+# with that path redirected into the fixture.
+SW="$TMP/sw"; mkdir -p "$SW/home/aios"; OLDC="$SW/oldclone"
+SWA=$(awk '/^# SWITCHED FROM AN OLDER SPEC/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC" | sed "s#/tmp/aios-update-check#$OLDC#g")
+SWB=$(awk '/^CLONE="[$]HOME\/aios\/[.]aios-run\/update-check"; P="[$]HOME\/aios\/[.]aios-run\/update-switched-from"; S="\{stored_hash\}"$/{f=1} f{print} f&&/^  \|\| \{ echo "FATAL: the new clone/{exit}' "$SPEC")
+[ -n "$SWA" ] && ok "5-. switch block extracted from Step 1.5" || no "5-. could not extract the switch block"
+[ -n "$SWB" ] && ok "5-. pin block extracted from Step 1.5" || no "5-. could not extract the pin block"
+R5="$TMP/r5"; git init -q "$R5"
+git -C "$R5" -c user.email=t@t -c user.name=t commit -q --allow-empty -m one; C1=$(git -C "$R5" rev-parse HEAD)
+git clone -q "$R5" "$OLDC"
+git -C "$R5" -c user.email=t@t -c user.name=t commit -q --allow-empty -m two; C2=$(git -C "$R5" rev-parse HEAD)
+run_sw(){ ( HOME="$SW/home"; eval "$(printf '%s\n' "$1" | sed "s/{stored_hash}/${2:-initial}/g")" ) >"$TMP/swout" 2>&1; echo "rc=$?"; }
+NEWC="$SW/home/aios/.aios-run/update-check"; PF="$SW/home/aios/.aios-run/update-switched-from"
+have "$(run_sw "$SWA")" "rc=0" "5a. old clone only: rc 0"
+grep -q '^SWITCHED' "$TMP/swout" && ok "5b. …says SWITCHED" || no "5b. no SWITCHED line" "$(cat "$TMP/swout")"
+have "$(cat "$PF" 2>/dev/null)" "$C1" "5c. …and records the commit the older steps cloned"
+git clone -q "$R5" "$NEWC"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C2" "5d. (canonical moved on since: the new clone is one commit ahead)"
+have "$(run_sw "$SWB" "$C2")" "rc=1" "5e'. a recorded commit OLDER than the vault's stored hash (a downgrade): rc 1"
+grep -q 'older than this vault' "$TMP/swout" && ok "5e''. …and says so" || no "5e''. no FATAL for a downgrade" "$(cat "$TMP/swout")"
+have "$(run_sw "$SWB" "$C1")" "rc=0" "5e. the pin block (stored hash = the recorded commit's own ancestry): rc 0"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C1" "5f. …the clone is held at the commit Step 2.4 asked about"
+git -C "$NEWC" checkout -q --detach "$C2"
+have "$(run_sw "$SWB" initial)" "rc=0" "5f'. a tracker with no baseline (hash=initial): the pin still holds"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C1" "5f''. …at the recorded commit"
+rm -f "$PF"; have "$(run_sw "$SWA")" "rc=0" "5g. a clone already in place: rc 0"
+grep -q '^clone in place' "$TMP/swout" && [ ! -f "$PF" ] && ok "5h. …nothing switched, nothing recorded" || no "5h. a run with its own clone was treated as switched" "$(cat "$TMP/swout")"
+printf '%s\n' 0000000000000000000000000000000000000000 > "$PF"
+have "$(run_sw "$SWB")" "rc=1" "5i. a commit the new clone does not hold: rc 1"
+grep -q 'FATAL: the new clone does not hold' "$TMP/swout" && ok "5j. …and says so" || no "5j. no FATAL" "$(cat "$TMP/swout")"
+# Step 7's line for a switched run, with the /tmp paths redirected
+S7=$(grep -E '^\*\*A run that switched from an older spec\*\*' "$SPEC" | sed -E 's/.*so the same cleanup removes them: `//; s/`\.$//' | sed "s#/tmp/aios-update-check#$OLDC#g")
+# Never eval a line that could reach the real /tmp clone: it must name the fixture's path and no /tmp path.
+# The fixture itself may live under /tmp (TMPDIR unset, as on Linux), so look for /tmp only in what is
+# left once the fixture's path is taken out.
+rest=${S7//"$OLDC"/}
+case "$S7" in *"$OLDC"*) case "$rest" in */tmp/*) S7="" ;; esac ;; *) S7="" ;; esac
+[ -n "$S7" ] && ok "5k-. Step 7's line, redirected, names only the fixture's path" || no "5k-. Step 7's line could not be redirected into the fixture; not run"
+mkdir -p "$OLDC.lock"; : > "$PF"
+( HOME="$SW/home"; eval "$S7" )
+[ ! -e "$OLDC" ] && [ ! -e "$OLDC.lock" ] && [ ! -e "$PF" ] && ok "5k. Step 7: a switched run removes the older clone, its lock and the marker" || no "5k. Step 7 left the older clone or lock" "$(ls -d "$OLDC"* "$PF" 2>&1)"
+git clone -q "$R5" "$OLDC"; mkdir -p "$OLDC.lock"
+( HOME="$SW/home"; eval "$S7" )
+[ -d "$OLDC" ] && [ -d "$OLDC.lock" ] && ok "5l. Step 7: a run that did not switch leaves /tmp alone" || no "5l. Step 7 removed /tmp without the marker"
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ] || exit 1
