@@ -117,6 +117,13 @@ grep -q 'classify(root, once=True, limit=MAX_ENTRIES, first=TRUSTED, head=HEAD)'
 agent agents/acme/deck-maker.md deck-maker "anything at all" "a, the, please"
 expectf "please do the thing for a friend today" -
 expectf "build the slides deck for monday please" deck-maker
+# The walk order alone would hide that rule (the bundled file comes first), so test it where no trusted
+# file gives the name: an index row with no agent in custom/ or the bundled tree, and a synced file that
+# claims it. Taken, the row's keywords and the file's unfiltered aliases would name it on almost anything.
+printf '| [[ghost-agent]] | Ghosts | ghost hunt | on-demand |\n' >> "$F/agents/_index.md"
+agent agents/acme/ghost-agent.md ghost-agent "anything at all" "a, the, please"
+expectf "plan the ghost hunt for friday please" -
+expectf "please do the thing for a friend today" -
 # Nor can it use up the walk's budget before the trusted trees: they are walked first.
 mkdir -p "$F/agents/aaa-co"; for i in $(seq 1 40); do printf -- '---\ntitle: n%s\n---\n' "$i" > "$F/agents/aaa-co/n$i.md"; done
 st=$(python3 - "$ROOT/hooks/agents/list-agents.py" "$F" <<'PYC'
