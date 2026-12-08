@@ -160,6 +160,19 @@ env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c '
   && ok "a task file that starts with a dash keeps the Read line and its one-folder grant" || no "a leading-dash task reached claude as an argument" "$(head -c 120 "$tmp/lastarg" 2>/dev/null)"
 ! grep -q -x -- '--permission-mode=bypassPermissions' "$tmp/args" 2>/dev/null && ok "no line of a task ever reaches claude as its own option" || no "a task line reached claude as an option"
 rm -rf "$HF"
+# Only a regular, non-empty file is read into the prompt. A symlink planted in a handoff folder would
+# otherwise put whatever it points at in front of the session as the task, and an empty file would
+# start the session with no task at all; both keep the Read line and its one-folder grant.
+HF="$RUN/handoff-3333333333333333"; mkdir -p -m 700 "$HF"; printf 'SECRET-ELSEWHERE\n' > "$tmp/elsewhere.txt"; ln -s "$tmp/elsewhere.txt" "$HF/aios-spawn-task-link.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn link "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-link.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-link.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "a task file that is a symlink is never read into the prompt: the Read line and its grant stay" || no "a symlinked task file was read into the prompt" "$(head -c 120 "$tmp/lastarg" 2>/dev/null)"
+rm -rf "$HF" "$tmp/elsewhere.txt"
+HF="$RUN/handoff-4444444444444444"; mkdir -p -m 700 "$HF"; : > "$HF/aios-spawn-task-empty.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn empty "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-empty.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-empty.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "an empty task file keeps the Read line, so the session never starts with an empty prompt" || no "an empty task file became an empty prompt" "[$(head -c 120 "$tmp/lastarg" 2>/dev/null)]"
+rm -rf "$HF"
 for sh in /bin/bash bash zsh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   HF="$RUN/handoff-1111111111111111"; mkdir -p -m 700 "$HF"; printf '%s\n\n' "$NASTY" > "$HF/aios-spawn-task-rt.md"; rm -f "$tmp/args" "$tmp/lastarg"
