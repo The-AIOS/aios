@@ -81,7 +81,7 @@ echo "── the PowerShell twin reads the clock once ──"
 code=$(grep -v '^[[:space:]]*#' "$PS1")
 reads=$(printf '%s\n' "$code" | grep -o -E 'Get-Date|::(Utc)?Now' | wc -l | tr -d ' ')
 [ "$reads" = 1 ] && ok "inject-datetime.ps1 reads the clock once" || no "inject-datetime.ps1 reads the clock $reads times" "$(printf '%s\n' "$code" | grep -n -E 'Get-Date|::(Utc)?Now')"
-printf '%s\n' "$code" | grep -q '\[DateTimeOffset\]\$now).ToUnixTimeSeconds()' \
+printf '%s\n' "$code" | grep '\[DateTimeOffset\]\$now).ToUnixTimeSeconds()' >/dev/null \
   && ok "its unix field comes from that one read" || no "its unix field is not derived from \$now"
 LC_ALL=C grep -q '[^ -~[:space:]]' "$PS1" && no "inject-datetime.ps1 is no longer ASCII-only (Windows PowerShell 5.1 reads it as CP1252)" || ok "inject-datetime.ps1 stays ASCII-only"
 
