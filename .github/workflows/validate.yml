@@ -2050,6 +2050,8 @@ jobs:
         run: bash tests/context-floor.test.sh
       - name: the floor is delivered at session start, compact and opt-out for routines
         run: bash tests/floor-at-start.test.sh
+      - name: the date and time hook reads the clock once, so its fields always agree
+        run: bash tests/inject-datetime.test.sh
       - name: the model-switch log records silent fallbacks and reports only what matters
         run: bash tests/model-switch-log.test.sh
       - name: clip copies paste-bound text intact (forced UTF-8, read-back verified)
@@ -2474,6 +2476,8 @@ jobs:
       - name: deletion announcements and the agent push guard under bash 3.2
         run: /bin/bash tests/mass-delete-force-push-guard.test.sh
 
+      - name: the date and time hook reads the clock once under BSD date (bash 3.2)
+        run: /bin/bash tests/inject-datetime.test.sh
       - name: install-wrappers regression under bash 3.2
         # The installer writes to a *stock* Mac's shell rc, which is exactly where 3.2 lives.
         run: /bin/bash tests/install-wrappers.test.sh
