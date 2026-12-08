@@ -169,8 +169,12 @@ interrupted(){ # $1 hook · $2 signal (TERM|INT) → prints "rc archives lock te
   printf 'one\n' > "$r/a.md"; printf 'two\n' > "$r/b.md"
   # Job control on: a non-interactive shell starts background jobs with SIGINT IGNORED, so
   # without it an INT would never reach the archiver and the INT case would test nothing.
+  # And when this whole suite was itself started as a background job, SIGINT arrives already
+  # ignored, which no shell can undo (#424: "INT did not stop the run: exit 0"). The archiver is
+  # started through a one-line exec that sets SIGINT back to its default first.
   set -m
-  PATH="$SH/slow:$PATH" "$1" --root "$r" --date 2026-08-14 "$r/a.md" "$r/b.md" >/dev/null 2>&1 &
+  PATH="$SH/slow:$PATH" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+    "$1" --root "$r" --date 2026-08-14 "$r/a.md" "$r/b.md" >/dev/null 2>&1 &
   pid=$!; set +m
   # Signal once the copy is in flight (the shim's mark), waiting up to 30 s for it.
   local i=0; while [ ! -e "$SH/slow/started" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done
