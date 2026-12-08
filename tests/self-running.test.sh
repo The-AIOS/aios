@@ -377,6 +377,16 @@ printf '%s\n' "$C15" | grep -q 'com.example.newpath' && no "a job on the new pat
 printf '{"hooks": ' > "$H15/.claude/settings.json"
 HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" >/dev/null 2>&1; rc=$?
 [ "$rc" = 3 ] && ok "a source that cannot be read fails closed (exit 3: every path counts as called)" || no "an unreadable settings file did not fail closed (exit $rc)"
+printf '{}\n' > "$H15/.claude/settings.json"
+# The crontab, read by its answer: "no crontab for <user>" is no jobs; a refused listing fails closed.
+mkdir -p "$T/cron15none" "$T/cron15deny"
+printf '#!/bin/sh\necho "crontab: no crontab for op" >&2; exit 1\n' > "$T/cron15none/crontab"
+printf '#!/bin/sh\necho "crontab: Operation not permitted" >&2; exit 1\n' > "$T/cron15deny/crontab"
+chmod +x "$T/cron15none/crontab" "$T/cron15deny/crontab"
+out=$(HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15none:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" 2>&1); rc=$?
+{ [ "$rc" = 0 ] && ! printf '%s' "$out" | grep -q crontab; } && ok "no crontab for the user: no cron callers, exit 0" || no "'no crontab' was not read as none (exit $rc): $out"
+HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15deny:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" >/dev/null 2>&1; rc=$?
+[ "$rc" = 3 ] && ok "a refused crontab listing (Operation not permitted) fails closed, exit 3" || no "a refused crontab listing did not fail closed (exit $rc)"
 # The update's own block (update.md Step 3 item 4), run as written against the fixture home.
 UMD="$ROOT/plugins/aios/commands/update.md"
 awk 'index($0,"   **First, a deleted `hooks/` file")==1{f=1} f&&/^[[:space:]]*```bash[[:space:]]*$/{g=1; next} g&&/^[[:space:]]*```[[:space:]]*$/{exit} g{sub(/^   /,""); print}' "$UMD" > "$T/callers-block.sh"

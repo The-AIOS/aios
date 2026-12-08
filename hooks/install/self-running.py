@@ -202,17 +202,22 @@ def windows_task_commands():
 
 
 def crontab_lines():
-    """The user's crontab, its comments dropped. No crontab (or no cron) is no jobs: `crontab -l`
-    exits non-zero for "no crontab for <user>", which is the ordinary answer, not an error."""
+    """The user's crontab, its comments dropped. No `crontab` program, or "no crontab for <user>"
+    (its ordinary non-zero answer), is no jobs. FAIL CLOSED on anything else: a listing refused
+    ("Operation not permitted" in a sandbox) or cut off says nothing about what cron runs."""
     if sys.platform == "win32":
         return []
     import subprocess
     try:
         r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
+    except FileNotFoundError:
         return []
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise FailClosed("the crontab could not be listed (%s)" % e.__class__.__name__)
     if r.returncode != 0:
-        return []
+        if "no crontab" in (r.stderr or "").lower():
+            return []
+        raise FailClosed("the crontab could not be listed (crontab -l exit %d: %s)" % (r.returncode, (r.stderr or "").strip()[:120]))
     return [l for l in r.stdout.splitlines() if l.strip() and not l.lstrip().startswith("#")]
 
 
