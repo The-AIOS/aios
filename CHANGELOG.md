@@ -59,6 +59,23 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-07 — FORTRESS.md's network and SSH layers no longer shut the main out of the mini
+
+`hash: `
+
+> **What you can now do.** Set up the always-on Mac mini from FORTRESS.md and still reach it from your main machine, by SSH and Screen Sharing, on your own network and over Tailscale.
+
+**Layers 1 and 3 locked the agent host out of its own network.** Followed as written, the firewall blocked the whole LAN before its one pass rule could match, and that rule asked for source port 22, which an SSH client never uses; Screen Sharing had no rule at all. The SSH layer set `ListenAddress 127.0.0.1`, which on macOS is ignored (launchd owns port 22) and elsewhere admits only the machine itself. The step meant to keep the firewall across reboots named a file that does not exist, so pf could come back disabled, and "Create `/etc/pf.conf`" replaced Apple's own anchors. The rules also let the mini reach web services on the LAN (they passed ports 53, 80 and 443 out to any address), and any LAN host reach the mini over IPv6. The layers now:
+- put the rules in their own anchor, `/etc/pf.anchors/aios-fortress`. Nothing may open a connection to the mini except SSH and Screen Sharing, from the main on the LAN and from your devices over Tailscale. The mini reaches its DNS server, DHCP, Tailscale's DNS and the internet: nothing on the LAN or the tailnet, and no broadcast or multicast. It runs on IPv4 only;
+- turn pf on behind a 5-minute timer that turns it off again unless kept: turning pf on freezes the session that runs the step, so that session cannot undo a mistake;
+- enable pf at boot with a LaunchDaemon of the operator's own;
+- put the SSH settings in a drop-in, `/etc/ssh/sshd_config.d/000-fortress.conf`, with no `ListenAddress`.
+
+`tests/fortress-ladder.test.sh` replays packets both ways through the shipped rules, replies and state included, runs the timer line with `pfctl` stubbed, and, on macOS, parses the rules with `pfctl` and the SSH settings with `sshd -t`.
+
+**Action required** — check each first; do only what applies:
+1. **Only if the operator set up a fortress host from FORTRESS.md before this update:** say in one line that its Layer 1 and Layer 3 steps changed, and offer to walk them through the new ones on that machine. Change nothing on it without their yes, and turn the firewall on with the doc's timer.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
