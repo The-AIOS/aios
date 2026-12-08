@@ -63,9 +63,9 @@
 
 `hash: ` · [#466](https://github.com/The-AIOS/aios/issues/466)
 
-> **What you can now do.** Run several sessions that message each other without losing messages: a session now checks what is still waiting for a busy receiver before assuming it knows, and sends one message with several points instead of several messages.
+> **What you can now do.** Run several sessions that message each other without losing messages: a session now checks what is still waiting for a busy receiver before assuming it knows, and writes each message under its own file name, carrying everything still open.
 
-**A `send` to a busy session waits, and only the latest from one sender is delivered.** The spawn inbox holds a message for a session in the middle of a turn and delivers it when that session next goes idle; while it waits, a newer message from the same sender replaces it. CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill now say so, with how to check what is waiting and the two habits that keep messages from being replaced unread.
+**A `send` to a busy session waits, and a later one can replace it.** The spawn inbox holds a message for a session in the middle of a turn and delivers it when that session next goes idle. While it waits, a newer message from the same sender replaces it, and a second message written under a held message's file name is lost. CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill now say so, with how to check what is waiting, and the habit that keeps messages from being lost: each message under its own file name, each one carrying everything still open.
 
 **Action required:** none.
 
