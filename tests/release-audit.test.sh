@@ -15,7 +15,7 @@ done
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 # A small repo of its own, so the test never depends on this checkout's history (CI clones
 # shallow) or on its origin (a fork's would differ): the script, a few commits, and an
 # origin that names the public framework repo.

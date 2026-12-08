@@ -29,7 +29,7 @@ PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  ✗ %s\n      %s\n' "$1" "${2:-}"; }
 U=plugins/aios/commands/update.md
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 echo "-- 1. lint: zsh-special names are never shell variables --"
 NAMES='path|fpath|cdpath|manpath|module_path|status|argv'
@@ -60,10 +60,10 @@ BASE="$(git -C "$C2" rev-parse HEAD)"
 echo changed > "$C2/hooks/h.sh"
 ( cd "$C2" && git -c user.email=t@t -c user.name=t commit -qam B ) >/dev/null
 block "### 2. Find what changed" > "$TMP/s2.body"
-if ! grep -q 'CLONE="/tmp/aios-update-check"' "$TMP/s2.body" || ! grep -q '{stored_hash}' "$TMP/s2.body"; then
+if ! grep -q 'CLONE="$HOME/aios/.aios-run/update-check"' "$TMP/s2.body" || ! grep -q '{stored_hash}' "$TMP/s2.body"; then
   no "harness: could not extract Step 2's block" "the CLONE= line or {stored_hash} placeholder moved — re-aim, never delete"
 else
-  sed -e "s|^CLONE=\"/tmp/aios-update-check\"$|CLONE=\"$C2\"|" -e "s|{stored_hash}|$BASE|g" "$TMP/s2.body" > "$TMP/s2.sh"
+  sed -e "s|^CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"$|CLONE=\"$C2\"|" -e "s|{stored_hash}|$BASE|g" "$TMP/s2.body" > "$TMP/s2.sh"
   out="$("$ZSH" "$TMP/s2.sh" 2>"$TMP/s2.err")"; rc=$?
   if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -x 'hooks/h.sh' >/dev/null; then ok "2. zsh run names hooks/h.sh (exit 0)"
   else no "2. Step 2 under zsh did not name the changed file" "exit=$rc stdout='$(printf '%s' "$out" | head -2)' stderr='$(head -2 "$TMP/s2.err")'"; fi
@@ -78,7 +78,7 @@ echo '{}' > "$FXC/vault/.obsidian/app.json"
 for f in README.md LICENSE NOTICE; do echo "$f" > "$FXC/$f"; done
 cp -R "$FXC" "$FXV"
 block "### 6.5." > "$TMP/s65.body"
-sed "s|^VAULT=\"\$HOME/aios\"; CLONE=\"/tmp/aios-update-check\"$|VAULT=\"$FXV\"; CLONE=\"$FXC\"|" "$TMP/s65.body" > "$TMP/s65.sh"
+sed "s|^VAULT=\"\$HOME/aios\"; CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"$|VAULT=\"$FXV\"; CLONE=\"$FXC\"|" "$TMP/s65.body" > "$TMP/s65.sh"
 if ! grep -qF "VAULT=\"$FXV\"" "$TMP/s65.sh"; then
   no "harness: could not retarget Step 6.5" "the VAULT=/CLONE= line changed shape — refusing to run it against a real vault"
 else
@@ -121,7 +121,7 @@ else
     ( cd "$F/clone" && git rm -q skills/x/untouched.md skills/x/edited.md && git -c user.email=t@t -c user.name=t commit -qm B ) >/dev/null
     # Step 2 saves its list in the vault's .aios-run/ (each tool call is a fresh shell); seed it the same way.
     mkdir -p "$F/home/aios/.aios-run"; printf 'skills/x/untouched.md\nskills/x/edited.md\nskills/x/stays.md\n' > "$F/home/aios/.aios-run/update-files"
-    { sed -e "s|^CLONE=\"/tmp/aios-update-check\"; V=\"\$HOME/aios\"; S=\"{stored_hash}\"$|CLONE=\"$F/clone\"; V=\"$F/home/aios\"; S=\"$BASE\"|" "$D/body.sh"; } > "$F/run.sh"
+    { sed -e "s|^CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"; V=\"\$HOME/aios\"; S=\"{stored_hash}\"$|CLONE=\"$F/clone\"; V=\"$F/home/aios\"; S=\"$BASE\"|" "$D/body.sh"; } > "$F/run.sh"
     if ! grep -qF "CLONE=\"$F/clone\"" "$F/run.sh"; then no "harness: could not retarget Step 3.4" "the CLONE=/V=/S= line changed shape"; continue; fi
     out="$(HOME="$F/home" "$sh" "$F/run.sh" 2>&1)"
     n="$(basename "$sh")"

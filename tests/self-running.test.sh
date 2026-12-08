@@ -9,6 +9,7 @@
 #
 # Canonical-only (Tier 0). bash 3.2. Run: bash tests/self-running.test.sh
 set -uo pipefail
+export AIOS_QUOTA_NOTIFY=0   # section 12 names _watch.py as a fixture; nothing here runs the watcher
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H="$ROOT/hooks/install/self-running.py"
 PASS=0; FAIL=0
@@ -16,7 +17,7 @@ ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 [ -f "$H" ] || { echo "::error::missing $H"; exit 1; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/selfrun.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/selfrun.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 V="$T/home/aios"; mkdir -p "$V/hooks/context" "$V/hooks/claude-identity" "$V/hooks/pipeline" "$V/hooks/custom" "$V/.claude" "$T/home/.claude"
 w(){ mkdir -p "$(dirname "$V/$1")"; printf '%s\n' "$2" > "$V/$1"; }
 # Wired directly, and what they load:
@@ -119,7 +120,7 @@ printf '# a new update.md with no Step 2.4\n' > "$U/plugins/aios/commands/update
 printf '%s\n' hooks/context/_prov_lib.py plugins/aios/commands/update.md hooks/install/self-running.py README.md > "$V/.aios-run/update-files"
 step(){ # $1 shell → prints the block's output; the held list is in $V/.aios-run/update-self-running
   rm -f "$V/.aios-run/update-self-running"
-  HOME="$T/home" $1 -c "$(printf '%s\n' "$BLK" | sed "s#/tmp/aios-update-check#$U#g")" 2>&1; }
+  HOME="$T/home" $1 -c "$(printf '%s\n' "$BLK" | sed "s#[$]HOME/aios/[.]aios-run/update-check#$U#g")" 2>&1; }
 for sh in bash zsh; do
   command -v $sh >/dev/null || { echo "  - $sh not installed, skipped"; continue; }
   step $sh >/dev/null; got=$(cat "$V/.aios-run/update-self-running" 2>/dev/null)
@@ -138,6 +139,16 @@ mv "$V/hooks/install/self-running.py" "$T/sr.away"
 out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
 printf '%s' "$out" | grep -F "first update that ships the classifier" >/dev/null && has "$got" hooks/context/_prov_lib.py && ! has "$got" README.md \
   && ok "the bootstrap (no installed classifier): the fixed list is held, named as such" || no "bootstrap: out='$out' held='$got'"
+# The bootstrap when the previous spec already switched to the new update.md (Step 2.5 ran first,
+# #483): the vault's copy equals the clone's, so it is not held; the hook still is.
+cp "$V/plugins/aios/commands/update.md" "$T/u.vault"; cp "$U/plugins/aios/commands/update.md" "$V/plugins/aios/commands/update.md"
+out=$(step bash); got=$(cat "$V/.aios-run/update-self-running")
+has "$got" hooks/context/_prov_lib.py && ! has "$got" plugins/aios/commands/update.md && printf '%s' "$out" | grep -F "already this update's" >/dev/null \
+  && ok "bootstrap after the spec switched: update.md is not held (19, not 20), the hook still is" || no "an already-applied update.md was held: out='$out' held='$got'"
+printf '%s\r\n' "$(cat "$U/plugins/aios/commands/update.md")" > "$V/plugins/aios/commands/update.md"
+step bash >/dev/null; got=$(cat "$V/.aios-run/update-self-running")
+! has "$got" plugins/aios/commands/update.md && ok "the same with CRLF line endings (a Windows checkout)" || no "CRLF read as a different update.md: '$got'"
+cp "$T/u.vault" "$V/plugins/aios/commands/update.md"
 mv "$T/sr.away" "$V/hooks/install/self-running.py"
 # Nothing that runs by itself changed: nothing held, so an unattended update applies as it always did.
 printf '%s\n' README.md docs/guide.md plugins/aios/commands/today.md > "$V/.aios-run/update-files"
@@ -154,7 +165,7 @@ grep -F "\`Bash(cat ~/aios/.aios-run/update-held.json 2>/dev/null || echo 'updat
   && ok "/today runs the held check and its line names the one step (run /aios:update with you here)" || no "/today does not show the held line with its step"
 echo "── 10b. the hold is recorded, shown and released without the script; a Yes releases it (#452 review) ──"
 UPD="$ROOT/plugins/aios/commands/update.md"
-blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#/tmp/aios-update-check#$U#g"; }
+blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#[$]HOME/aios/[.]aios-run/update-check#$U#g"; }
 REC=$(blk '**Recording a hold.**'); REL=$(blk '**Releasing a hold.**')
 [ -n "$REC" ] && [ -n "$REL" ] || no "could not extract the record/release blocks from update.md"
 HC=$(python3 -c 'import re,sys; m=re.search(r"`Bash\((cat ~/aios/\.aios-run/update-held\.json[^`]*)\)`", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1) if m else "")' "$TD")
@@ -246,6 +257,91 @@ done <<EOF
 $WIN
 EOF
 [ "$(printf '%s\n' "$WIN" | grep -c '^ok ')" = 14 ] && ok "windows: all fourteen spellings decided" || no "windows: expected fourteen decisions, got: $WIN"
+echo "── 12. the AIOS's own scheduled jobs are roots, and a sibling reached by a computed path is followed (#502) ──"
+# A watcher a launchd agent runs, which starts a sibling by a path built from its own folder.
+w hooks/claude-identity/claude-identity.sh $'#!/usr/bin/env bash\nexec python3 "$(dirname "$0")/_watch.py" "$@"'
+w hooks/claude-identity/_watch.py $'#!/usr/bin/env python3\nimport os\ndef rc(self_path):\n    script = os.path.join(os.path.dirname(os.path.abspath(self_path)), "rc-reconnect")\n    return script'
+w hooks/claude-identity/rc-reconnect $'#!/usr/bin/env bash\necho reconnect'
+w hooks/claude-identity/other-tool $'#!/usr/bin/env bash\necho nobody names me'
+w hooks/context/only-in-a-foreign-job.py $'print(1)'
+H12="$T/h12"; mkdir -p "$H12/Library/LaunchAgents" "$H12/.claude"; cp "$T/home/.claude/settings.json" "$H12/.claude/settings.json"
+L0=$(HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>/dev/null)
+has "$L0" hooks/claude-identity/rc-reconnect && no "rc-reconnect listed with no job installed" || ok "no job installed: the watcher's scripts are not roots"
+cat > "$H12/Library/LaunchAgents/com.aios.claude-quota-watch.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>com.aios.claude-quota-watch</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>-c</string>
+<string>"\$HOME/aios/hooks/claude-identity/claude-identity.sh" watch</string></array></dict></plist>
+PL
+# A legacy or hand-made job under another label that runs a vault script counts (selected by what it runs).
+cat > "$H12/Library/LaunchAgents/com.example.legacy-watch.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>ProgramArguments</key><array><string>python3</string><string>$(cd "$V" && pwd)/hooks/context/only-in-a-foreign-job.py</string></array></dict></plist>
+PL
+# Another vendor's job that runs nothing of the vault adds nothing, and its unreadable plist is skipped.
+cat > "$H12/Library/LaunchAgents/com.vendor.updater.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>ProgramArguments</key><array><string>/opt/vendor/bin/update</string><string>$V/hooks/context/unrelated-but-not-run</string></array></dict></plist>
+PL
+printf 'not a plist at all' > "$H12/Library/LaunchAgents/com.vendor.broken.plist"
+L=$(HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>"$T/err12")
+has "$L" hooks/claude-identity/claude-identity.sh && has "$L" hooks/claude-identity/_watch.py && ok "launchd agent com.aios.*: the script it runs, and what that loads, are in the class" || no "launchd job not followed: $(cat "$T/err12")"
+has "$L" hooks/claude-identity/rc-reconnect && ok "a sibling started by os.path.join(dirname(...), \"rc-reconnect\") is in the class" || no "rc-reconnect, started by a computed path, is missing"
+has "$L" hooks/claude-identity/other-tool && no "an extensionless sibling nothing names was pulled in" || ok "an extensionless sibling nothing names stays out"
+has "$L" hooks/context/only-in-a-foreign-job.py && ok "a job under another label that runs a vault script is a root (selected by what it runs)" || no "a legacy-labelled job running a vault script was missed"
+printf '%s' "$L" | grep -E 'unrelated|vendor' >/dev/null && no "a job that runs nothing of the vault added something" || ok "another vendor's job, and its unreadable plist, add nothing and hold nothing"
+printf 'garbage naming %s/hooks/claude-identity/claude-identity.sh' "$V" > "$H12/Library/LaunchAgents/com.example.corrupt-watch.plist"
+HOME="$H12" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" >/dev/null 2>"$T/err12b"; rc=$?
+[ "$rc" = 3 ] && grep -F 'FAIL CLOSED' "$T/err12b" >/dev/null && ok "an unreadable job that names the vault fails closed (exit 3)" || no "an unreadable job naming the vault did not fail closed (rc=$rc)"
+rm -f "$H12/Library/LaunchAgents/com.example.corrupt-watch.plist"
+# The same watcher under systemd (Linux), from XDG_CONFIG_HOME.
+H13="$T/h13"; mkdir -p "$H13/cfg/systemd/user" "$H13/.claude"; cp "$T/home/.claude/settings.json" "$H13/.claude/settings.json"
+printf '[Service]\nExecStart=/usr/bin/env bash -c %s\n' "'\"\$HOME/aios/hooks/claude-identity/claude-identity.sh\" watch'" > "$H13/cfg/systemd/user/aios-claude-quota-watch.service"
+L=$(HOME="$H13" XDG_CONFIG_HOME="$H13/cfg" CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$V" 2>/dev/null)
+has "$L" hooks/claude-identity/rc-reconnect && has "$L" hooks/claude-identity/claude-identity.sh && ok "systemd user unit aios-*.service: its ExecStart is a root" || no "systemd unit not followed"
+# The same watcher as a Windows scheduled task, with schtasks' answers in place (no Windows lane here).
+L=$(python3 - "$H" "$V" "$T/home/.claude/settings.json" <<'PY3'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
+real = subprocess.run
+class R:
+    def __init__(s, out): s.stdout, s.returncode = out, 0
+def run(cmd, **k):
+    if cmd[0] != "schtasks":
+        return real(cmd, **k)
+    if "/XML" in cmd and "ONE" in cmd:
+        # install-quota-watch.ps1's form: -lc '"<watcher>" watch >> $HOME/.claude/quota-watch-task.log 2>&1', XML-escaped
+        return R('<Task><Actions><Exec><Command>C:\\Program Files\\Git\\bin\\bash.exe</Command>'
+                 '<Arguments>-lc &apos;&quot;' + sys.argv[2] + '/hooks/claude-identity/claude-identity.sh&quot; watch &gt;&gt; $HOME/.claude/quota-watch-task.log 2&gt;&amp;1&apos;</Arguments></Exec></Actions></Task>')
+    raise AssertionError("unexpected schtasks call: %r" % (cmd,))
+subprocess.run = run
+sr.sys.platform = "win32"
+print("\n".join(sr.the_class(sys.argv[2], [sys.argv[2]], [sys.argv[3]])))
+PY3
+)
+has "$L" hooks/claude-identity/rc-reconnect && ok "Windows scheduled task: its command and arguments are a root" || no "Windows task not followed: $L"
+L=$(python3 - "$H" "$V" "$T/home/.claude/settings.json" <<'PY4'
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("sr", sys.argv[1]); sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
+real = subprocess.run
+class R:
+    stdout, returncode = "", 1
+subprocess.run = lambda cmd, **k: R() if cmd[0] == "schtasks" else real(cmd, **k)
+sr.sys.platform = "win32"
+try:
+    sr.the_class(sys.argv[2], [sys.argv[2]], [sys.argv[3]]); print("NO-FAIL")
+except sr.FailClosed as e:
+    print("FAILCLOSED", e)
+PY4
+)
+case "$L" in FAILCLOSED*) ok "Windows: a scheduled-task listing that cannot be read fails closed" ;; *) no "Windows: a failed schtasks listing did not fail closed: $L" ;; esac
+# The real watcher in this repo, as its own launchd template installs it: rc-reconnect must be listed.
+H14="$T/h14"; mkdir -p "$H14/Library/LaunchAgents" "$H14/.claude"; printf '{}\n' > "$H14/.claude/settings.json"
+cp "$ROOT/hooks/claude-identity/com.aios.claude-quota-watch.plist" "$H14/Library/LaunchAgents/"
+L=$(HOME="$H14" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$ROOT" 2>/dev/null)
+has "$L" hooks/claude-identity/_watch.py && has "$L" hooks/claude-identity/rc-reconnect && ok "this repo's watcher, from its own plist: _watch.py and rc-reconnect are in the class" || no "this repo's rc-reconnect is not reached from the installed watcher"
+
 echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 

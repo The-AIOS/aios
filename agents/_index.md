@@ -20,14 +20,14 @@ Organized into **7 bundles by purpose**. Install only the bundles you need.
 |---|---|---|
 | **`aios/sales/`** | Lead generation, proposals, CRM, brand monitoring | 4 |
 | **`aios/strategy/`** | Market research, advisory, company analysis, open-source governance, quarterly objectives | 5 |
-| **`aios/finance-legal/`** | Accounting, legal review, invoicing, compliance | 4 |
+| **`aios/finance-legal/`** | Accounting, financial models, legal review, invoicing, compliance | 5 |
 | **`aios/engineering/`** | Code review, documentation, bug triage, security, building, growth, refactoring | 8 |
 | **`aios/communication/`** | Content, brochures, decks, emails, meeting prep, reports, design systems, animation, explainers, book publishing | 11 |
 | **`aios/personal/`** | Study, journaling, growth and mentoring, decision-making, onboarding, crisis, upstream feedback | 7 |
 | **`aios/commerce/`** | Customer-facing shopping + merchant agents | 1 |
 | **`custom/`** | Your own agents (operator-specific extensions, never synced) | — |
 
-**Total bundled agents: 40.** Each bundle has a `README.md` describing its scope; this file is the master registry.
+**Total bundled agents: 41.** Each bundle has a `README.md` describing its scope; this file is the master registry.
 
 > **Standard:** all agents follow the [Agent Skills open standard](https://github.com/anthropics/skills) (138K⭐ — Anthropic's public canonical repo). Cross-platform compatible with Claude Code, Codex, Gemini CLI, Cursor, Antigravity.
 
@@ -105,10 +105,11 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal | on-demand |
+| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement | on-demand |
 | [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark | on-demand |
 | [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro | on-demand |
 | [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory | on-demand |
+| [[financial-modeler]] | Co-build a founder's bottom-up five-year model from an interview, test-drive it, run the monthly update against actuals | financial model, projections, forecast, unit economics, LTV, CAC, runway, how much to raise, dilution, update the model | on-demand; monthly when the books close |
 
 ### aios/engineering/ — Code, build, ship
 
@@ -118,7 +119,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | [[refactor-engineer]] | Proactively shrink a *mature* codebase — simplify, unship dead features, optimize perf | refactor, simplify, unship, dead code, performance, optimize, technical debt, complexity, cleanup, archetype: sweeper | on-demand / periodic |
 | [[code-documenter]] | Generate/update README, CLAUDE.md, inline docs | update docs, document code, sync docs, archetype: maintainer | on-demand |
 | [[bug-triager]] | Classify GitHub issues, suggest priority + assignee | triage issues, classify bugs, bug triage, issue backlog, archetype: maintainer | on-demand / weekly |
-| [[security-engineer]] | STRIDE threat modeling, SAST setup, secrets management, vulnerability triage with prioritized remediation | threat model, STRIDE, SAST, semgrep, sonarqube, codeql, security review, secrets management, vault, vulnerability scan, CVSS, security audit, archetype: maintainer | on-demand / quarterly |
+| [[security-engineer]] | STRIDE threat modeling, SAST setup, secrets management, vulnerability triage with prioritized remediation | threat model, STRIDE, SAST, semgrep, sonarqube, codeql, security review, secrets management, vault, vulnerability scan, vulnerability, vulnerabilities, CVSS, security audit, archetype: maintainer | on-demand / quarterly |
 | [[technical-cofounder]] | Build real products end-to-end — discovery → ship → handoff | build app, build product, MVP, prototype, ship, launch, archetype: prototyper, archetype: builder | on-demand |
 | [[growth-engineer]] | Iterate a *shipped* product toward PMF — funnel, activation, retention, growth experiments | PMF, product-market fit, retention, activation, funnel, churn, conversion, growth, adoption, cohort, A/B test, north star, archetype: grower | on-demand |
 | [[aios-builder]] | Scaffold a new custom AIOS element (agent/skill/plugin/command/template/hook/MCP) — compliant structure + registration | new agent, new skill, new plugin, new command, new template, new hook, new MCP, scaffold custom, add custom element, archetype: builder | on-demand |
@@ -141,7 +142,9 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 ### aios/commerce/ — Customer-facing commerce agents
 
-- `commerce-agent-architect` — design, build, tune or review a **shopping agent** (buyers: search, comparison, cart, order assembly) or a **merchant agent** (operators: sales insight, inventory, pricing, promotions). One loop, skills for the long tail, tools onto the systems you already run — and every action touching money, inventory or another customer's data enforced **in the harness, not in a prompt**
+| Agent | Purpose | Match keywords | Schedule |
+|---|---|---|---|
+| [[commerce-agent-architect]] | Design, build, tune or review a **shopping agent** (buyers: search, comparison, cart, order assembly) or a **merchant agent** (operators: sales insight, inventory, pricing, promotions). One loop, skills for the long tail, tools onto the systems you already run — and every action touching money, inventory or another customer's data enforced **in the harness, not in a prompt** | commerce agent, shopping agent, shopping assistant, merchant agent, storefront agent, cart agent, conversational commerce, agentic checkout | on-demand |
 
 ### aios/personal/ — Growth, study, journaling, decisions, onboarding
 

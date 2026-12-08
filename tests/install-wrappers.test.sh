@@ -31,7 +31,7 @@ eval "$FN"
 
 # detect_primary_session reads $HOME/aios/USER.md — point HOME at a throwaway per case.
 run_with_identity() { # $1 = the raw cell to put in the Identity table's Name column
-  local tmp; tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+  local tmp; tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
   printf '## Identity\n\n| Name | Role |\n|------|------|\n| %s | primary |\n\n## Settings\n' "$1" > "$tmp/aios/USER.md"
   ( HOME="$tmp" detect_primary_session ) 2>/dev/null
   rm -rf "$tmp"
@@ -56,28 +56,28 @@ done
 echo "── the fallback announces itself (silent substitution is the bug, not the fallback) ──"
 # Use a name that SURVIVES the parser but FAILS the validator. An emphasis row is skipped upstream
 # as an example, so nothing is ever rejected there — and silence is correct in that case.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| my name | primary |\n' > "$tmp/aios/USER.md"
 msg=$( { HOME="$tmp" detect_primary_session >/dev/null; } 2>&1 )
 rm -rf "$tmp"
 echo "$msg" | grep 'using "aios"' >/dev/null && ok "rejection is reported on stderr" || no "fell back SILENTLY — the operator can only notice by missing their function"
 
 echo "── but an EXAMPLE row is skipped upstream, so it must NOT announce a rejection ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | EXAMPLE |\n' > "$tmp/aios/USER.md"
 msg=$( { HOME="$tmp" detect_primary_session >/dev/null; } 2>&1 )
 rm -rf "$tmp"
 [ -z "$msg" ] && ok "example row → silent fallback (nothing was rejected)" || no "announced a rejection that never happened: $msg"
 
 echo "── the announcement must not corrupt the return value (stdout is the name) ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | primary |\n' > "$tmp/aios/USER.md"
 out=$( HOME="$tmp" detect_primary_session 2>/dev/null )
 rm -rf "$tmp"
 [ "$out" = "aios" ] && ok "stdout is exactly 'aios', message went to stderr" || no "stdout polluted: '$out'"
 
 echo "── example rows are skipped, real rows below them win ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | EXAMPLE |\n| `ALI` | primary |\n' > "$tmp/aios/USER.md"
 out=$( HOME="$tmp" detect_primary_session 2>/dev/null )
 rm -rf "$tmp"
@@ -86,7 +86,7 @@ rm -rf "$tmp"
 echo ""
 echo "── --effort / --advisor reach the claude command line (and nothing when omitted) ──"
 # The REAL spawn + launcher functions against a stand-in claude that records its arguments.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios" "$tmp/bin"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios" "$tmp/bin"
 # It also copies any --settings file it is handed: the launcher deletes that file when the session
 # ends, so reading it after spawn returns would find nothing.
 cat > "$tmp/bin/claude" <<STUB
@@ -198,7 +198,7 @@ echo "── --profile: an unknown profile fails in spawn(), before any launcher
 # the full default MCP set (which would read as the flag being ignored). Extract only the
 # functions the refusal path needs — the installer wraps them in a heredoc, so a line-range
 # grab would drag the installer's own machinery in with them.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 FNS=$( for f in _aios_run_dir _spawn_adj_animal spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 out=$( HOME="$tmp" bash -c 'eval "$1"; spawn --profile nope worker "task"' _ "$FNS" 2>&1 ); rc=$?
 [ "$rc" != "0" ] && ok "unknown --profile → non-zero exit" || no "unknown --profile exited 0 (a worker would have opened with the default MCP set)"
@@ -215,7 +215,7 @@ echo "── spawn/swap scratch files live in a private per-user dir, never at f
 # launcher, the AppleScript, the pasted launch command) or followed as instructions (the task file,
 # the resume prompt) as this user. The files now go to ~/.aios/run (0700, ours); these cases assert
 # the move AND that a hostile run dir is refused rather than silently replaced by /tmp.
-tmp=$(mktemp -d); mkdir -p "$tmp/bin" "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/bin" "$tmp/aios"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
 FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _spawn_advisor_block _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 probe="privdir-$$"
@@ -227,7 +227,7 @@ mode=$(stat -c '%a' "$tmp/.aios/run" 2>/dev/null || stat -f '%Lp' "$tmp/.aios/ru
 [ "$mode" = "700" ] && ok "the run dir is mode 700" || no "run dir mode is $mode, not 700"
 grep -q "$PT" "$tmp/.aios/run/spawn-launch-$probe.sh" && ok "the launcher points the worker at the private task file" || no "launcher does not reference the private task file"
 # Control: a run dir that is a symlink (pointing anywhere — here at a world-writable place) is refused.
-tmp2=$(mktemp -d); mkdir -p "$tmp2/.aios" "$tmp2/elsewhere" "$tmp2/bin"; cp "$tmp/bin/claude" "$tmp2/bin/"; ln -s "$tmp2/elsewhere" "$tmp2/.aios/run"
+tmp2=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp2/.aios" "$tmp2/elsewhere" "$tmp2/bin"; cp "$tmp/bin/claude" "$tmp2/bin/"; ln -s "$tmp2/elsewhere" "$tmp2/.aios/run"
 out=$( env -u CLAUDECODE -u AIOS_GLASS_TERM HOME="$tmp2" TMPDIR="$tmp2" PATH="$tmp2/bin:$PATH" bash -c 'eval "$1"; spawn "$2" task' _ "$FNS" "$probe" 2>&1 ); rc=$?
 [ "$rc" != 0 ] && [ -z "$(ls -A "$tmp2/elsewhere")" ] && ok "control: a symlinked run dir is refused and nothing is written through it" || no "symlinked run dir accepted (rc=$rc)" "$out"
 [ ! -e "/tmp/spawn-task-$probe.md" ] && ok "control: refusal does not fall back to /tmp" || no "refusal fell back to /tmp"
@@ -286,7 +286,7 @@ print(m.swap_mode(1, env({"CLAUDE_RESPAWN_CAPABLE": "1", "CLAUDE_RESPAWN_PROTOCO
 # itself (read -t 60 returns at once on a closed stdin here, standing in for the 60s timeout).
 # _resume.main() runs for real against it, with only the OS-facing edges stubbed: the process env
 # is read from a file the stand-in claude writes (ps -E is macOS-only), and no tab is opened.
-t3=$(mktemp -d); mkdir -p "$t3/bin" "$t3/aios" "$t3/.aios" "$t3/elsewhere" "$t3/sessions"; ln -s "$t3/elsewhere" "$t3/.aios/run"
+t3=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$t3/bin" "$t3/aios" "$t3/.aios" "$t3/elsewhere" "$t3/sessions"; ln -s "$t3/elsewhere" "$t3/.aios/run"
 cat > "$t3/bin/claude" <<STUB
 #!/bin/sh
 echo start >> "$t3/starts"
@@ -383,7 +383,7 @@ echo "── a flag given LAST with no value fails fast (it used to spin the arg
 FNS=$( for f in _aios_run_dir _spawn_adj_animal spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 # A stub claude and no CLAUDECODE: if a guard ever regresses, the spawn runs in place against the
 # stub instead of opening a real terminal or a real session.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios" "$tmp/bin"; printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios" "$tmp/bin"; printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
 for sh in bash zsh; do
   command -v "$sh" >/dev/null 2>&1 || { echo "  (skip: $sh not installed)"; continue; }
   for flag in --tier --model --profile --effort --advisor; do
@@ -403,7 +403,7 @@ rm -rf "$tmp"
 
 
 # An alias of the same name made `claude-switch() {` a parse error, and nothing after it loaded.
-_al="$(mktemp -d)"
+_al="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 { printf "alias claude-switch='echo old'\nalias claude-whoami='echo old'\n"
   sed -n '/^# Account commands\./,/^claude-switch()/p' hooks/claude-identity/install-wrappers.sh
   printf 'echo AFTER-OK\n'; } > "$_al/rc"

@@ -446,6 +446,25 @@ Use the native relay when convenience wins and the content is unremarkable. Use 
 
 The protocol reference that cannot drift from the running code is written at startup by whichever surface boots: **`~/.aios/spawn-inbox/README.md`**. Read that for the details this section deliberately omits.
 
+## Two machines, one operator
+
+The walls above leave one direction open on the LAN: **the main reaches the host** (SSH, and the screen share `screen-mini` opens), and nothing else on the network reaches it. **Nothing is opened from the host back to the main**: that is a rule you keep (no SSH key, share or listener on the main for the host to use), not one the walls above enforce. Four things follow when the same role runs on both machines, which in real use it often does: a front you work with on the laptop and its twin on the always-on host.
+
+**1. Tell the two apart: `<name>@<machine>`.** Both copies of a role would otherwise commit under one git author and sign their messages with one name, and one machine's work would read as the other's. So a session's git author and committer, and the signature its bus messages open with, are `<name>@<machine>`: `site@main` and `site@mini`, `research@mini`. Until the wrappers set it from the machine's node id (#493), set it in the session's environment before it commits:
+
+```bash
+# in the session's shell, or the launch line that starts it; the email stays your own
+export GIT_AUTHOR_NAME="research@mini" GIT_COMMITTER_NAME="research@mini"
+```
+
+and open each bus message with `From research@mini: …`.
+
+**2. The bus runs one way.** `mini-bus` writes into the host's inbox over the SSH the main already has, so main → host works. A `send` written on the host resolves only against the host's own session registry (`~/.claude/sessions/`), so **a host session cannot reach a laptop session**, by design. When it has an answer for one, the answer goes where the request came from and the main will read it: the pull request review, the issue, the daily note; or to the operator. Opening SSH from the host back to the main is not the fix: it gives the main an inbound surface, the one thing § The agent bus says never to trade away.
+
+**3. `@machine` is a label, not authentication.** It says which copy wrote a commit or a message; it proves nothing. The bus still carries no verified requester identity (§ What is missing, stated plainly), and a request signed `@main` written on the host is still just a file on the host.
+
+**4. Reaching a test machine: a scoped key to one unprivileged account.** When a session on the main must run something on a test machine, give it its own key that logs into a single account with no admin rights and nothing of yours in it, never the operator's account or key. In that account's `~/.ssh/authorized_keys`, prefix the key with `restrict` (no forwarding, no agent, no X11) and, on a fixed LAN, `from="<main_local_ip>"`. Where the test runs one fixed thing, add `command="<that command>"` too, so the key can run nothing else: `restrict,from="<main_local_ip>",command="~/run-tests.sh" ssh-ed25519 AAAA…`.
+
 ## INSTRUCTIONS — Per machine
 
 This section is split into "if you're a Claude session running on the main" vs "if you're a Claude session running on the mini." Read the one that matches `$CLAUDE_AGENT_NAME` semantics and the machine hostname.

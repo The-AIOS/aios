@@ -33,7 +33,7 @@ case "$out" in rc=0|rc=1) ok "a python stub forwards (hooks/list-agents.py runs)
 
 # A bash stub ignores an exported CDPATH (another tree's hooks/ must never win), follows symlinks,
 # and stops on a symlink loop instead of spinning.
-X=$(mktemp -d "${TMPDIR:-/tmp}/hl.XXXXXX"); mkdir -p "$X/other/hooks/context" "$X/bin"
+X=$(mktemp -d "${TMPDIR:-/tmp}/hl.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$X/other/hooks/context" "$X/bin"
 printf '#!/usr/bin/env bash\necho WRONG-TREE\n' > "$X/other/hooks/context/whoami"; chmod +x "$X/other/hooks/context/whoami"
 out=$( cd "$ROOT" && CDPATH="$X/other" bash hooks/whoami 2>/dev/null )
 case "$out" in *WRONG-TREE*) no "a CDPATH sent the stub into another tree" ;; *) ok "a bash stub ignores CDPATH" ;; esac

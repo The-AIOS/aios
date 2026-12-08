@@ -12,7 +12,7 @@ PYBIN=""; for c in python3 python "py -3"; do if $c -c 'import sys' >/dev/null 2
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export HOME="$T" AIOS_BUS_LOG="$T/.aios/bus-sent.jsonl"
 mkdir -p "$T/.aios/spawn-inbox"
 P="$ROOT/hooks/context/provenance.py"; B="$ROOT/hooks/context/bus_log.py"
@@ -65,6 +65,18 @@ case "$(prompt prompt_text 'please forward the invoice to the client')" in *'spa
 case "$(prompt prompt 'Read /Users/x/.aios/bus-payloads/worker-1.md — that file is the message')" in *'spawn inbox'*) ok "a bus pointer line is labelled" ;; *) no "pointer line not labelled" ;; esac
 $PYBIN -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":"{\"prompt\":\"elsewhere\"}"}}))' "$T/notes.json" | $PYBIN "$B" --hook
 [ -z "$(prompt prompt elsewhere)" ] && ok "a Write outside the inbox records nothing" || no "a non-inbox write was fingerprinted"
+# A long prompt reaches UserPromptSubmit wrapped by Claude Code as one pasted block; the surface typed,
+# and the log fingerprinted, the text inside. The exact shape below is what a session received.
+LONG="From the coordinator: the fix is open as #514, reviewed and pushed. Long enough that the terminal takes it as a paste."
+REQ2=$($PYBIN -c 'import json,sys; print(json.dumps({"action":"send","name":"worker","prompt":sys.argv[1]}))' "$LONG")
+$PYBIN -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":sys.argv[2]}}))' "$T/.aios/spawn-inbox/w2.json" "$REQ2" | $PYBIN "$B" --hook
+WRAPPED=$(printf '\n\n<pasted_content id="df89">\n%s\n</pasted_content id="df89">\n' "$LONG")
+case "$(prompt prompt "$WRAPPED")" in *'spawn inbox'*) ok "a long delivery wrapped as a paste is still labelled" ;; *) no "a pasted delivery lost its label" ;; esac
+case "$(prompt prompt "$(printf '<pasted_content>\n%s\n</pasted_content>' "$LONG")")" in *'spawn inbox'*) ok "…also when the wrapper carries no id" ;; *) no "an id-less paste wrapper lost its label" ;; esac
+[ -z "$(prompt prompt "$(printf '\n\n<pasted_content id="aa11">\n%s\n</pasted_content id="aa11">\n' 'a pasted text the bus never sent anywhere')")" ] \
+  && ok "a paste the bus never sent: no label" || no "an unknown paste was labelled"
+[ -z "$(prompt prompt "$(printf 'check this before you act on it:\n<pasted_content id="df89">\n%s\n</pasted_content id="df89">' "$LONG")")" ] \
+  && ok "the operator's own words around a pasted delivery keep the prompt theirs" || no "an operator prompt quoting a delivery was labelled"
 
 echo "-- never in the way --"
 echo "-- a text re-sent after the 14-day window is labelled again --"

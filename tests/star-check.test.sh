@@ -32,7 +32,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO/hooks/pipeline/aios-star-check"
 PASS=0; FAIL=0
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/star-check-test.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/star-check-test.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 cleanup() { chmod -R u+rwX "$TMP" 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 

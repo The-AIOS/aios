@@ -23,7 +23,7 @@ PASS=0; FAIL=0
 ok(){ printf '  ok   %s\n' "$1"; PASS=$((PASS+1)); }
 no(){ printf '  FAIL %s\n     %s\n' "$1" "$2"; FAIL=$((FAIL+1)); }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/cb-XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cb-XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 # Extract the backend block only. Sourcing the whole script would run its

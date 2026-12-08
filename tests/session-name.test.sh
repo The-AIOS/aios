@@ -29,7 +29,7 @@ if [ -z "$PYBIN" ]; then echo "SKIP: no working Python found (tried python3, pyt
 M=hooks/context/session_name.py
 W=hooks/context/whoami
 [ -f "$M" ] || { echo "::error::$M missing"; exit 1; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 P="$T/projects/-some-project"; mkdir -p "$P"
 
 # name → transcript body. Session ids are the file names.

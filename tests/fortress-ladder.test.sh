@@ -34,7 +34,7 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 DOC=FORTRESS.md
 HK=plugins/aios/commands/housekeeping.md
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "── the ladder exists and resolves the reference pointing at it ──"
 grep -qi 'containment ladder' "$DOC" && ok "FORTRESS.md defines the containment ladder" \
@@ -114,7 +114,7 @@ PROBE=$(grep -E 'githook:installed' FORTRESS.md | grep -vE '^[[:space:]]*#' | he
 if [ -z "$PROBE" ]; then
   no "could not find the git-hook probe line in FORTRESS.md" "the check cannot run"
 else
-  FX="$(mktemp -d)"; mkdir -p "$FX/home"
+  FX="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$FX/home"
   git init -q "$FX/home/aios"
   # A: installed the way the installer does it -- core.hooksPath + an executable hook there
   mkdir -p "$FX/home/aios/hooks/git"; printf '#!/bin/sh\nexit 0\n' > "$FX/home/aios/hooks/git/pre-commit"
@@ -130,6 +130,20 @@ else
     || no "a stale .git/hooks file git ignores -> probe says '$R'" "it reports protection that is not running"
   rm -rf "$FX"
 fi
+
+echo "── two machines, one operator (#492) ──"
+SK="$(dirname "$0")/../skills/aios/orchestration-ladder/SKILL.md"
+two() { awk '/^## Two machines, one operator$/{p=1;next} /^## /{p=0} p' "$DOC"; }
+for pat in '**1. Tell the two apart: `<name>@<machine>`.**' 'export GIT_AUTHOR_NAME="research@mini" GIT_COMMITTER_NAME="research@mini"' \
+           '**a host session cannot reach a laptop session**' 'the pull request review, the issue, the daily note; or to the operator' \
+           'Opening SSH from the host back to the main is not the fix' '**3. `@machine` is a label, not authentication.**' \
+           '**4. Reaching a test machine: a scoped key to one unprivileged account.**' 'prefix the key with `restrict`' \
+           'that is a rule you keep' 'add `command="<that command>"` too'; do
+  two | grep -F -- "$pat" >/dev/null && ok "two machines: $pat" || no "two machines: missing '$pat'" "FORTRESS.md § Two machines, one operator"
+done
+grep -F '**A `send` reaches only sessions on the same machine.**' "$SK" >/dev/null \
+  && ok "orchestration-ladder: a send reaches only sessions on the same machine" \
+  || no "orchestration-ladder does not say a send stays on its machine" "$SK"
 
 echo
 echo "── $PASS passed, $FAIL failed ──"

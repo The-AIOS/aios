@@ -29,7 +29,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 DECL="skills/aios/orchestration-ladder/inbox-contract.json"
 CM="CLAUDE.md"
 OL="skills/aios/orchestration-ladder/SKILL.md"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 nums(){ grep -oE '[0-9]+' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 # A document as one line, so a sentence wrapped across two lines is still found. The

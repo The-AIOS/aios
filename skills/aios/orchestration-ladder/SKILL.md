@@ -63,6 +63,8 @@ The spawn-inbox is not spawn-only: it is a **command bus with three verbs**, and
 
 **Replying to whoever requested you.** A spawned worker answers its coordinator with `send` to the coordinator's registry name; the reply lands there as a new prompt. That closes the loop — real multi-turn conversation between sessions, no polling.
 
+**A `send` reaches only sessions on the same machine.** It resolves against this machine's own registry, so a session on an always-on host cannot message a session on the laptop. Put the answer where the request came from (the pull request review, the issue, the daily note) or tell the operator; never open a connection from the host back to the main for it. Two copies of one role on two machines sign `<name>@<machine>` in commits and messages, a label rather than proof of who wrote it (`FORTRESS.md` § Two machines, one operator).
+
 **Failure modes worth knowing** (each cost a real bug):
 
 - Keep `prompt` on **one line** — multi-line text is typed into a terminal as multiple Enters.
