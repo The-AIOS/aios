@@ -1,11 +1,11 @@
 ---
 name: suggest-agent
-description: Put on the one agent (hat) that fits what the operator is asking, announced in one fixed line, and keep working; ask first only when INTENT.md says so. Use when a request clearly falls in a specialist's field the operator has an agent for (accounting, invoices, contracts, legal review, decks, proposals, posts, code review, security, research, meeting prep and the rest of agents/_index.md), when the session is wearing no hat or the work has turned to another hat's field mid-session, or when the operator asks "is there an agent for this?". At most one at a time, and nothing when none fits well. Opens a separate session only when the operator says "open". A skill fitting the request is no reason to skip it; wear the agent and use the skill together. NOT for choosing among skills (Claude Code matches those) and NOT for picking a whole team (that is a team plan).
+description: Put on the one agent (hat) that fits what the operator is asking, announced in one fixed line, and keep working; ask first when INTENT.md says so, and always for a mounted company's agent unless INTENT.md lets it in. Use when a request clearly falls in a specialist's field the operator has an agent for (accounting, invoices, contracts, legal review, decks, proposals, posts, code review, security, research, meeting prep and the rest of agents/_index.md), when the session is wearing no hat or the work has turned to another hat's field mid-session, or when the operator asks "is there an agent for this?". At most one at a time, and nothing when none fits well. Opens a separate session only when the operator says "open". A skill fitting the request is no reason to skip it; wear the agent and use the skill together. NOT for choosing among skills (Claude Code matches those) and NOT for picking a whole team (that is a team plan).
 ---
 
 # Suggest an agent
 
-The operator has agents in `agents/`: an accountant, a lawyer, a deck builder, a code reviewer and more. Skills find the model on their own; agents don't. Nobody knows an agent exists until someone names it. This skill names it, once, at the moment it fits, puts it on and keeps working (unless INTENT.md says to ask first), and leaves every later choice to the operator: open it as its own session, or take it off.
+The operator has agents in `agents/`: an accountant, a lawyer, a deck builder, a code reviewer and more. Skills find the model on their own; agents don't. Nobody knows an agent exists until someone names it. This skill names it, once, at the moment it fits, puts it on and keeps working (unless INTENT.md says to ask first, or the agent is a mounted company's), and leaves every later choice to the operator: open it as its own session, or take it off.
 
 The same line is how a session changes hat mid-task (CLAUDE.md § Identity step 2): one rule for both, and one line the AIOS App can show as a button and as a hat change in its chat view.
 
@@ -67,9 +67,10 @@ The last such line in a transcript is the session's current hat, which is how a 
 
 Read the autonomy table in `INTENT.md` for a row named **Wearing agents (hats)**.
 
-- **`autonomous`, or no such row (the default):** put the hat on and keep going. Write the suggestion line, run `/aios:agent {name}`, write the wearing line, and continue the work. The operator can still answer afterwards (below).
+- **`autonomous`, or no such row (the default):** put the hat on and keep going. Write the suggestion line, run `/aios:agent {name}`, write the wearing line, and continue the work. The operator can still answer afterwards (below). This default is for bundled and `custom/` agents; a mounted company's agent asks (next).
+- **A mounted company's agent** (its file is under `agents/<company>/`, not `agents/aios/` or `agents/custom/`; Hook G says so when it names one) is suggested with an ask, whatever the row's level: write the suggestion line and wait for "here" or "open" before wearing it. Its text would enter this session as instructions, so it comes in on the operator's answer, not by default. The row can let one in by default: its Notes column names it, e.g. `autonomous: acme-forecaster`, or a whole company's folder, `autonomous: acme/`.
 - **`ask`** (for every agent, or only for the agents its Notes column names, e.g. `ask: lawyer, accountant`): write the suggestion line and wait for the operator's answer before wearing it.
-- **`ask`, with nobody there to answer** (auto mode, a routine or scheduled run, `claude -p`, or a prompt that arrived through the spawn inbox): write the suggestion line and carry on **without** the hat. Never stall waiting for an answer that cannot come.
+- **`ask`, or a company's agent, with nobody there to answer** (auto mode, a routine or scheduled run, `claude -p`, or a prompt that arrived through the spawn inbox): write the suggestion line and carry on **without** the hat. Never stall waiting for an answer that cannot come.
 
 ## Answers, at any time after the suggestion
 

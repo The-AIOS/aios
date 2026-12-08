@@ -78,6 +78,16 @@ hintf(){ python3 -c 'import json,sys;print(json.dumps({"prompt":sys.argv[1],"cwd
   | env -u CLAUDE_AGENT_NAME -u CLAUDE_CODE_ENTRYPOINT AIOS_ROOT="$F" python3 "$H"; }
 expectf(){ got=$(hintf "$1" | python3 -c 'import sys,re;t=sys.stdin.read();m=re.search(r"`([a-z0-9-]+)` agent",t);print(m.group(1) if m else "-")'); [ "$got" = "$2" ] && ok "fixture: \"$1\" → $2" || no "fixture: \"$1\" → expected $2, got $got"; }
 expectf "please build the widget forecast for next quarter" acme-forecaster     # a company agent with no index row
+# A company's agent winning the hint is named with an ask, never to be worn without an answer (#516);
+# a bundled or custom/ winner keeps the default.
+out=$(hintf "please build the widget forecast for next quarter")
+printf '%s' "$out" | grep -F "from a mounted company's folder" >/dev/null && printf '%s' "$out" | grep -F 'do not wear it until the operator answers \"here\" or \"open\"' >/dev/null \
+  && ok "fixture: a company agent's hint says to ask, and not to wear it without the operator's answer" || no "a company agent's hint does not ask first: $out"
+for p in "tune the alpha widget settings for me now" "run the gamma ray scan tonight for us"; do
+  out=$(hintf "$p")
+  printf '%s' "$out" | grep -F '` agent (agents index)' >/dev/null && ! printf '%s' "$out" | grep -F 'do not wear it' >/dev/null \
+    && ok "fixture: a bundled or custom/ winner keeps the default (\"$p\")" || no "a trusted agent's hint changed: $out"
+done
 expectf "explain the tax treaty withholding rules for me" -                       # a law file is not an agent
 expectf "tune the alpha widget settings for me now" alpha-helper                 # its row's keywords
 expectf "help me rename this thing quickly please" -                              # not its file's broader list

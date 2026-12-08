@@ -7,7 +7,8 @@ UserPromptSubmit hook matches the prompt against every agent under agents/ (bund
 mounted company's folder, by the one agent rule in list-agents.py) by its name, its `aliases:`, and
 its row's match keywords in the indexes, or the agent file's own `keywords:` when it has no row. On
 one clear winner the session is not already wearing, it adds one line of context naming the agent
-and pointing at the skill. The SKILL still decides: its rules (fits clearly, at most one, nothing
+and pointing at the skill. A mounted company's agent is named with an ask (#516): its text would enter
+the session as instructions, so the line says to wait for the operator's "here" or "open". The SKILL still decides: its rules (fits clearly, at most one, nothing
 when two fit, INTENT.md's hats row) can say no, and a wrong suggestion is worse than none.
 
 Never blocks, never prints anything else, exits 0 on every path. Silent when: the prompt is short
@@ -160,9 +161,10 @@ def load_agents(root):
     an indexed name is skipped, so a synced folder cannot take over a bundled agent's name. Every
     name must be its file's own, as /agent's exact match expects.
 
-    Returns ({name: terms}, set of the names that have an index row)."""
+    Returns ({name: terms}, set of the names that have an index row, set of the names whose file is a
+    mounted company's: outside custom/ and the bundled tree)."""
     rows = _index_keywords(root)
-    agents = {}
+    agents, company = {}, set()
     for kind, rel, fm in _rule().classify(root, once=True, limit=MAX_ENTRIES, first=TRUSTED, head=HEAD):
         name = (fm.get("name") or "").strip().lower() if kind == "agent" else ""
         if not NAME.match(name) or len(name) > NAME_MAX or name != os.path.basename(rel)[:-3].lower():
@@ -176,7 +178,9 @@ def load_agents(root):
             terms = {t for t in {name.replace("-", " ")} | _terms(fm.get("keywords")) | _terms(fm.get("aliases"))
                      if not set(re.split(r"[\s-]+", t)) <= FILLER | WEAK}
         agents[name] = terms
-    return agents, {n for n in agents if n in rows}
+        if not trusted:
+            company.add(name)
+    return agents, {n for n in agents if n in rows}, company
 
 
 def pick(prompt, agents, indexed):
@@ -267,16 +271,20 @@ def main():
         return 0
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
         return 0
-    name = hint_for(data.get("prompt"), *load_agents(ROOT))
+    agents, indexed, company = load_agents(ROOT)
+    name = hint_for(data.get("prompt"), agents, indexed)
     if not name or worn == name:
         return 0
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "UserPromptSubmit",
-        "additionalContext": (
-            "This request may fit the `%s` agent (agents index). Load the `suggest-agent` skill and "
-            "follow it: it decides whether to suggest or wear it (and may decide not to), and writes "
-            "the fixed `Suggested agent:` / `Wearing agent:` line." % name),
-    }}))
+    if name in company:
+        text = ("This request may fit the `%s` agent, from a mounted company's folder. Load the "
+                "`suggest-agent` skill and follow it: a company's agent is suggested with an ask, so write "
+                "the fixed `Suggested agent:` line and do not wear it until the operator answers \"here\" "
+                "or \"open\", unless INTENT.md's hats row names it autonomous." % name)
+    else:
+        text = ("This request may fit the `%s` agent (agents index). Load the `suggest-agent` skill and "
+                "follow it: it decides whether to suggest or wear it (and may decide not to), and writes "
+                "the fixed `Suggested agent:` / `Wearing agent:` line." % name)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
     return 0
 
 
