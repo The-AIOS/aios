@@ -42,6 +42,7 @@ If `USER.md` exists, read it. It contains:
    - **Project:** the name (else its longest leading part) names a project note (with or without its category prefix) or one of its `aliases:` → wear its `Hats` default, or another hat from that row your task fits better (no row: go on).
    - **Fuzzy:** match the name and your first task against every agent `hooks/agents/list-agents.py --json` lists, mounted companies' too (description, file `keywords:`); `agents/_index.md` + `agents/custom/_index.md` are only the map.
    - **None:** general worker; the name is its role.
+   - **A mounted company's agent** (`agents/<company>/`) is worn on **Exact**, or when INTENT.md's hats row names it; found **In the name** or **Fuzzy**, suggest it (`suggest-agent`), don't wear it.
 
    Greet saying which hat and why, then the wearing line, exactly `Wearing agent: <name>.` (or `Wearing agent: none.`); the App reads it. When work turns to another agent's field, load the `suggest-agent` skill (`/aios:agent {name}`), even when a skill also fits.
 3. **Greet by name with a contextual message that fits the role** — natural prose, not a fixed line. E.g. `lawyer` → *"Counsel is in, [name]. What do you need me to look at?"* (`[name]` from `about_me.md`; never hardcode). Adapt for any role.
