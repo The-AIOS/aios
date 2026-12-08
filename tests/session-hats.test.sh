@@ -26,6 +26,13 @@ check("the rungs are in order: exact, in the name, project, fuzzy, none", all(p 
 check("the project rung reads the note's Hats row and aliases", "`Hats`" in ident and "`aliases:`" in ident)
 check("the project rung tries the whole name, then its longest leading part", "the name (else its longest leading part)" in ident)
 check("the session says which hat, and changes hat with /aios:agent", "which hat" in ident and "/aios:agent {name}" in ident)
+idx_text = open("agents/_index.md", encoding="utf-8").read()
+check("a mounted company's agent is worn at start only on Exact or INTENT.md's say-so; In the name or Fuzzy suggests it (#533)",
+      "**A mounted company's agent**" in ident and "is worn on **Exact**, or when INTENT.md's hats row names it" in ident
+      and "found **In the name** or **Fuzzy**, suggest it" in ident and "don't wear it" in ident)
+check("agents/_index.md says the same, and bundled and custom/ keep every rung",
+      "is worn at start only on rung 1 (**Exact**)" in idx_text and "Found on rung 2 or 4, it is suggested" in idx_text
+      and "Bundled and `custom/` agents keep every rung." in idx_text)
 check("Spawning Sessions asks for role-first names", "**Name it role-first:**" in claude and "{hat-or-kind}-{subject}" in claude)
 check("the Current State field list names Hats", re.search(r"Current State table contains\*\* \(\d+ fields\): `Hats`", claude) is not None)
 
