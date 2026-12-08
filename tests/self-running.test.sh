@@ -342,6 +342,59 @@ cp "$ROOT/hooks/claude-identity/com.aios.claude-quota-watch.plist" "$H14/Library
 L=$(HOME="$H14" XDG_CONFIG_HOME= CLAUDE_CONFIG_DIR= python3 "$H" list --vault "$ROOT" 2>/dev/null)
 has "$L" hooks/claude-identity/_watch.py && has "$L" hooks/claude-identity/rc-reconnect && ok "this repo's watcher, from its own plist: _watch.py and rc-reconnect are in the class" || no "this repo's rc-reconnect is not reached from the installed watcher"
 
+echo "── 15. callers: what still runs a file the update is about to delete (#330) ──"
+# A fixture home: its jobs, crontab and settings name old top-level hook paths. Each must be named
+# with its new path; a job on the new path, a commented-out cron line and an uncalled file must not.
+H15="$T/h15"; V15="$H15/aios"; mkdir -p "$V15/hooks/context" "$V15/hooks/custom" "$H15/Library/LaunchAgents" "$H15/cfg/systemd/user" "$H15/.claude" "$H15/bin" "$T/cron15"
+stub(){ printf '#!/usr/bin/env bash\n# Moved to %s (#309). This forwarding file goes in the next release.\n' "$2" > "$V15/$1"; }
+stub hooks/whoami hooks/context/whoami; stub hooks/aios-health.py hooks/pipeline/aios-health.py
+stub hooks/list-agents.py hooks/agents/list-agents.py; stub hooks/aios-commit hooks/vault/aios-commit
+stub hooks/provenance.py hooks/context/provenance.py; stub hooks/clip hooks/media/clip; stub hooks/team-plan.py hooks/agents/team-plan.py
+printf '#!/bin/sh\n' > "$V15/hooks/context/whoami"
+plist(){ { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>ProgramArguments</key><array>' "$1"; shift
+           for a; do printf '<string>%s</string>' "$a"; done; printf '</array></dict></plist>\n'; } > "$H15/Library/LaunchAgents/$label.plist"; }
+label=com.example.whoami;  plist "$label" /bin/bash "$V15/hooks/whoami"
+label=com.example.newpath; plist "$label" /bin/bash "$V15/hooks/context/whoami"
+label=com.example.nightly; plist "$label" /bin/bash "$H15/bin/nightly.sh"
+printf '#!/bin/bash\npython3 ~/aios/hooks/aios-health.py --ok nightly\n' > "$H15/bin/nightly.sh"
+printf '[Service]\nExecStart=/usr/bin/python3 %s/hooks/list-agents.py --json\n' "$V15" > "$H15/cfg/systemd/user/agents.service"
+printf '#!/bin/sh\nprintf "%%s\\n" "# 0 6 * * * ~/aios/hooks/team-plan.py (off)" "30 7 * * * cd \\$HOME/aios && hooks/aios-commit -m nightly"\n' > "$T/cron15/crontab"; chmod +x "$T/cron15/crontab"
+printf '#!/bin/sh\n~/aios/hooks/clip < /dev/null\n' > "$V15/hooks/custom/mine.sh"
+printf '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"python3 ~/aios/hooks/provenance.py --prompt"},{"type":"command","command":"bash ~/aios/hooks/custom/mine.sh"}]}]}}\n' > "$H15/.claude/settings.json"
+printf '%s\n' hooks/whoami hooks/aios-health.py hooks/list-agents.py hooks/aios-commit hooks/provenance.py hooks/clip hooks/team-plan.py > "$T/gone15"
+C15=$(HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" 2>&1); rc=$?
+row(){ printf '%s\n' "$C15" | awk -F'\t' -v g="$1" -v n="$2" -v w="$3" '$1=="called" && $2==g && $3==n && index($4,w)==1 {f=1} END{exit !f}'; }
+[ "$rc" = 0 ] && ok "callers: exit 0 when every source was read" || no "callers: exit $rc: $C15"
+row hooks/whoami hooks/context/whoami "$H15/Library/LaunchAgents/com.example.whoami.plist" && ok "a launchd job on an old path, with the new path" || no "launchd job not named: $C15"
+row hooks/aios-health.py hooks/pipeline/aios-health.py "$H15/bin/nightly.sh (run by $H15/Library/LaunchAgents/com.example.nightly.plist)" && ok "a script a job runs, named with the job that runs it" || no "script run by a job not named: $C15"
+row hooks/list-agents.py hooks/agents/list-agents.py "$H15/cfg/systemd/user/agents.service" && ok "a systemd user unit" || no "systemd unit not named: $C15"
+row hooks/aios-commit hooks/vault/aios-commit crontab && ok "a crontab line" || no "crontab line not named: $C15"
+row hooks/provenance.py hooks/context/provenance.py "$H15/.claude/settings.json" && ok "a settings command" || no "settings command not named: $C15"
+row hooks/clip hooks/media/clip "$V15/hooks/custom/mine.sh (run by $H15/.claude/settings.json)" && ok "the operator's own script under custom/, run by a settings hook" || no "custom script not named: $C15"
+printf '%s\n' "$C15" | grep -q 'team-plan' && no "a commented-out cron line counted: $C15" || ok "a commented-out cron line and an uncalled file are not named"
+printf '%s\n' "$C15" | grep -q 'com.example.newpath' && no "a job on the new path was named: $C15" || ok "a job already on the new path is not named"
+[ "$(printf '%s\n' "$C15" | grep -c '^called')" = 6 ] && ok "exactly the six callers" || no "expected 6 called lines: $C15"
+printf '{"hooks": ' > "$H15/.claude/settings.json"
+HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" >/dev/null 2>&1; rc=$?
+[ "$rc" = 3 ] && ok "a source that cannot be read fails closed (exit 3: every path counts as called)" || no "an unreadable settings file did not fail closed (exit $rc)"
+# The update's own block (update.md Step 3 item 4), run as written against the fixture home.
+UMD="$ROOT/plugins/aios/commands/update.md"
+awk 'index($0,"   **First, a deleted `hooks/` file")==1{f=1} f&&/^[[:space:]]*```bash[[:space:]]*$/{g=1; next} g&&/^[[:space:]]*```[[:space:]]*$/{exit} g{sub(/^   /,""); print}' "$UMD" > "$T/callers-block.sh"
+if ! grep -q 'self-running.py" callers' "$T/callers-block.sh"; then no "harness: could not extract update.md's callers block"; else
+  mkdir -p "$V15/hooks/install" "$V15/.aios-run/update-check"; cp "$H" "$V15/hooks/install/self-running.py"
+  cp "$T/gone15" "$V15/.aios-run/update-files"; printf 'hooks/install/self-running.py\n' >> "$V15/.aios-run/update-files"
+  printf '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"python3 ~/aios/hooks/provenance.py --prompt"},{"type":"command","command":"bash ~/aios/hooks/custom/mine.sh"}]}]}}\n' > "$H15/.claude/settings.json"
+  for sh in bash zsh; do
+    command -v "$sh" >/dev/null || continue
+    out=$(HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" "$sh" "$T/callers-block.sh" 2>&1)
+    [ "$(printf '%s\n' "$out" | grep -c '^called')" = 6 ] && [ ! -s "$V15/.aios-run/update-keep" ] && ! grep -q 'self-running.py' "$V15/.aios-run/update-gone-hooks" \
+      && ok "$sh · update.md's block lists the six callers, only of top-level hooks/ files, and keeps nothing yet" || no "$sh · update.md's callers block: $out"
+  done
+  printf '{"hooks": ' > "$H15/.claude/settings.json"
+  out=$(HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" bash "$T/callers-block.sh" 2>&1)
+  cmp -s "$V15/.aios-run/update-gone-hooks" "$V15/.aios-run/update-keep" && ok "a source that cannot be read keeps every deleted hooks/ file (update-keep)" || no "an unreadable source did not keep them all: $out"
+fi
+
 echo "── 11. reading the settings never runs them ──"
 [ ! -e "$T/ran" ] && ok "a fixture command that would create a file never ran" || no "a settings command was EXECUTED"
 

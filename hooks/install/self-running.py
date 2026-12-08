@@ -17,6 +17,12 @@ Commands
             by a path built in code), transitively.
   classify  --changed FILE [same options]
             The lines of FILE (changed paths, one per line) that are in the class.
+  callers   --changed FILE [--vault V] [--settings F ...]
+            For each path in FILE (files the update is about to delete, one per line), every place
+            that still runs it: a settings command, a scheduled job (launchd agent, systemd user
+            unit, crontab line, Windows task) or a script one of those runs outside the framework.
+            One line each: `called<TAB>path<TAB>new path or -<TAB>where`. Exit 3 if a source cannot
+            be read: then every path counts as still called (#330).
   hold      --upstream HASH PATH ...      Record PATHs as held by an unattended update.
   held                                    Print `update-held: none`, or one `update-held:` line per path.
   release                                 Forget the record (a run that applied or asked about them).
@@ -130,7 +136,11 @@ def git_hook_seeds(vault, roots):
 
 
 def job_commands(vault):
-    """What the operator's installed scheduled jobs run (#502): every launchd agent in
+    return [c for _, c in job_sources(vault)]
+
+
+def job_sources(vault):
+    """(where, command) for what the operator's installed scheduled jobs run (#502): every launchd agent in
     ~/Library/LaunchAgents, every systemd user unit, and on Windows every scheduled task, read by
     their program arguments as settings commands are read. Selected by what they run, never by
     their label: a legacy or hand-made job that runs a framework file counts (the caller keeps
@@ -159,7 +169,7 @@ def job_commands(vault):
             if not isinstance(d, dict):
                 continue
             args = d.get("ProgramArguments") or ([d["Program"]] if d.get("Program") else [])
-            out.append(" ".join('"%s"' % str(x).replace('"', "") for x in args) + " " + " ".join(str(x) for x in args))
+            out.append((p, " ".join('"%s"' % str(x).replace('"', "") for x in args) + " " + " ".join(str(x) for x in args)))
     sd = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
     if os.path.isdir(sd):
         for f in sorted(os.listdir(sd)):
@@ -167,11 +177,11 @@ def job_commands(vault):
                 continue
             try:
                 with open(os.path.join(sd, f), encoding="utf-8", errors="replace") as fh:
-                    out += [l.split("=", 1)[1] for l in fh if re.match(r"\s*Exec\w*=", l)]
+                    out += [(os.path.join(sd, f), l.split("=", 1)[1]) for l in fh if re.match(r"\s*Exec\w*=", l)]
             except OSError as e:
                 raise FailClosed("%s could not be read (%s)" % (os.path.join(sd, f), e.__class__.__name__))
     if sys.platform == "win32":
-        out += windows_task_commands()
+        out += [("a Windows scheduled task", c) for c in windows_task_commands()]
     return out
 
 
@@ -189,6 +199,76 @@ def windows_task_commands():
     for c, a in re.findall(r"<Command>(.*?)</Command>\s*(?:<Arguments>(.*?)</Arguments>)?", r.stdout, re.S):
         out.append(html.unescape(c) + " " + html.unescape(a or ""))
     return out
+
+
+def crontab_lines():
+    """The user's crontab, its comments dropped. No crontab (or no cron) is no jobs: `crontab -l`
+    exits non-zero for "no crontab for <user>", which is the ordinary answer, not an error."""
+    if sys.platform == "win32":
+        return []
+    import subprocess
+    try:
+        r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if r.returncode != 0:
+        return []
+    return [l for l in r.stdout.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+
+
+MOVED_TO = re.compile(r"Moved to (hooks/[a-z-]+/[^\s\"'`]+)")
+SCRIPT_MAX = 1024 * 1024
+
+
+def callers(vault, gone, settings):
+    """For each repo-relative path in `gone` (files the update is about to delete), every place that
+    still runs it (#330): a settings command, a scheduled job (launchd agent, systemd user unit,
+    crontab line, Windows task), or a script one of those runs that is not a framework file (the
+    operator's own, under custom/ or anywhere else). Read, never run. Returns sorted
+    (path, new path or "-", where). A source that cannot be read raises FailClosed: the caller
+    must then treat every path as still called."""
+    pats = {g: re.compile(r"(?<![\w.-])" + re.escape(g).replace("/", r"[/\\]") + r"(?![\w.-])") for g in gone}
+    sources = [(p, c) for p in settings if os.path.exists(p) for c in commands([p])]
+    sources += job_sources(vault) + [("crontab", l) for l in crontab_lines()]
+    texts = list(sources)
+    home = os.path.expanduser("~")
+    seen = set()
+    for where, cmd in sources:
+        cands = set()
+        for tok in TOKEN.findall(cmd) + [a or b for a, b in QUOTED.findall(cmd)]:
+            t = tok.replace("${HOME}", home).replace("$HOME", home)
+            t = os.path.expanduser(t)
+            if os.path.isabs(t):
+                cands.add(t)
+        cands |= {os.path.join(vault, r) for r in named_in_command(cmd, vault) if NOT_FRAMEWORK.search(r)}
+        for f in sorted(cands):
+            real = os.path.realpath(f)
+            if real in seen or not os.path.isfile(real):
+                continue
+            rel = os.path.relpath(real, os.path.realpath(vault)).replace(os.sep, "/")
+            if not rel.startswith("../") and not NOT_FRAMEWORK.search(rel):
+                continue   # a framework file: the update replaces it, and tests keep it off old paths
+            seen.add(real)
+            try:
+                if os.path.getsize(real) > SCRIPT_MAX:
+                    continue
+                with open(real, encoding="utf-8", errors="replace") as fh:
+                    texts.append(("%s (run by %s)" % (f, where), fh.read()))
+            except OSError:
+                continue
+    out = set()
+    for g, rx in pats.items():
+        new = "-"
+        try:
+            with open(os.path.join(vault, g), encoding="utf-8", errors="replace") as fh:
+                m = MOVED_TO.search(fh.read(4096))
+                new = m.group(1) if m else "-"
+        except OSError:
+            pass
+        for where, text in texts:
+            if rx.search(slashed(text)) or rx.search(text):
+                out.add((g, new, where))
+    return sorted(out)
 
 
 def claude_json():
@@ -475,6 +555,23 @@ def main(argv):
         for p in changed:   # one per line, and nothing at all when none: an empty file means "none"
             if p in cs:
                 print(p)
+        return 0
+    if a.cmd == "callers":
+        if not a.changed:
+            print("callers needs --changed FILE (the paths being deleted, one per line)", file=sys.stderr)
+            return 2
+        try:
+            with open(a.changed, encoding="utf-8") as fh:
+                gone = [l.strip() for l in fh if l.strip()]
+            rows = callers(vault, gone, settings_files(vault, a.settings))
+        except FailClosed as e:
+            print("self-running: FAIL CLOSED: %s; treat every path as still called" % e, file=sys.stderr)
+            return 3
+        except OSError as e:
+            print("self-running: cannot read %s (%s)" % (a.changed, e.__class__.__name__), file=sys.stderr)
+            return 2
+        for g, new, where in rows:
+            print("called\t%s\t%s\t%s" % (g, new, where.replace("\t", " ").replace("\n", " ")))
         return 0
     if a.cmd == "hold":
         if not a.paths:

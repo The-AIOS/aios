@@ -9,7 +9,7 @@ updated: '2026-10-30'
 
 ## Layout
 
-Grouped by what a file is for (#309). The top level holds only these folders, this index, `requirements.txt` and `.gitattributes`, plus one release of forwarding stubs at the old paths, which go in the next release.
+Grouped by what a file is for (#309). The top level holds only these folders, this index, `requirements.txt` and `.gitattributes`. The forwarding files v0.8.19 left at the old paths are gone since v0.8.24 (#330).
 
 - `context/`: what a session knows at start and about each prompt (the floor, provenance, the clock, `whoami`, recall, the venture guard)
 - `vault/`: writing the vault safely (`aios-commit`, `aios-note-append`, `aios-snapshot`, insight routing)

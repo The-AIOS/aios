@@ -785,6 +785,24 @@ For each changed Tier 1 file (skipping held ones):
    - New files in `agents/aios/{bundle}/` or other bundled subfolders → `cp` to the matching local path
 4. **Files deleted upstream — remove what the operator never touched; ask, once, only about what they edited.** A path in Step 2's list that no longer exists in the clone was deleted by canonical. The old rule asked about each one with a default of *keep*, and keeping an untouched framework file is not neutral: when upstream **reorganises** a folder (a single `go/claude-api.md` split into a `go/claude-api/` directory, say), the kept file is the *stale* version sitting beside its replacement, where a session reading "look in `go/`" can pick up either — and Step 6.5 deliberately ignores vault-only files, so nothing ever cleans it up. Measured 2026-09-23: one refresh deleted five such files, so every operator was asked five questions whose default answer left outdated guidance in their skill. So the same three-way test as everywhere else decides:
 
+   **First, a deleted `hooks/` file that something still runs (#330).** v0.8.24 removes the forwarding files v0.8.19 left at the old top-level `hooks/` paths. A scheduled job or a script of the operator's that still calls one would stop working with nothing to report it, so before the block below, name each caller and repoint or ask:
+
+   ```bash
+   CLONE="$HOME/aios/.aios-run/update-check"; V="$HOME/aios"; L="$HOME/aios/.aios-run/update-files"
+   G="$HOME/aios/.aios-run/update-gone-hooks"; K="$HOME/aios/.aios-run/update-keep"; : > "$K"
+   grep -E '^hooks/[^/]+$' "$L" | while IFS= read -r f; do [ -e "$CLONE/$f" ] || { [ -e "$V/$f" ] && printf '%s\n' "$f"; }; done > "$G"
+   if [ -s "$G" ]; then
+     python3 "$V/hooks/install/self-running.py" callers --vault "$V" --changed "$G" > "$G.callers" 2> "$G.err" \
+       || { cp "$G" "$K"; echo "could not read every job and settings file ($(tail -1 "$G.err")): keeping them all"; }
+     cat "$G.callers"
+   fi
+   ```
+
+   Item 3 has already applied this update's `self-running.py`, which has `callers`; an older copy without it exits 2, and every file is kept.
+   - **`called` lines** (`called<TAB>old path<TAB>new path<TAB>where`; `where` is a settings file, a launchd plist, a systemd unit, `crontab`, a Windows task, or a script followed by what runs it) → with the operator present, ask **once**, listing each: *"This update removes old hook paths that these still run: {where → old path}. Point each at its new path ({new path})? [yes/keep]"* **Recommended: yes**: a job left on the old path stops working when the file goes, and nothing reports it. On yes, change only each path, with the Edit tool (the crontab: `crontab -l > f`, edit `f`, `crontab f`), then reload what reads it: a launchd agent with `launchctl bootout gui/$(id -u) <plist>` and `launchctl bootstrap gui/$(id -u) <plist>`, a systemd unit with `systemctl --user daemon-reload`, a Windows task with `schtasks /Change /TN <task> /TR "<command>"`. Run the `callers` line again; a path still listed, or any **keep**, goes in `$K` (`printf '%s\n' <path> >> "$K"`).
+   - **Nobody present**: repoint nothing. Every path with a `called` line goes in `$K`, and the report says *"Kept {N} old hook paths that {where} still runs; they keep working through their forwarding file. Run `/aios:update` with you here to point them at the new folders."*
+   - A path in `$K` is skipped by the block below (`kept` lines), so its forwarding file stays.
+
    ```bash
    # Portable across bash and zsh. Paths come from Step 2's list (Tier-1 only, custom/ excluded).
    CLONE="$HOME/aios/.aios-run/update-check"; V="$HOME/aios"; S="{stored_hash}"
@@ -800,6 +818,7 @@ For each changed Tier 1 file (skipping held ones):
      [ -n "$f" ] || continue
      [ -e "$CLONE/$f" ] && continue            # still in canonical — not a deletion
      [ -e "$V/$f" ] || continue                # already gone locally
+     grep -qxF "$f" "$HOME/aios/.aios-run/update-keep" 2>/dev/null && { echo "kept	$f"; continue; }   # still run by a job (above)
      LOCAL=$(h_file "$V/$f") || LOCAL=""; BASE=$(h_git "$S:$f") || BASE=""
      if [ -n "$BASE" ] && [ "$LOCAL" = "$BASE" ]; then
        rm -f "$V/$f" && echo "removed	$f"      # canonical's own file, never edited — take the deletion
@@ -810,6 +829,7 @@ For each changed Tier 1 file (skipping held ones):
    ```
 
    - **`removed`** lines → report them in one line (*"Removed {N} files canonical deleted — you had never edited them"*), and add each to the commit's path list in Step 7 (`aios-commit` records a deletion when given the path).
+   - **`kept`** lines → already reported above; nothing to do.
    - **`yours`** lines → keep every one, and ask **once**, listing them: *"Canonical removed these, but your copy differs from the last version you synced (or there is no baseline to compare): {list}. Delete them too? [yes/keep]"* Default keep — this is the case the old rule was right about.
    - Do not remove directories, only files; an emptied directory is harmless and `git` does not track it.
 
