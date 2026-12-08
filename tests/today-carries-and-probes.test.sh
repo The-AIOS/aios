@@ -11,6 +11,10 @@
 #      counts; the last-note search looked two months back.
 #   4. A task written in several places was carried from its open copies after one copy was
 #      marked done, re-opening finished work each morning; the drop check would have re-added it.
+#   5. A plain bullet under `### Carries forward` (a summary of other items) was skipped by the
+#      extraction, which carries `- [ ]` lines, so the items behind it left the plan without a
+#      word (#504). /today now names such a line in the plan and the drop check holds it;
+#      /close-day flags and expands it before the commit.
 #
 # Both probes are EXTRACTED from today.md and run against temp vaults, under bash and under zsh
 # (the session shell). The carry rules are checked as properties, and each property is proven
@@ -137,5 +141,37 @@ mut "table sentence removed"      's/ — and the count-based table above applie
 for pat in 'A strike with live text beside it and no ✅ is an edit or a reschedule (`~~Call Bob Tue~~ → Thu`), never a done twin' 'for a sub-item, its parent task is part of the identity' "an agent's draft never closes the operator's send" 'Carries forward` subsection is never dropped by a twin elsewhere' 'closed-twin: Z'; do
   grep -qF -- "$pat" "$SPEC" && ok "twin limit: $pat" || no "twin limit missing: $pat" "an open task could be dropped as a done twin"
 done
+# ---------------------------------------------------------------------------------------------
+# 4. carried lines that are not tasks (#504) — today.md names them, close-day.md expands them
+# ---------------------------------------------------------------------------------------------
+CD="$CMDS/close-day.md"
+# each property reads $1 = today.md, $2 = close-day.md
+q_today_named(){ grep -qF 'A line under `### Carries forward` that is not a checkbox is named, never skipped' "$1"; }
+q_today_line(){ grep -qF -- '- [ ] ⚠️ {N} carried lines are not tasks: "{line}"' "$1"; }
+q_today_items(){ grep -qF 'when the items it stands for are written in the previous note (its Parking lot, a section it names), carry those items as ordinary tasks' "$1"; }
+q_today_indent(){ grep -qF 'An indented line under a `- [ ]` task belongs to that task and is not such a line' "$1"; }
+q_today_dropcheck(){ grep -qF "A line under \`### Carries forward\` that is not a checkbox counts as placed only when today's note names it in a \`carried lines are not tasks\` line" "$1"; }
+q_cd_flag(){ grep -qF '**Flag every line that is not `- [ ] …`**' "$2"; }
+q_cd_expand(){ grep -qF '**Expand each into checkboxes**: one `- [ ] {task} _(carried ×N, reason: {tag}, from: {origin})_` per item the line stands for' "$2"; }
+q_cd_routine(){ grep -qF 'With nobody to answer (a routine), rewrite it as `- [ ] Expand: {line}`' "$2" && grep -qF 'Never commit it as a plain bullet.' "$2"; }
+q_cd_gate(){ grep -qF -- '- [ ] **`### Carries forward` holds only `- [ ]` lines** (§ Carries forward holds only tasks)' "$2"; }
+QPROPS="today_named today_line today_items today_indent today_dropcheck cd_flag cd_expand cd_routine cd_gate"
+qfailing(){ local out="" n; for n in $QPROPS; do "q_$n" "$1" "$2" || out="$out $n"; done; printf '%s' "${out# }"; }
+for n in $QPROPS; do "q_$n" "$SPEC" "$CD" && ok "4. $n" || no "4. $n"; done
+qmut(){ # $1 label  $2 today|close-day  $3 perl substitution  $4 the one property that must now fail
+  local t="$SPEC" c="$CD" src
+  [ "$2" = today ] && src="$SPEC" || src="$CD"
+  cp "$src" "$TMP/q.md"; perl -0pi -e "$3" "$TMP/q.md"
+  if cmp -s "$src" "$TMP/q.md"; then no "control '$1': mutation did not apply (anchor moved)"; return; fi
+  [ "$2" = today ] && t="$TMP/q.md" || c="$TMP/q.md"
+  got=$(qfailing "$t" "$c"); [ "$got" = "$4" ] && ok "control '$1': breaks exactly $4" || no "control '$1': expected only [$4], got [$got]"
+}
+qmut "non-task line skipped again"   today     's/- \*\*A line under `### Carries forward` that is not a checkbox is named, never skipped\*\*.*?Report the count in Message 2\.\n//s' "today_named today_line today_items today_indent"
+qmut "named but items not carried"  today     's/when the items it stands for are written in the previous note \(its Parking lot, a section it names\), carry those items as ordinary tasks; either way, //' today_items
+qmut "drop check ignores it"        today     's/A line under `### Carries forward` that is not a checkbox counts as placed only when today.s note names it in a `carried lines are not tasks` line\. //' today_dropcheck
+qmut "close-day flags nothing"      close-day 's/## Carries forward holds only tasks \(before the commit\).*?(?=## "File answers back" check)//s' "cd_flag cd_expand cd_routine"
+qmut "a routine commits it as is"   close-day 's/ With nobody to answer \(a routine\), rewrite it as `- \[ \] Expand: \{line\}` so tomorrow.s `\/today` carries it as a decision\. Never commit it as a plain bullet\.//' cd_routine
+qmut "verification line removed"    close-day 's/- \[ \] \*\*`### Carries forward` holds only `- \[ \]` lines\*\*[^\n]*\n//' cd_gate
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

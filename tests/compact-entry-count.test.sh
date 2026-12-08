@@ -133,6 +133,22 @@ else
   no "control broke" "bare count read $bare — fixture no longer reproduces the concealment"
 fi
 
+echo "-- 4. the default month is one /compact may compact, and /today nudges for that month (#477) --"
+# The default target was the previous month, which the eligibility rule refuses: every no-argument run,
+# the one /today's nudge recommends on the 1st, could compact nothing. The three lines must name one month.
+T=plugins/aios/commands/today.md
+step1=$(grep -E '^1\. \*\*Determine target month\*\*' "$C")
+step2=$(grep -E '^2\. \*\*Check eligibility\*\*' "$C")
+nudge=$(grep -E '^\| 1st of the month \+' "$T")
+hint=$(grep -E '^argument-hint:' "$C")
+case "$step1" in *"default to the month two back"*) ok "step 1 defaults to the month two back" ;; *) no "step 1's default is not the month two back" "$step1" ;; esac
+case "$step2" in *"Never compact the current month or previous month"*) ok "step 2 still keeps the current and previous month (the rolling window)" ;; *) no "step 2 lost the rolling window" "$step2" ;; esac
+case "$hint" in *"previous month"*) no "the argument hint still says previous month" "$hint" ;; *"two back"*) ok "the argument hint names the month two back" ;; *) no "argument hint" "$hint" ;; esac
+case "$nudge" in *"month two back"*"/compact"*) ok "/today's nudge fires on the month /compact defaults to" ;; *) no "/today's nudge does not name the month two back" "$nudge" ;; esac
+grep -nE "default(s)? to (the )?previous month|previous month has uncompacted" "$C" "$T" >/dev/null \
+  && no "a line still sends the default to the previous month" "$(grep -nE "default(s)? to (the )?previous month|previous month has uncompacted" "$C" "$T")" \
+  || ok "no line still defaults to, or nudges for, the previous month"
+
 echo
 echo "compact-entry-count: $PASS ok, $FAIL failed"
 [ "$FAIL" -eq 0 ]

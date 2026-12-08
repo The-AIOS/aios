@@ -124,7 +124,8 @@ def load_floor():
     """The floor's own entry splitter, so recall and the floor see the same sections."""
     # Importing a file by path would otherwise drop a compiled copy beside it in hooks/.
     sys.dont_write_bytecode = True
-    here = os.path.dirname(os.path.abspath(__file__))
+    # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+    here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
     path = os.path.join(here, "context-floor.py")
     spec = importlib.util.spec_from_file_location("aios_context_floor", path)
     if spec is None or spec.loader is None or not os.path.isfile(path):
@@ -397,7 +398,7 @@ def main(argv):
     tokens = tokens[:MAX_QUERY_TOKENS]
 
     root = a.vault or os.environ.get("AIOS_ROOT") or os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))))
     obs = Path(root) / "vault" / "00 - notes" / "context" / "observed"
     if not obs.is_dir():
         sys.stderr.write(
