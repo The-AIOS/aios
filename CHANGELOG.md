@@ -59,6 +59,17 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-07 — The date and time on every prompt come from one reading of the clock
+
+`hash: `
+
+> **What you can now do.** Rely on the weekday, date, time and Unix time that each prompt gives Claude to describe the same moment, midnight included.
+
+**The date and time hook reads the clock once.** `inject-datetime.sh` called `date` once per field, so a second ticking between two calls made the fields disagree, and around midnight a weekday from one day could sit beside the next day's date. It now makes one call, and its output is otherwise byte for byte what it was. On Windows, `inject-datetime.ps1` took its Unix time from a second reading of the clock; it now derives it from the first.
+
+**Action required** — check each first; do only what applies:
+1. **A hook that runs by itself changed** (`hooks/context/inject-datetime.sh`; Windows: `inject-datetime.ps1`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt; nothing needs restarting.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
