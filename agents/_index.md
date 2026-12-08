@@ -141,7 +141,9 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 ### aios/commerce/ — Customer-facing commerce agents
 
-- `commerce-agent-architect` — design, build, tune or review a **shopping agent** (buyers: search, comparison, cart, order assembly) or a **merchant agent** (operators: sales insight, inventory, pricing, promotions). One loop, skills for the long tail, tools onto the systems you already run — and every action touching money, inventory or another customer's data enforced **in the harness, not in a prompt**
+| Agent | Purpose | Match keywords | Schedule |
+|---|---|---|---|
+| [[commerce-agent-architect]] | Design, build, tune or review a **shopping agent** (buyers: search, comparison, cart, order assembly) or a **merchant agent** (operators: sales insight, inventory, pricing, promotions). One loop, skills for the long tail, tools onto the systems you already run — and every action touching money, inventory or another customer's data enforced **in the harness, not in a prompt** | commerce agent, shopping agent, shopping assistant, merchant agent, storefront agent, cart agent, conversational commerce, agentic checkout | on-demand |
 
 ### aios/personal/ — Growth, study, journaling, decisions, onboarding
 

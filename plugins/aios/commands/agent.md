@@ -34,7 +34,7 @@ Load a specialized agent's instructions into the current session without spawnin
 
 1. **Find the agent** — the argument can be a name, a keyword, or a full task description:
    - **Exact match:** glob `agents/**/{name}.md` — first match wins. `agents/custom/{name}.md` always takes precedence over bundled ones (operator extensions override).
-   - **Keyword/fuzzy match:** No exact file → read `agents/_index.md` (canonical registry) and `agents/custom/_index.md` (if it exists), scan both registries. Compare argument against agent names, purposes, domains, and match keywords. Pick the closest match if confidence is high.
+   - **Keyword/fuzzy match:** No exact file → list every agent with `python3 ~/aios/hooks/agents/list-agents.py --json` (Windows: the interpreter SETUP §10's probe picks): bundled, `custom/` and each mounted company's folder. Compare the argument against each agent's name and description, the `aliases:` and `keywords:` in its file, and its row's match keywords in `agents/_index.md` or `agents/custom/_index.md` when it has one. The indexes are the map for people; an agent with no row is still an agent, and a venture's reference documents (laws, glossaries) are not. Pick the closest match if confidence is high.
    - **Task description match:** If the argument is a sentence or phrase (e.g. "find leads in Ecuador", "review this contract", "draft a status report"), interpret the intent and match to the agent whose purpose and domain best fit the task. The task description becomes the agent's first assignment after loading.
    - **No match:** Tell the user no matching agent was found. Show the registry so they can pick one.
 
