@@ -22,7 +22,7 @@ REAL=$(command -v date)
 if "$REAL" -d @0 +%s >/dev/null 2>&1; then at(){ "$REAL" -d "@$1" "${@:2}"; }; else at(){ "$REAL" -r "$1" "${@:2}"; }; fi
 BASE=1796687999   # 2026-12-07 23:59:59 UTC, a Monday: the next second is Tuesday 2026-12-08
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/idt.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/idt.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/date" <<STUB
 #!/bin/sh
