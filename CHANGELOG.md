@@ -97,6 +97,18 @@ It follows the Techstars financial-modeling method for founders: revenue first, 
 **Action required** — check each first; do only what applies:
 1. **A hook script changed** (`hooks/context/bus_log.py`, which `provenance.py` imports). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt.
 
+## 2026-12-07 — A spawned worker gets its task as text, so no folder question stops it
+
+`hash: ` · [aios-app#212](https://github.com/The-AIOS/aios-app/issues/212)
+
+> **What you can now do.** Spawn a worker from the inbox, from Glass, or after an account swap, with nobody watching its terminal, and have it start. Before, it could wait on Claude Code's "do you trust this directory?" question about its task folder, with no session registered and out of reach of `send` and `kill`.
+
+**`spawn` hands the worker its task as text** (aios-app#212). The spawn wrapper wrote every task into a new private folder and started the worker with `--add-dir` on that folder. Claude Code asks about every folder it has not seen, so a worker opened where nobody was looking waited on that question. The wrapper's own shell now reads the task file into the worker's first prompt, and no folder is added for it. A task over 100 KB, or one that cannot be read, keeps the old way. A resume after an account swap gets the same treatment. Windows is unchanged.
+
+**Action required** — check each first; do only what applies:
+1. **Unless Step 2.4 held it, the spawn wrapper is re-installed.** `hooks/claude-identity/install-wrappers.sh` changed (`install-wrappers.ps1` did not). Run it as `/aios:update` does.
+2. **Last: open a new terminal** (or `source ~/.zshrc`) so the re-installed `spawn` loads.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
