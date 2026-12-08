@@ -216,7 +216,10 @@ grep -q 'FATAL: the new clone does not hold' "$TMP/swout" && ok "5j. …and says
 # Step 7's line for a switched run, with the /tmp paths redirected
 S7=$(grep -E '^\*\*A run that switched from an older spec\*\*' "$SPEC" | sed -E 's/.*so the same cleanup removes them: `//; s/`\.$//' | sed "s#/tmp/aios-update-check#$OLDC#g")
 # Never eval a line that could reach the real /tmp clone: it must name the fixture's path and no /tmp path.
-case "$S7" in *"$OLDC"*) case "$S7" in *" /tmp/"*|*'"/tmp/'*) S7="" ;; esac ;; *) S7="" ;; esac
+# The fixture itself may live under /tmp (TMPDIR unset, as on Linux), so look for /tmp only in what is
+# left once the fixture's path is taken out.
+rest=${S7//"$OLDC"/}
+case "$S7" in *"$OLDC"*) case "$rest" in */tmp/*) S7="" ;; esac ;; *) S7="" ;; esac
 [ -n "$S7" ] && ok "5k-. Step 7's line, redirected, names only the fixture's path" || no "5k-. Step 7's line could not be redirected into the fixture; not run"
 mkdir -p "$OLDC.lock"; : > "$PF"
 ( HOME="$SW/home"; eval "$S7" )
