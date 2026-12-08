@@ -120,7 +120,7 @@ printf '# a new update.md with no Step 2.4\n' > "$U/plugins/aios/commands/update
 printf '%s\n' hooks/context/_prov_lib.py plugins/aios/commands/update.md hooks/install/self-running.py README.md > "$V/.aios-run/update-files"
 step(){ # $1 shell → prints the block's output; the held list is in $V/.aios-run/update-self-running
   rm -f "$V/.aios-run/update-self-running"
-  HOME="$T/home" $1 -c "$(printf '%s\n' "$BLK" | sed "s#/tmp/aios-update-check#$U#g")" 2>&1; }
+  HOME="$T/home" $1 -c "$(printf '%s\n' "$BLK" | sed "s#[$]HOME/aios/[.]aios-run/update-check#$U#g")" 2>&1; }
 for sh in bash zsh; do
   command -v $sh >/dev/null || { echo "  - $sh not installed, skipped"; continue; }
   step $sh >/dev/null; got=$(cat "$V/.aios-run/update-self-running" 2>/dev/null)
@@ -165,7 +165,7 @@ grep -F "\`Bash(cat ~/aios/.aios-run/update-held.json 2>/dev/null || echo 'updat
   && ok "/today runs the held check and its line names the one step (run /aios:update with you here)" || no "/today does not show the held line with its step"
 echo "── 10b. the hold is recorded, shown and released without the script; a Yes releases it (#452 review) ──"
 UPD="$ROOT/plugins/aios/commands/update.md"
-blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#/tmp/aios-update-check#$U#g"; }
+blk(){ awk -v h="$1" 'index($0,h)==1{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$UPD" | sed "s#[$]HOME/aios/[.]aios-run/update-check#$U#g"; }
 REC=$(blk '**Recording a hold.**'); REL=$(blk '**Releasing a hold.**')
 [ -n "$REC" ] && [ -n "$REL" ] || no "could not extract the record/release blocks from update.md"
 HC=$(python3 -c 'import re,sys; m=re.search(r"`Bash\((cat ~/aios/\.aios-run/update-held\.json[^`]*)\)`", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1) if m else "")' "$TD")

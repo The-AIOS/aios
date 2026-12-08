@@ -359,7 +359,7 @@ if [ "$(grep -c . "$S65/body.sh")" -lt 40 ] || ! grep -qF "never excluded '\$gua
 else
   ok "harness: extracted Step 6.5's block ($(grep -c . "$S65/body.sh") lines)"
   # point the block at the fixture instead of $HOME/aios and /tmp
-  sed "s|^VAULT=\"\$HOME/aios\"; CLONE=\"/tmp/aios-update-check\"$|VAULT=\"$FXV\"; CLONE=\"$FXC\"|" "$S65/body.sh" > "$S65/run.sh"
+  sed "s|^VAULT=\"\$HOME/aios\"; CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"$|VAULT=\"$FXV\"; CLONE=\"$FXC\"|" "$S65/body.sh" > "$S65/run.sh"
   grep -qF "VAULT=\"$FXV\"" "$S65/run.sh" \
     && ok "harness: the block now targets the fixture, not a real vault" \
     || no "harness: could not retarget the block" "the VAULT=/CLONE= line changed shape — refusing to run it against a real vault"
@@ -410,7 +410,7 @@ case "$EXECBLOCK" in
   *) no "12a. the exec-bit loop can name a Tier-0 or custom/ path" "$(printf '%s' "$EXECBLOCK" | head -3)" ;;
 esac
 case "$EXECBLOCK" in
-  *'/tmp/aios-update-check/$p" | shasum -a 256)" ] || continue'*) ok "12b. the exec-bit loop names a file only when its content matches canonical" ;;
+  *'"$HOME/aios/.aios-run/update-check/$p" | shasum -a 256)" ] || continue'*) ok "12b. the exec-bit loop names a file only when its content matches canonical" ;;
   *) no "12b. the exec-bit loop can commit an operator's own edits under the framework-sync label" ;;
 esac
 

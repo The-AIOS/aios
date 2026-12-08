@@ -26,29 +26,79 @@ printf '/aios:update — clone lock, whole-folder skill compare, anchored filter
 # ---------------------------------------------------------------------------
 # 1. clone lock — the block from Step 1, with the /tmp path redirected into $TMP
 # ---------------------------------------------------------------------------
-LOCKBLOCK=$(awk '/^LOCK=\/tmp\/aios-update-check.lock$/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC" | sed "s#/tmp/aios-update-check.lock#$TMP/lock#")
+# The block runs with HOME inside $TMP, so its clone and lock land in the fixture's ~/aios/.aios-run/.
+LOCKBLOCK=$(awk '/^CLONE="[$]HOME\/aios\/[.]aios-run\/update-check"; LOCK="[$]CLONE.lock"$/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC")
+mkdir -p "$TMP/home/aios"; LK="$TMP/home/aios/.aios-run/update-check.lock"
 [ -n "$LOCKBLOCK" ] && ok "1-. lock block extracted from Step 1" || no "1-. could not extract the lock block"
-run_lock(){ ( eval "$LOCKBLOCK" ) 2>"$TMP/err"; echo "rc=$?"; }
+run_lock(){ ( HOME="$TMP/home"; eval "$LOCKBLOCK" ) 2>"$TMP/err"; echo "rc=$?"; }
 have "$(run_lock)" "rc=0" "1a. no lock → acquired (rc 0)"
-[ -d "$TMP/lock" ] && ok "1b. …and the lock directory exists (its mtime is the start time)" || no "1b. lock directory missing"
+[ -d "$LK" ] && ok "1b. …and the lock directory exists (its mtime is the start time)" || no "1b. lock directory missing"
 have "$(run_lock)" "rc=1" "1c. a fresh lock held by another run → refused (rc 1)"
 grep -q 'another /aios:update holds' "$TMP/err" && ok "1d. …with a message that names the other run" || no "1d. refusal message missing" "$(cat "$TMP/err")"
 grep -q 'do NOT run Step 7' "$TMP/err" && ok "1e. …and tells this run not to clean up what it never owned" || no "1e. refusal message does not forbid the cleanup"
 # the race the timestamp-file design had: peer just ran mkdir, has not written anything yet →
 # with the directory's own mtime as the clock there is nothing missing to misread as stale
-rm -rf "$TMP/lock"; mkdir "$TMP/lock"
+rm -rf "$LK"; mkdir "$LK"
 have "$(run_lock)" "rc=1" "1f. a peer's lock with NO contents at all is still a fresh lock → refused"
-mkdir -p "$TMP/lock/owner-a"; touch -t 200001010000 "$TMP/lock"
+mkdir -p "$LK/owner-a"; touch -t 200001010000 "$LK"
 have "$(run_lock)" "rc=0" "1g. a lock older than 30 min is RECLAIMED (unattended /today runs must not wedge on a crash) → acquired"
 grep -q 'reclaimed a stale' "$TMP/err" && ok "1h. …and the reclaim is reported, not silent" || no "1h. stale reclaim not reported" "$(cat "$TMP/err")"
-[ -d "$TMP/lock" ] && [ ! -d "$TMP/lock/owner-a" ] && ok "1h'. …the lock now belongs to this run (the stale one's contents are gone)" || no "1h'. lock not re-acquired cleanly"
+[ -d "$LK" ] && [ ! -d "$LK/owner-a" ] && ok "1h'. …the lock now belongs to this run (the stale one's contents are gone)" || no "1h'. lock not re-acquired cleanly"
 # two runs that both judge it stale: the atomic mv lets exactly one through
-rm -rf "$TMP/lock"; mkdir "$TMP/lock"; touch -t 200001010000 "$TMP/lock"
+rm -rf "$LK"; mkdir "$LK"; touch -t 200001010000 "$LK"
 ( run_lock > "$TMP/r1" ) & ( run_lock > "$TMP/r2" ) & wait
 wins=$(cat "$TMP/r1" "$TMP/r2" | grep -c 'rc=0')
 have "$wins" "1" "1l. two runs racing for one stale lock → exactly one acquires it"
-grep -qF 'Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock`' "$SPEC" && ok "1i. spec: Step 7's own cleanup line releases the lock with the clone" || no "1i. spec: Step 7's cleanup line does not release the lock" "a model following Step 7 leaves the lock behind"
+grep -qF 'Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"`' "$SPEC" && ok "1i. spec: Step 7's own cleanup line releases the lock with the clone" || no "1i. spec: Step 7's cleanup line does not release the lock" "a model following Step 7 leaves the lock behind"
 grep -q "except when Step 1's lock refused this run" "$SPEC" && ok "1j. spec: Step 7's cleanup is withheld from a refused run" || no "1j. spec: a refused run would still clean up"
+# The clone itself: under the operator's own ~/aios/.aios-run/, and every step of it must succeed.
+grep -q '/tmp/aios-update-check' "$SPEC" && no "1m. spec: a clone or lock path in the shared /tmp is still named" || ok "1m. spec: no clone or lock path in the shared /tmp"
+CLONEBLOCK=$(awk '/^\( set -e$/{f=1} f{print} f&&/^\) \|\| \{ echo "FATAL: the clone into/{exit}' "$SPEC")
+[ -n "$CLONEBLOCK" ] && ok "1n. the clone block extracted from Step 1" || no "1n. could not extract the clone block"
+SRC="$TMP/src"; git init -q "$SRC" && git -C "$SRC" -c user.email=t@t -c user.name=t commit -q --allow-empty -m i
+run_clone(){ ( HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone "$SRC")" "rc=0" "1o. a good clone: rc 0"
+[ "$(git -C "$TMP/home/aios/.aios-run/update-check" remote get-url origin 2>/dev/null)" = "$SRC" ] && ok "1p. …into ~/aios/.aios-run/update-check, origin = clone_url" || no "1p. clone not where the spec says"
+have "$(run_clone "$TMP/no-such-repo")" "rc=1" "1q. a clone that fails: rc 1, nothing goes on to read"
+grep -q 'FATAL: the clone into' "$TMP/cout" && ok "1r. …and says so" || no "1r. no FATAL for a failed clone" "$(cat "$TMP/cout")"
+# The origin check: a clone whose origin is not clone_url is never read (a git that rewrites it after
+# cloning stands in for any way the two could differ) ...
+mkdir -p "$TMP/shim"; REALGIT=$(command -v git)
+# The shim rewrites origin ONLY in a clone inside this fixture. An empty or outside target would make
+# `git -C` act on the current directory, the repository under test, whose origin is shared by every
+# worktree; so anything outside $TMP is refused, and the repository's origin is checked before and after.
+ROOT_ORIGIN_BEFORE=$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)
+cat > "$TMP/shim/git" <<SHIM
+#!/bin/sh
+"$REALGIT" "\$@" || exit \$?
+if [ "\$1" = clone ]; then
+  for a in "\$@"; do dest="\$a"; done   # the clone's directory is its last argument, whatever came before
+  case "\$dest" in
+    "$TMP"/*) "$REALGIT" -C "\$dest" remote set-url origin https://example.invalid/other.git ;;
+    *) echo "shim: refusing to touch '\$dest'" >&2; exit 97 ;;
+  esac
+fi
+exit 0
+SHIM
+chmod +x "$TMP/shim/git"
+run_clone_shim(){ ( cd "$TMP" || exit 1; PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_shim "$SRC")" "rc=1" "1t. a clone whose origin is not clone_url: rc 1"
+grep -q "the clone's origin is https://example.invalid/other.git, not" "$TMP/cout" && ok "1u. …naming both" || no "1u. no origin FATAL" "$(cat "$TMP/cout")"
+# ... and an operator's url.*.insteadOf rule (forcing SSH, say) is not read as a different origin.
+printf '[url "%s/"]
+	insteadOf = https://example.invalid/
+' "$TMP" > "$TMP/gitconfig"
+git init -q --bare "$TMP/aios.git" && git -C "$SRC" push -q "$TMP/aios.git" HEAD:refs/heads/main 2>/dev/null
+run_clone_rw(){ ( GIT_CONFIG_GLOBAL="$TMP/gitconfig"; export GIT_CONFIG_GLOBAL; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_rw "https://example.invalid/aios.git")" "rc=0" "1v. with an insteadOf rule rewriting clone_url: the clone passes the origin check"
+[ "$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)" = "$ROOT_ORIGIN_BEFORE" ] && ok "1w. the repository under test keeps its own origin" || no "1w. the test changed the repository's origin" "restore it: git remote set-url origin <your URL>"
+if [ "$(id -u)" != 0 ]; then
+  P2="$TMP/home/aios/.aios-run/update-check"; mkdir -p "$P2/x/y"; chmod 500 "$P2/x"
+  have "$(run_clone "$SRC")" "rc=1" "1s. an old tree that cannot be removed: rc 1, never read as this run's clone"
+  chmod 700 "$P2/x"
+else
+  sk "1s. running as root: a tree root cannot remove is not set up"
+fi
 rm -rf "$TMP/lock"
 
 # ---------------------------------------------------------------------------
