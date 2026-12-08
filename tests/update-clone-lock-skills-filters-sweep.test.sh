@@ -72,15 +72,16 @@ cat > "$TMP/shim/git" <<SHIM
 #!/bin/sh
 "$REALGIT" "\$@" || exit \$?
 if [ "\$1" = clone ]; then
-  case "\$4" in
-    "$TMP"/*) "$REALGIT" -C "\$4" remote set-url origin https://example.invalid/other.git ;;
-    *) echo "shim: refusing to touch '\$4'" >&2; exit 97 ;;
+  for a in "\$@"; do dest="\$a"; done   # the clone's directory is its last argument, whatever came before
+  case "\$dest" in
+    "$TMP"/*) "$REALGIT" -C "\$dest" remote set-url origin https://example.invalid/other.git ;;
+    *) echo "shim: refusing to touch '\$dest'" >&2; exit 97 ;;
   esac
 fi
 exit 0
 SHIM
 chmod +x "$TMP/shim/git"
-run_clone_shim(){ ( PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+run_clone_shim(){ ( cd "$TMP" || exit 1; PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
 have "$(run_clone_shim "$SRC")" "rc=1" "1t. a clone whose origin is not clone_url: rc 1"
 grep -q "the clone's origin is https://example.invalid/other.git, not" "$TMP/cout" && ok "1u. …naming both" || no "1u. no origin FATAL" "$(cat "$TMP/cout")"
 # ... and an operator's url.*.insteadOf rule (forcing SSH, say) is not read as a different origin.
