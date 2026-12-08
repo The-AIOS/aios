@@ -355,13 +355,14 @@ else
 fi
 ```
 
-On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about:
+On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about. That commit must be in the origin-checked clone and must not be older than what this vault already has (when the stored hash is a commit there, it is an ancestor):
 
 ```bash
-CLONE="$HOME/aios/.aios-run/update-check"; P="$HOME/aios/.aios-run/update-switched-from"
+CLONE="$HOME/aios/.aios-run/update-check"; P="$HOME/aios/.aios-run/update-switched-from"; S="{stored_hash}"
 want=$(cat "$P") && [ -n "$want" ] && git -C "$CLONE" cat-file -e "$want^{commit}" 2>/dev/null \
+  && { ! git -C "$CLONE" cat-file -e "$S^{commit}" 2>/dev/null || git -C "$CLONE" merge-base --is-ancestor "$S" "$want"; } \
   && git -C "$CLONE" checkout -q --detach "$want" && echo "clone held at $want" \
-  || { echo "FATAL: the new clone does not hold the commit this run began from (${want:-none}); run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
+  || { echo "FATAL: the new clone does not hold the commit this run began from (${want:-none}), or it is older than this vault's; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
 ```
 
 Then go on with this step.
