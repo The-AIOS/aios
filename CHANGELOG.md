@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-08 — Sessions know that a message to a busy session waits, and that a newer one replaces it
+
+`hash: ` · [#466](https://github.com/The-AIOS/aios/issues/466)
+
+> **What you can now do.** Run several sessions that message each other without losing messages: a session now checks what is still waiting for a busy receiver before assuming it knows, and sends one message with several points instead of several messages.
+
+**A `send` to a busy session waits, and only the latest from one sender is delivered.** The spawn inbox holds a message for a session in the middle of a turn and delivers it when that session next goes idle; while it waits, a newer message from the same sender replaces it. CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill now say so, with how to check what is waiting and the two habits that keep messages from being replaced unread.
+
+**Action required:** none.
+
 ## 2026-12-07 — A financial modeler agent: a founder's model, built with them, kept alive every month
 
 `hash: `

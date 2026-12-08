@@ -357,6 +357,14 @@ for stale in 'permits outbound DNS, HTTP, and HTTPS' 'outbound web ports'; do
   printf '%s' "$net" | grep -F -- "$stale" >/dev/null && no "four properties, network row still says '$stale'" "Layer 1 changed in #515" || ok "four properties, network row: no '$stale'"
 done
 
+echo "── a send to a busy session is held, and the latest replaces it (#466) ──"
+CL="$(dirname "$0")/../CLAUDE.md"
+for f in "$CL" "$SK"; do
+  for pat in 'is held (`.holding`' 'from the same `from` replaces' "grep -l '\"name\":\"<name>\"' ~/.aios/spawn-inbox/*.holding" 'what is held for you before judging a sender' 'one message'; do
+    grep -F -- "$pat" "$f" >/dev/null && ok "held sends, ${f#*/../}: $pat" || no "held sends: ${f#*/../} is missing '$pat'"
+  done
+done
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 [ "$FAIL" -eq 0 ]
