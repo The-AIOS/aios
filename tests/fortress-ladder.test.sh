@@ -156,21 +156,18 @@ block in quick from <local_nets>
 FIRST
 cat > "$T/pfeval.py" <<'PYE'
 import ipaddress, re, sys
-# A first-match reader for the small pf grammar FORTRESS.md uses. Anything else is refused, so
-# the doc cannot drift into syntax this reader skips over.
-def addr(toks, i, macros):
+# A first-match reader for the small pf grammar FORTRESS.md uses. Anything else is refused, so the
+# doc cannot drift into syntax this reader skips over. A pass keeps state unless `no state`; pf's
+# default pass (no rule matched) keeps none, so a reply then meets the rules on its own.
+def group(toks, i):
+    if toks[i] != "{": return [toks[i]], i + 1
+    j = toks.index("}", i)
+    return toks[i + 1:j], j + 1
+def addr(toks, i):
     neg = toks[i] == "!"
     if neg: i += 1
-    t = toks[i]
-    if t.startswith("$"): spec = ("ip", macros[t[1:]])
-    elif t.startswith("<"): spec = ("table", t[1:-1])
-    elif t == "any": spec = ("any", None)
-    else: spec = ("net", t)
-    return (neg,) + spec, i + 1
-def group(toks, i):
-    if toks[i] != "{": return {toks[i]}, i + 1
-    j = toks.index("}", i)
-    return set(toks[i + 1:j]), j + 1
+    items, i = group(toks, i)
+    return (neg, items), i
 def load(path, main_ip):
     macros, tables, rules = {}, {}, []
     for raw in open(path, encoding="utf-8"):
@@ -183,12 +180,14 @@ def load(path, main_ip):
         m = re.fullmatch(r'table\s+<(\w+)>\s+(?:const\s+)?\{([^}]*)\}', line)
         if m:
             tables[m.group(1)] = [ipaddress.ip_network(x.strip()) for x in m.group(2).split(",")]; continue
+        line = re.sub(r"\$(\w+)", lambda mm: macros[mm.group(1)], line)
         toks = line.replace("{", " { ").replace("}", " } ").replace(",", " ").replace("!", " ! ").split()
-        r = {"act": toks[0], "dir": None, "quick": False, "on": None, "af": None, "proto": None,
+        r = {"act": toks[0], "dir": None, "quick": False, "on": None, "af": None, "proto": None, "state": True,
              "src": None, "sport": None, "dst": None, "dport": None, "icmp6": None}
         if r["act"] not in ("pass", "block"): sys.exit("cannot read rule: " + line)
         i = 1
         try:
+            if r["act"] == "block" and toks[i] in ("return", "drop"): i += 1
             if toks[i] in ("in", "out"): r["dir"] = toks[i]; i += 1
             if toks[i] == "quick": r["quick"] = True; i += 1
             if toks[i] == "on": r["on"] = toks[i + 1]; i += 2
@@ -197,75 +196,93 @@ def load(path, main_ip):
             if toks[i] == "all": i += 1
             else:
                 if toks[i] == "from":
-                    r["src"], i = addr(toks, i + 1, macros)
+                    r["src"], i = addr(toks, i + 1)
                     if i < len(toks) and toks[i] == "port": r["sport"], i = group(toks, i + 1)
                 if i < len(toks) and toks[i] == "to":
-                    r["dst"], i = addr(toks, i + 1, macros)
+                    r["dst"], i = addr(toks, i + 1)
                     if i < len(toks) and toks[i] == "port": r["dport"], i = group(toks, i + 1)
             if i < len(toks) and toks[i] == "icmp6-type": r["icmp6"], i = group(toks, i + 1)
-            if toks[i:] in ([], ["keep", "state"], ["no", "state"]): i = len(toks)
+            if toks[i:] == ["no", "state"]: r["state"] = False; i = len(toks)
+            elif toks[i:] in ([], ["keep", "state"]): i = len(toks)
         except (IndexError, ValueError):
             sys.exit("cannot read rule: " + line)
         if i != len(toks): sys.exit("cannot read rule: " + line)
         rules.append(r)
-    return macros, tables, rules
+    return tables, rules
+def one(item, ip, tables):
+    if item == "any": return True
+    if item.startswith("<"): return any(ip.version == n.version and ip in n for n in tables.get(item[1:-1], []))
+    n = ipaddress.ip_network(item, strict=False)
+    return n.version == ip.version and ip in n
 def hit(spec, ip, tables):
     if spec is None: return True
-    neg, kind, val = spec
-    if kind == "any": res = True
-    elif kind == "table": res = any(ip.version == n.version and ip in n for n in tables.get(val, []))
-    else:
-        n = ipaddress.ip_network(val, strict=False)
-        if n.version != ip.version: return False   # pf: a rule naming an address applies to its family only
-        res = ip in n
-    return res != neg
-def verdict(path, d, proto, src, sport, dst, dport, iface="en0", main_ip="192.168.1.20"):
-    macros, tables, rules = load(path, main_ip)
+    neg, items = spec
+    # pf: a rule naming only addresses of one family applies to that family only
+    fams = {ipaddress.ip_network(x, strict=False).version for x in items if x != "any" and not x.startswith("<")}
+    if fams and not any(x == "any" or x.startswith("<") for x in items) and ip.version not in fams: return False
+    return any(one(x, ip, tables) for x in items) != neg
+def match(rules, tables, d, proto, src, sport, dst, dport, iface):
     s, t = ipaddress.ip_address(src), ipaddress.ip_address(dst)
-    last = "pass"   # pf: the last matching rule decides, unless a matching `quick` rule ends the search first
+    last = None   # pf: the last matching rule decides, unless a matching `quick` rule ends the search first
     for r in rules:
         if r["dir"] and r["dir"] != d: continue
         if r["on"] and r["on"] != iface: continue
         if r["af"] and {"inet": 4, "inet6": 6}[r["af"]] != s.version: continue
         if r["proto"] and proto not in {"icmp6" if p == "ipv6-icmp" else p for p in r["proto"]}: continue
         if not hit(r["src"], s, tables) or not hit(r["dst"], t, tables): continue
-        if r["sport"] and sport not in r["sport"]: continue
-        if r["dport"] and dport not in r["dport"]: continue
+        if r["sport"] and str(sport) not in r["sport"]: continue
+        if r["dport"] and str(dport) not in r["dport"]: continue
         if r["icmp6"] and (proto != "icmp6" or dport not in r["icmp6"]): continue
-        if r["quick"]: return r["act"]
-        last = r["act"]
+        if r["quick"]: return r
+        last = r
     return last
+def verdict(path, d, proto, src, sport, dst, dport, iface="en0", main_ip="192.168.1.20"):
+    tables, rules = load(path, main_ip)
+    r = match(rules, tables, d, proto, src, sport, dst, dport, iface)
+    if r and r["act"] == "block": return "block"
+    if r and r["state"]: return "pass"
+    back = match(rules, tables, "out" if d == "in" else "in", proto, dst, dport, src, sport, iface)
+    return "pass" if not back or back["act"] == "pass" else "reply-blocked"
 a = sys.argv[1:]
 print(verdict(a[0], a[1], a[2], a[3], a[4], a[5], a[6], *(a[7:8] or ["en0"])))
 PYE
 v(){ python3 "$T/pfeval.py" "$@" 2>&1; }
-MINI=192.168.1.30; MINI6=fe80::30
+MINI=192.168.1.30; TS=100.64.0.30
 [ "$(v "$T/old.pf" in tcp 192.168.1.20 51234 $MINI 22)" = block ] && ok "control: the reader finds the old rules blocked SSH from the main" \
   || no "control: the reader passed the old rules" "it cannot catch the lockout it exists for"
-[ "$(v "$T/first.pf" out tcp $MINI 50000 192.168.1.1 80)" = pass ] && [ "$(v "$T/first.pf" in tcp fe80::50 51234 $MINI6 5900)" = pass ] \
+[ "$(v "$T/first.pf" out tcp $MINI 50000 192.168.1.1 80)" = pass ] && [ "$(v "$T/first.pf" in tcp fe80::50 51234 fe80::30 5900)" = pass ] \
   && ok "control: the reader finds a pass-all-out ruleset let the mini reach the router and the LAN reach :5900 over IPv6" \
   || no "control: the reader missed the open ruleset" "it cannot catch the egress and IPv6 holes it exists for"
+sed 's/^\(pass in quick proto tcp from .*\) keep state$/\1 no state/' "$PF" > "$T/nostate.pf"
+[ "$(v "$T/nostate.pf" in tcp 192.168.1.20 51234 $MINI 22)" = reply-blocked ] && ok "control: the reader finds a stateless SSH rule whose replies the LAN block stops" \
+  || no "control: the reader ignores state" "a pass whose replies are blocked would still read as a pass"
 want(){ exp=$1; what=$2; shift 2; got=$(v "$PF" "$@"); [ "$got" = "$exp" ] && ok "$what → $exp" || no "$what → $got (want $exp)" "the anchor block in FORTRESS.md"; }
-want pass  "SSH from the main, from a random source port"  in tcp 192.168.1.20 51234 $MINI 22
-want pass  "Screen Sharing from the main"                  in tcp 192.168.1.20 51234 $MINI 5900
-want pass  "SSH over Tailscale (100.x is not the LAN)"      in tcp 100.101.102.103 51234 100.64.0.30 22 utun3
-want pass  "a DHCP reply from the router"                   in udp 192.168.1.1 67 255.255.255.255 68
-want block "SSH from another LAN host"                      in tcp 192.168.1.50 51234 $MINI 22
-want block "file sharing from another LAN host"             in tcp 192.168.1.50 51234 $MINI 445
-want block "Screen Sharing from a LAN host over link-local IPv6" in tcp fe80::50 51234 $MINI6 5900
-want block "SSH from a LAN host over a ULA IPv6 address"    in tcp fd12:3456::50 51234 fd12:3456::30 22
-want block "SSH from a LAN host's global IPv6 address"      in tcp 2001:db8:1::50 51234 2001:db8:1::30 22
-want pass  "IPv6 neighbour discovery from the router"       in icmp6 fe80::1 0 $MINI6 neighbradv
-want pass  "the mini's own loopback, IPv6 included"         in tcp ::1 51234 ::1 8080 lo0
-want block "the mini → the router's admin page"             out tcp $MINI 50000 192.168.1.1 80
-want block "the mini → a NAS share"                         out tcp $MINI 50000 192.168.1.40 445
-want block "the mini → the main"                            out tcp $MINI 50000 192.168.1.20 22
-want block "the mini → a LAN host over link-local IPv6"     out tcp $MINI6 50000 fe80::40 445
-want pass  "the mini → the router for DNS"                  out udp $MINI 50000 192.168.1.1 53
-want pass  "the mini → a DHCP broadcast"                    out udp 0.0.0.0 68 255.255.255.255 67
-want pass  "the mini → the router to renew its lease"       out udp $MINI 68 192.168.1.1 67
-want pass  "the mini → the internet"                        out tcp $MINI 50000 203.0.113.10 443
-want pass  "the mini → Tailscale"                           out udp 100.64.0.30 41641 100.101.102.103 41641 utun3
+want pass  "SSH from the main, from a random source port"         in tcp 192.168.1.20 51234 $MINI 22
+want pass  "Screen Sharing from the main"                         in tcp 192.168.1.20 51234 $MINI 5900
+want pass  "SSH over Tailscale"                                   in tcp 100.101.102.103 51234 $TS 22 utun3
+want pass  "a DHCP reply from the router"                         in udp 192.168.1.1 67 255.255.255.255 68
+want block "SSH from another LAN host"                            in tcp 192.168.1.50 51234 $MINI 22
+want block "file sharing from another LAN host"                   in tcp 192.168.1.50 51234 $MINI 445
+want block "a LAN host spoofing a public source address"          in tcp 203.0.113.9 51234 $MINI 445
+want block "another tailnet device on a port that is not SSH"     in tcp 100.101.102.104 51234 $TS 445 utun3
+want block "Screen Sharing from a LAN host over link-local IPv6"  in tcp fe80::50 51234 fe80::30 5900
+want block "SSH from a LAN host's global IPv6 address"            in tcp 2001:db8:1::50 51234 2001:db8:1::30 22
+want block "an IPv6 router advertisement (the mini runs on IPv4)" in icmp6 fe80::1 0 fe80::30 routeradv
+want pass  "the mini's own loopback, IPv6 included"               in tcp ::1 51234 ::1 8080 lo0
+want block "the mini → the router's admin page"                   out tcp $MINI 50000 192.168.1.1 80
+want block "the mini → a NAS share"                               out tcp $MINI 50000 192.168.1.40 445
+want block "the mini → the main"                                  out tcp $MINI 50000 192.168.1.20 22
+want block "the mini → the main over Tailscale"                   out tcp $TS 50000 100.101.102.103 22 utun3
+want block "the mini → a LAN host over link-local IPv6"           out tcp fe80::30 50000 fe80::40 445
+want block "the mini → a LAN host's global IPv6 address"          out tcp 2001:db8:1::30 50000 2001:db8:1::50 22
+want block "the mini → a DNS server on the LAN it was not given"  out udp $MINI 50000 192.168.1.2 53
+want block "the mini → a Wake-on-LAN broadcast"                   out udp $MINI 50000 255.255.255.255 9
+want block "the mini → an mDNS answer"                            out udp $MINI 5353 224.0.0.251 5353
+want pass  "the mini → its DNS server"                            out udp $MINI 50000 192.168.1.1 53
+want pass  "the mini → a DHCP broadcast"                          out udp 0.0.0.0 68 255.255.255.255 67
+want pass  "the mini → the router to renew its lease"             out udp $MINI 68 192.168.1.1 67
+want pass  "the mini → Tailscale's DNS"                           out udp $TS 50000 100.100.100.100 53 utun3
+want pass  "the mini → the internet"                              out tcp $MINI 50000 203.0.113.10 443
 if command -v pfctl >/dev/null 2>&1; then
   sed 's/192\.168\.x\.x/192.168.1.20/; s/192\.168\.x\./192.168.1./' "$PF" > "$T/check.pf"
   pfctl -nf "$T/check.pf" >/dev/null 2>"$T/pfctl.err" && ok "pfctl parses the shipped anchor" || no "pfctl refuses the shipped anchor" "$(cat "$T/pfctl.err")"
@@ -286,6 +303,14 @@ if [ -n "$NET" ] && grep -F "sudo nohup $NET" "$DOC" >/dev/null; then
 else
   no "FORTRESS.md turns pf on without a safety net that turns it off again"
 fi
+# Pasted together with the timer, a sudo password prompt would swallow the timer line; and a keep
+# step that keeps without looking would keep a pf that never came on.
+[ "$(grep -B1 -F "sudo nohup $NET" "$DOC" | head -1)" = '```bash' ] && grep -x 'sudo -v' "$DOC" >/dev/null \
+  && ok "sudo -v runs in a block of its own, before the timer's" || no "the timer line shares a block with what may ask for a password"
+grep -F "Status: Enabled' && sudo touch /var/run/aios-fortress-keep" "$DOC" >/dev/null \
+  && ok "the keep step keeps pf only once it reads Enabled" || no "the keep step keeps pf without checking it is on"
+grep -F "grep -q 'anchor \"aios-fortress\"' /etc/pf.conf || printf" "$DOC" >/dev/null \
+  && ok "the anchor lines are appended to /etc/pf.conf once, however often the step runs" || no "running the step twice appends the anchor twice"
 grep -q '/etc/pf.anchors/aios-fortress' "$DOC" && ! grep -qE 'Create `/etc/pf\.conf`' "$DOC" \
   && ok "the rules go in an anchor; Apple's /etc/pf.conf is extended, never replaced" || no "FORTRESS.md replaces /etc/pf.conf"
 ! grep -q '/Library/LaunchDaemons/com.apple.pfctl.plist' "$DOC" \
