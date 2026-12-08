@@ -495,7 +495,7 @@ The protocol reference that cannot drift from the running code is written at sta
 
 ## Two machines, one operator
 
-The walls above leave one direction open on the LAN: **the main reaches the host** (SSH, and the screen share `screen-mini` opens), and nothing else on the network reaches it. **Nothing is opened from the host back to the main**: that is a rule you keep (no SSH key, share or listener on the main for the host to use), not one the walls above enforce. Four things follow when the same role runs on both machines, which in real use it often does: a front you work with on the laptop and its twin on the always-on host.
+The walls above leave one direction open on the LAN: **the main reaches the host** (SSH, and the screen share `screen-mini` opens), and nothing else on the network reaches it. **Nothing is opened from the host back to the main**: that is a rule you keep (no SSH key, share or listener on the main for the host to use), and Layer 1's pf rules enforce it too: the host cannot open a connection to anything on the LAN or the tailnet, the main included. Four things follow when the same role runs on both machines, which in real use it often does: a front you work with on the laptop and its twin on the always-on host.
 
 **1. Tell the two apart: `<name>@<machine>`.** Both copies of a role would otherwise commit under one git author and sign their messages with one name, and one machine's work would read as the other's. So a session's git author and committer, and the signature its bus messages open with, are `<name>@<machine>`: `site@main` and `site@mini`, `research@mini`. Until the wrappers set it from the machine's node id (#493), set it in the session's environment before it commits:
 
