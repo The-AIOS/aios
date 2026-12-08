@@ -158,7 +158,7 @@ pass in quick proto udp from any port 67 to any port 68
 block in quick all
 ```
 
-For `dns`, `scutil --dns | grep nameserver` on the mini lists the server it uses (read it before turning on Tailscale, which puts its own `100.100.100.100` first). Name every one it lists: `dns = "{ 192.168.1.1, 192.168.1.2 }"`.
+For `dns`, `scutil --dns | grep nameserver` on the mini lists the server it uses (read it before turning on Tailscale, which puts its own `100.100.100.100` first). Name every IPv4 address it lists (the mini runs on IPv4 only): `dns = "{ 192.168.1.1, 192.168.1.2 }"`.
 
 Load the anchor from `/etc/pf.conf` (once: the `grep` skips it if the lines are already there) and check it parses:
 
@@ -167,7 +167,7 @@ grep -q 'anchor "aios-fortress"' /etc/pf.conf || printf 'anchor "aios-fortress"\
 sudo pfctl -nf /etc/pf.conf        # parse only: fix any error before loading
 ```
 
-Then turn pf on with a safety net. pf lets through only connections it sees start, so turning it on freezes every connection already open to or from the mini, the session you are typing in included (programs on the mini reconnect on their own). That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it. First, on its own, so that sudo never asks for a password inside the timer:
+Then turn pf on with a safety net. pf lets through only connections it sees start, so turning it on freezes every connection already open to or from the mini, the session you are typing in included (programs on the mini reconnect on their own). Do it while no agent is working on the mini. That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it. First, on its own, so that sudo never asks for a password inside the timer:
 
 ```bash
 sudo -v
@@ -207,7 +207,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/com.the-aios.fortress-pf.
 
 After a reboot, `sudo pfctl -s info | head -1` reads `Status: Enabled` and `sudo pfctl -a aios-fortress -sr` lists the rules. A macOS update can restore Apple's `/etc/pf.conf` without the two anchor lines; the same check shows it.
 
-**What this blocks:** the mini opening a connection to anything on the LAN or the tailnet (the router's admin page, a NAS share, a scan, the main itself), and sending broadcast or multicast, so an agent on the mini cannot reach internal services, wake machines or answer for another machine's `.local` name; and anything opening a connection to the mini, except SSH and Screen Sharing. The mini runs on IPv4 only. It still reaches the internet, its DNS server and Tailscale; between two machines on the same LAN, Tailscale goes through its relays or your public address instead of the LAN, and still connects. The mini no longer answers for `mini.local`: reach it by its IP address or its Tailscale name. **What it does not block:** ARP spoofing, which happens below pf, or a rogue DHCP server on the LAN, whose offers pf lets through like the router's; TLS and SSH host keys are what protect the mini's traffic from them. A virtual machine on macOS's shared network (192.168.64.x: UTM, Apple's `container`) loses its network unless you add rules for it. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from your devices over Tailscale (Layer 6).
+**What this blocks:** the mini opening a connection to anything on the LAN or the tailnet (the router's admin page, a NAS share, a scan, the main itself), and sending broadcast or multicast, so an agent on the mini cannot reach internal services, wake machines or answer for another machine's `.local` name; and anything opening a connection to the mini, except SSH and Screen Sharing. The mini runs on IPv4 only. It still reaches the internet, its DNS server and Tailscale; between two machines on the same LAN, Tailscale goes through its relays or your public address instead of the LAN, and still connects. The mini no longer answers for `mini.local`: reach it by its IP address or its Tailscale name. **What it does not block:** your home's own public address. The mini reaches it like any internet address, many routers answer their admin page on it to machines inside, and a port you forward to a LAN machine is reachable through it; turn off the router's remote administration and any port forwards you do not need, then check from the mini that `curl -m 5 http://<your public IP>` fails. Nor ARP spoofing, which happens below pf, or a rogue DHCP server on the LAN, whose offers pf lets through like the router's; TLS and SSH host keys are what protect the mini's traffic from them. A virtual machine on macOS's shared network (192.168.64.x: UTM, Apple's `container`) loses its network unless you add rules for it. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from your devices over Tailscale (Layer 6).
 
 ### Layer 2 — Apple ecosystem lockdown (mini only)
 
