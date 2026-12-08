@@ -60,7 +60,7 @@ printf '%s' "$lst" | grep -i "connector id" >/dev/null \
 echo "── 4. the guard is reachable — proven by mutation, not by reading ──"
 # Strip the MATCHED assignments and the guard must stop firing. A check whose
 # failing branch cannot be demonstrated is not a check (antifragile #88).
-tmp=$(mktemp -d); cp mcps/setup.sh "$tmp/s.sh"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; cp mcps/setup.sh "$tmp/s.sh"
 sed -i.bak 's/MATCHED=1; //g' "$tmp/s.sh"
 out=$(cd "$tmp" && bash s.sh definitely-not-an-mcp 2>&1); rc=$?
 [ "$rc" -ne 0 ] \
@@ -72,7 +72,7 @@ echo "── 5. an existing venv with no Python >= 3.10 is a named failure, not 
 # An operator who ran the old script on macOS has a .venv built on Python 3.9. With no newer
 # Python, the first version of the 3.10 fix skipped that MCP and still printed "All MCPs
 # installed". Every interpreter name the script tries is stubbed to an old Python, and uv to fail.
-tmp=$(mktemp -d); mkdir -p "$tmp/mcps/nano-banana-mcp/.venv" "$tmp/bin"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/mcps/nano-banana-mcp/.venv" "$tmp/bin"
 cp mcps/setup.sh "$tmp/mcps/setup.sh"
 echo "mcp==1.28.1" > "$tmp/mcps/nano-banana-mcp/requirements.txt"
 for c in python3.12 python3.13 python3.11 python3.10 python3 python py uv; do

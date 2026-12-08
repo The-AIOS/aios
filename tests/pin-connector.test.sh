@@ -11,7 +11,7 @@ H="$ROOT/hooks/install/pin-connector.py"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
-T=$(mktemp -d "${TMPDIR:-/tmp}/pinc.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/pinc.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; unset CLAUDE_CONFIG_DIR; mkdir -p "$HOME/aios" "$T/bin" "$T/proj"
 # Claude Code keys a local registration by the PHYSICAL working directory (macOS: /var is /private/var).
 PROJ=$(cd -P "$T/proj" && pwd)
@@ -266,6 +266,11 @@ python3 -c 'import json,sys; c=json.loads(sys.argv[1])["calls"]; sys.exit(not (c
 r=$(win 'a&b')
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d["calls"]==[] and "nothing changed" in d["out"] and "a&b" not in d["out"]))' "$r" \
   && ok "a value cmd.exe would rewrite (&): refused before the remove, nothing changed, the value not printed" || no "metacharacter on a .cmd: $r"
+for v in $'line\nbreak' $'carriage\rreturn'; do
+  r=$(win "$v")
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d["calls"]==[] and "line break" in d["out"] and "break" not in d["out"].replace("line break","") and "return" not in d["out"]))' "$r" \
+    && ok "a value holding a line break (${v//[$'\r\n']/␤}): refused before the remove, nothing changed, the value not printed" || no "a line break on a .cmd went through: $r"
+done
 
 echo "── RESULT: $PASS passed, $FAIL failed  (${BASH_VERSION:+bash $BASH_VERSION}) ──"
 [ "$FAIL" = 0 ]

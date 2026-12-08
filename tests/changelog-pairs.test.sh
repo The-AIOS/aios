@@ -8,7 +8,7 @@ P="$ROOT/hooks/pipeline/changelog-pairs.py"; FX="$ROOT/tests/fixtures/changelog-
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
-T=$(mktemp -d "${TMPDIR:-/tmp}/pairs.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/pairs.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "── the shared fixture: every line and every excerpt ──"
 out=$(python3 - "$P" "$FX" <<'PY'

@@ -49,9 +49,9 @@ SNAP="$ROOT/hooks/vault/aios-snapshot"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/snap-test.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/snap-test.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 D_OF(){ echo "$1/vault/00 - notes/logs/observed-snapshots/2026-08"; }
-newroot(){ local r; r=$(mktemp -d "$TMP/root.XXXXXX"); mkdir -p "$(D_OF "$r")"; echo "$r"; }
+newroot(){ local r; r=$(mktemp -d "$TMP/root.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$(D_OF "$r")"; echo "$r"; }
 
 echo "── 1. present and executable ──"
 [ -f "$SNAP" ] && ok "hooks/vault/aios-snapshot exists" || no "missing"
@@ -131,8 +131,9 @@ printf '        unlocked kept %s/6 · locked kept %s/6\n' "$U_KEPT" "$L_KEPT"
 
 echo "── 5. an interrupted run leaves no partial archive and no unlocked work ──"
 # Shims on PATH replace `cp` only. `cp-partial` writes three bytes of the source to the
-# destination and fails, like a full disk. `cp-slow` sleeps, then copies for real, so a signal
-# can land while the lock is held.
+# destination and fails, like a full disk. `cp-slow` marks that it started, sleeps, then copies
+# for real, so a signal sent once the mark exists lands while the lock is held, however slowly
+# a loaded machine started the run (a fixed wait missed it there, #424).
 SH="$TMP/shims"; mkdir -p "$SH/partial" "$SH/slow" "$SH/killed"
 REAL_CP=$(command -v cp)
 cat > "$SH/partial/cp" <<SHIM
@@ -142,7 +143,7 @@ head -c 3 "\$src" > "\$dst"; exit 1
 SHIM
 cat > "$SH/slow/cp" <<SHIM
 #!/usr/bin/env bash
-sleep 1.5; exec "$REAL_CP" "\$@"
+: > "$SH/slow/started"; sleep 1.5; exec "$REAL_CP" "\$@"
 SHIM
 # `cp-killed` writes three bytes and then SIGKILLs the archiver: no trap, no cleanup runs,
 # which is what an out-of-memory kill or a force-quit looks like. Only the write path decides what stays.
@@ -168,9 +169,17 @@ interrupted(){ # $1 hook · $2 signal (TERM|INT) → prints "rc archives lock te
   printf 'one\n' > "$r/a.md"; printf 'two\n' > "$r/b.md"
   # Job control on: a non-interactive shell starts background jobs with SIGINT IGNORED, so
   # without it an INT would never reach the archiver and the INT case would test nothing.
+  # And when this whole suite was itself started as a background job, SIGINT arrives already
+  # ignored, which no shell can undo (#424: "INT did not stop the run: exit 0"). The archiver is
+  # started through a one-line exec that sets SIGINT back to its default first.
   set -m
-  PATH="$SH/slow:$PATH" "$1" --root "$r" --date 2026-08-14 "$r/a.md" "$r/b.md" >/dev/null 2>&1 &
-  pid=$!; set +m; sleep 0.5; kill "-$2" "$pid"; wait "$pid"; rc=$?
+  PATH="$SH/slow:$PATH" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+    "$1" --root "$r" --date 2026-08-14 "$r/a.md" "$r/b.md" >/dev/null 2>&1 &
+  pid=$!; set +m
+  # Signal once the copy is in flight (the shim's mark), waiting up to 30 s for it.
+  local i=0; while [ ! -e "$SH/slow/started" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+  [ "$i" -ge 300 ] && echo "  note: the copy never started within 30 s: a timeout, not a wrong result" >&2
+  rm -f "$SH/slow/started"; kill "-$2" "$pid"; wait "$pid"; rc=$?
   echo "$rc $(ls "$d" | grep -c -- '-[ab]\.md$') $([ -e "$d/.aios-snapshot.lock" ] && echo locked || echo free) $(ls -A "$d" | grep -c '\.tmp$')"
 }
 

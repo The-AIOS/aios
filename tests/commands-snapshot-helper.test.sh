@@ -44,7 +44,7 @@ done
 [ -z "$hits" ] && ok "no command prescribes a by-hand 'next free letter' step" || no "by-hand 'next free letter' still prescribed in:$hits"
 
 # 2b. the rule itself, against fixtures — so a loosened regex cannot pass silently
-FX=$(mktemp -d "${TMPDIR:-/tmp}/snaphelper.XXXXXX"); trap 'rm -rf "$FX"' EXIT
+FX=$(mktemp -d "${TMPDIR:-/tmp}/snaphelper.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$FX"' EXIT
 printf 'The helper takes the next free letter.\n' > "$FX/ok.md"
 printf 'The helper takes the next free letter. If it fails, copy the file manually to the next free letter.\n' > "$FX/mixed.md"
 printf 'Different content -> pick the next free letter (b, c, ...).\n' > "$FX/manual.md"

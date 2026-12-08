@@ -19,7 +19,7 @@ SPEC="${COMMAND_FILE:-$ROOT/plugins/aios/commands/close-session.md}"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/csof.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/csof.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # --- sections ---------------------------------------------------------------------------------
 step(){ awk -v s="$2" -v e="$3" 'index($0,s)==1{f=1} f&&index($0,e)==1&&!index($0,s){exit} f' "$1"; }

@@ -128,7 +128,7 @@ else
 fi
 
 echo "── 5. CONTROL — the criteria must be able to fail ──"
-T=$(mktemp -d); mkdir -p "$T/mcps/broken-mcp"
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$T/mcps/broken-mcp"
 cat > "$T/mcps/broken-mcp/connector.json" <<'J'
 { "id": "wrong", "service": "Broken MCP", "value": "v", "connect": "sometimes",
   "requires": ["~/aios/mcps/broken-mcp/x"], "register": {}, "docs": "NOPE.md" }

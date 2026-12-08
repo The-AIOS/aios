@@ -63,12 +63,13 @@ def unquote(s):
     return re.sub(r"^[\"']|[\"']$", "", s)
 
 
-def frontmatter(path):
-    """Top-level scalars by key, plus `tags` as a list (block or inline form)."""
+def frontmatter(path, head=None):
+    """Top-level scalars by key, plus `tags` as a list (block or inline form). head: read at most that
+    many characters (a reader on every prompt); frontmatter that does not close within them is none."""
     out = {"tags": []}
     try:
         with open(path, encoding="utf-8-sig", errors="replace", newline="") as fh:   # -sig: a BOM must not hide an agent
-            m = FM.match(fh.read())
+            m = FM.match(fh.read() if head is None else fh.read(head))
     except OSError:
         return out
     if not m:
@@ -96,43 +97,64 @@ def frontmatter(path):
     return out
 
 
-def md_files(base):
+def md_files(base, once=False, limit=None, first=()):
     """(relative folder, file name) for every regular .md file under base, following links.
 
     A folder reached twice through different links is listed under both paths, as the surfaces list
-    it. Only a link back to one of its own ancestors is not followed: that is a loop."""
-    def walk(d, rel, ancestors):
+    it. Only a link back to one of its own ancestors is not followed: that is a loop.
+
+    once=True is for a reader that runs on every prompt (suggest-agent-hint.py), where a synced
+    company folder must not be able to make the walk slow or hide the trusted trees:
+      - each real folder is walked once, however many links reach it;
+      - the top-level folders named in `first` are walked before the others, in that order;
+      - `limit` is one budget for folders and files together, and the whole walk stops when it runs out.
+    The default listing is unchanged."""
+    seen, count = set(), [0]
+
+    def spent():
+        return limit is not None and count[0] >= limit
+
+    def walk(d, rel, ancestors, top):
+        if spent():
+            return
         try:
             st = os.stat(d)
             names = sorted(os.listdir(d))
         except OSError:
             return
         me = (st.st_dev, st.st_ino)
-        if me in ancestors:
+        if me in ancestors or (once and me in seen):
             return
+        seen.add(me)
+        count[0] += 1
         subdirs = []
         for n in names:
+            if spent():
+                return
             p = os.path.join(d, n)
             if os.path.isdir(p):
                 subdirs.append(n)
             elif n.endswith(".md") and os.path.isfile(p):   # isfile: a broken link is not a file
+                count[0] += 1
                 yield rel, n
+        if top and first:
+            subdirs.sort(key=lambda n: (first.index(n) if n in first else len(first), n))
         for n in subdirs:
-            for row in walk(os.path.join(d, n), rel + "/" + n, ancestors | {me}):
+            for row in walk(os.path.join(d, n), rel + "/" + n, ancestors | {me}, False):
                 yield row
-    return walk(base, "agents", frozenset())
+    return walk(base, "agents", frozenset(), True)
 
 
-def scan(root):
+def scan(root, once=False, limit=None, first=(), head=None):
     """Yield (kind, relpath, fm, why) for every .md under agents/ whose name does not start with `_`.
 
     kind is agent, document or unclear. why is "" or a key of FIX: an agent can carry one too.
     For an agent, fm["name"] and fm["description"] are always set."""
-    for rel_dir, f in md_files(os.path.join(root, "agents")):
+    for rel_dir, f in md_files(os.path.join(root, "agents"), once, limit, first):
         if f.startswith("_"):
             continue
         rel = rel_dir + "/" + f
-        fm = frontmatter(os.path.join(root, rel))
+        fm = frontmatter(os.path.join(root, rel), head)
         marked = "reference" in rel_dir.split("/") or fm.get("agent", "").lower() == "false"
         if "agent" in [t.lower() for t in fm["tags"]]:
             fm["name"] = fm.get("name") or f[:-3]
@@ -144,9 +166,9 @@ def scan(root):
             yield "unclear", rel, fm, "no-tag"
 
 
-def classify(root):
-    """Yield (kind, relpath, fm): what team-plan.py reads."""
-    for kind, rel, fm, _why in scan(root):
+def classify(root, once=False, limit=None, first=(), head=None):
+    """Yield (kind, relpath, fm): what team-plan.py and suggest-agent-hint.py read (the options: md_files, frontmatter)."""
+    for kind, rel, fm, _why in scan(root, once, limit, first, head):
         yield kind, rel, fm
 
 

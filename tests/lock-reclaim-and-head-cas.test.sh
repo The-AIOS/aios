@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; return 0; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/lockcas.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/lockcas.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.io GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.io
 REAL_GIT=$(command -v git)
 
@@ -81,7 +81,7 @@ PY
 REAL_PY=""; for c in python3 python; do $c -c 'import sys' >/dev/null 2>&1 && { REAL_PY=$c; break; }; done
 [ -n "$REAL_PY" ] || { echo "SKIP: no python"; exit 0; }
 race(){ # $1 old|new → "kept max_holders failed_writers"
-  local r d i pids="" bad=0; r=$(mktemp -d "$TMP/root.XXXXXX"); d="$r/vault/00 - notes/logs/observed-snapshots/2026-08"
+  local r d i pids="" bad=0; r=$(mktemp -d "$TMP/root.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; d="$r/vault/00 - notes/logs/observed-snapshots/2026-08"
   mkdir -p "$d/.aios-snapshot.lock"; dead_pid > "$d/.aios-snapshot.lock/pid"
   printf 'base\n' > "$d/2026-08-14-obs.md"
   for i in 1 2 3 4 5 6; do mkdir -p "$r/w$i"; printf 'content-%s\n' "$i" > "$r/w$i/obs.md"; done
@@ -142,7 +142,7 @@ watchdog(){ # $1 seconds · $2.. command → its exit code, or 137 if it had to 
 }
 bounded(){ # $1 hook → "rc seconds names_mutex"
   local r lock t0 rc out
-  r=$(mktemp -d "$TMP/ab.XXXXXX")
+  r=$(mktemp -d "$TMP/ab.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
   case "$1" in
     aios-commit) git -C "$r" init -q; echo x > "$r/f"; lock="$r/.git/aios-commit.lock" ;;
     aios-snapshot) lock="$r/vault/00 - notes/logs/observed-snapshots/2026-08/.aios-snapshot.lock"; echo x > "$r/obs.md" ;;
@@ -183,7 +183,7 @@ exec "$REAL_GIT" "\$@"
 SHIMEOF
 chmod +x "$SHIM/git"
 cas(){ # $1 old|new → "rc their_in_HEAD their_reachable mine_in_HEAD"
-  local r rc; r=$(mktemp -d "$TMP/cas.XXXXXX")
+  local r rc; r=$(mktemp -d "$TMP/cas.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
   git -C "$r" init -q; echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base
   echo mine > "$r/mine.txt"
   (cd "$r" && INTRUDED="$r/.intruded" PATH="$SHIM:$PATH" "$TMP/$1/aios-commit" --no-push -m "mine" -- mine.txt >"$r/.out" 2>&1); rc=$?
@@ -217,7 +217,7 @@ SHIMEOF
 chmod +x "$SSHIM/git"
 switch(){ switch_with "$SSHIM" "$1"; }
 switch_with(){ # $1 shim dir · $2 old|new → "rc main_has_mine other_has_mine ran"
-  local r rc; r=$(mktemp -d "$TMP/sw.XXXXXX")
+  local r rc; r=$(mktemp -d "$TMP/sw.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
   git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/main
   echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base; git -C "$r" branch other
   echo mine > "$r/mine.txt"
@@ -255,7 +255,7 @@ read -r RC ONMAIN ONOTHER RAN <<<"$(switch_with "$RSW" new)"
 # After such a switch, a bare push would publish the OTHER branch. Nothing is pushed, the marker
 # is written, and the message names the branch that holds the commit.
 pushswitch(){ # → "rc marker remote_has_mine named marker_after_second_run"
-  local r b rc out; r=$(mktemp -d "$TMP/ps.XXXXXX"); b="$r.remote"
+  local r b rc out; r=$(mktemp -d "$TMP/ps.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; b="$r.remote"
   git init -q --bare "$b"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/main
   git -C "$r" remote add origin "$b"
   echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base
@@ -275,7 +275,7 @@ read -r RC MK REMOTE NAMED MK2 <<<"$(pushswitch)"
 
 # Detached HEAD attached to a branch mid-run: the branch must not receive the commit.
 detached(){ # → "rc other_has_mine"
-  local r rc; r=$(mktemp -d "$TMP/dt.XXXXXX")
+  local r rc; r=$(mktemp -d "$TMP/dt.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
   git -C "$r" init -q; echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base
   git -C "$r" branch other; git -C "$r" checkout -q --detach
   echo mine > "$r/mine.txt"
@@ -298,7 +298,7 @@ exec "$REAL_GIT" "\$@"
 SHIMEOF
 chmod +x "$PSHIM/git"
 marker(){ # $1 old|new · $2 shim dir or "" · $3 setup hook or "" → "marker ahead rc c2 pushes"
-  local r b; r=$(mktemp -d "$TMP/mk.XXXXXX"); b="$r.remote"
+  local r b; r=$(mktemp -d "$TMP/mk.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; b="$r.remote"
   git init -q --bare "$b"
   git -C "$r" init -q; git -C "$r" checkout -q -b main 2>/dev/null || git -C "$r" symbolic-ref HEAD refs/heads/main
   git -C "$r" remote add origin "$b"
@@ -373,7 +373,7 @@ exec "$REAL_GIT" "\$@"
 SHIMEOF
 chmod +x "$BSHIM/git"
 barrier(){ # $1 old|new → "marker c3_unpushed barrier_ran"
-  local r b i; r=$(mktemp -d "$TMP/br.XXXXXX"); b="$r.remote"
+  local r b i; r=$(mktemp -d "$TMP/br.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; b="$r.remote"
   git init -q --bare "$b"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/main
   git -C "$r" remote add origin "$b"
   echo 0 > "$r/f"; git -C "$r" add f; git -C "$r" commit -qm c0; git -C "$r" push -q -u origin main >/dev/null 2>&1
@@ -391,7 +391,7 @@ read -r MK UNPUSHED RAN <<<"$(barrier new)"
 # The sweep at the top pushes a commit stranded by an earlier run. When this run then has
 # nothing of its own to commit, the settle right after the lock is taken is what clears it.
 sweep_only(){ # → "marker ahead rc"
-  local r b rc; r=$(mktemp -d "$TMP/sw2.XXXXXX"); b="$r.remote"
+  local r b rc; r=$(mktemp -d "$TMP/sw2.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; b="$r.remote"
   git init -q --bare "$b"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/main
   git -C "$r" remote add origin "$b"
   echo 0 > "$r/f"; git -C "$r" add f; git -C "$r" commit -qm c0; git -C "$r" push -q -u origin main >/dev/null 2>&1
@@ -415,7 +415,7 @@ exec "$REAL_GIT" "\$@"
 SHIMEOF
 chmod +x "$FSHIM/git"
 twobranch(){ # $1 "rename" or "" → "marker entries main_published"
-  local r b; r=$(mktemp -d "$TMP/tb.XXXXXX"); b="$r.remote"
+  local r b; r=$(mktemp -d "$TMP/tb.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; b="$r.remote"
   git init -q --bare "$b"; git -C "$r" init -q; git -C "$r" symbolic-ref HEAD refs/heads/main
   git -C "$r" remote add origin "$b"
   echo 0 > "$r/f"; git -C "$r" add f; git -C "$r" commit -qm c0; git -C "$r" push -q -u origin main >/dev/null 2>&1

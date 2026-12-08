@@ -2050,6 +2050,8 @@ jobs:
         run: bash tests/context-floor.test.sh
       - name: the floor is delivered at session start, compact and opt-out for routines
         run: bash tests/floor-at-start.test.sh
+      - name: the date and time hook reads the clock once, so its fields always agree
+        run: bash tests/inject-datetime.test.sh
       - name: the model-switch log records silent fallbacks and reports only what matters
         run: bash tests/model-switch-log.test.sh
       - name: clip copies paste-bound text intact (forced UTF-8, read-back verified)
@@ -2127,9 +2129,16 @@ jobs:
         # this lint is what keeps a new one from coming back.
         run: python3 tests/lint-file-self-locate.py
 
+      - name: every test's scratch folder is checked before anything is removed under it
+        # X=$(mktemp -d) leaves X empty when mktemp fails, and a later rm -rf "$X/..." becomes
+        # rm -rf "/...". The lint refuses an unguarded assignment outside set -e, and one behind
+        # local/export (which hide the failure); its own test proves it refuses each form. (#509)
+        run: python3 tests/lint-mktemp-guard.py && bash tests/lint-mktemp-guard.test.sh
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
+        # It also reads the Python a hooks/ document shows (```python blocks, python3 - <<'PY' heredocs). (#512)
         run: python3 tests/lint-text-encoding.py
 
       - name: hooks/.gitattributes alone gives every hook script an LF checkout (it ships to vaults)
@@ -2467,6 +2476,10 @@ jobs:
       - name: deletion announcements and the agent push guard under bash 3.2
         run: /bin/bash tests/mass-delete-force-push-guard.test.sh
 
+      - name: the date and time hook reads the clock once under BSD date (bash 3.2)
+        run: /bin/bash tests/inject-datetime.test.sh
+      - name: FORTRESS layers 1 and 3 against the real pfctl and sshd (bash 3.2)
+        run: /bin/bash tests/fortress-ladder.test.sh
       - name: install-wrappers regression under bash 3.2
         # The installer writes to a *stock* Mac's shell rc, which is exactly where 3.2 lives.
         run: /bin/bash tests/install-wrappers.test.sh
@@ -2902,7 +2915,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $errs = $null
           [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path .\hooks\aios-star-check.ps1), [ref]$null, [ref]$errs) | Out-Null
+            (Resolve-Path .\hooks\pipeline\aios-star-check.ps1), [ref]$null, [ref]$errs) | Out-Null
           if ($errs) {
             Write-Host "::error::aios-star-check.ps1 does not parse under Windows PowerShell 5.1:"
             $errs | ForEach-Object { Write-Host "  line $($_.Extent.StartLineNumber): $($_.Message)" }
@@ -2914,7 +2927,7 @@ jobs:
           # it. A tracker that does not exist means a prior decline would be invisible, which
           # must yield 'unknown' -- never 'unstarred', which would re-ask someone who declined.
           $env:AIOS_TRACKER = Join-Path $env:TEMP 'does-not-exist-star.aios-update'
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::verdict path must always exit 0, got $LASTEXITCODE"; exit 1 }
           if (($out -join ' ') -notmatch "verdict='unknown'") {
             Write-Host "::error::Missing tracker must yield verdict=unknown. Got: $($out -join ' | ')"
@@ -2924,7 +2937,7 @@ jobs:
 
           # An automated context must never produce an ask, whatever the API would say.
           $env:AIOS_STAR_ASK = 'never'
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if (($out -join ' ') -notmatch "verdict='unknown'") {
             Write-Host "::error::AIOS_STAR_ASK=never must yield unknown. Got: $($out -join ' | ')"
             exit 1
@@ -2936,7 +2949,7 @@ jobs:
           $t = Join-Path $env:TEMP 'star-tracker.aios-update'
           Set-Content -Path $t -Value @('repo=x','hash=abc123','synced=2026-01-01') -Encoding UTF8
           $env:AIOS_TRACKER = $t
-          & .\hooks\aios-star-check.ps1 -Decline | Out-Null
+          & .\hooks\pipeline\aios-star-check.ps1 -Decline | Out-Null
           $c = Get-Content $t
           if (-not ($c | Where-Object { $_ -match '^star-ask=declined' })) {
             Write-Host "::error::-Decline did not record star-ask="; exit 1
@@ -2944,7 +2957,7 @@ jobs:
           if (-not ($c | Where-Object { $_ -eq 'hash=abc123' })) {
             Write-Host "::error::-Decline disturbed hash= -- /aios:update owns that field alone"; exit 1
           }
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if (($out -join ' ') -notmatch "verdict='declined'") {
             Write-Host "::error::A recorded decline must yield verdict=declined. Got: $($out -join ' | ')"
             exit 1

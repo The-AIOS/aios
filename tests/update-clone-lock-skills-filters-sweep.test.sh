@@ -19,36 +19,90 @@ ok(){ PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
 sk(){ SKIP=$((SKIP+1)); printf '  skip  %s\n' "$1"; }
 have(){ [ "$1" = "$2" ] && ok "$3" || no "$3" "got [$1], wanted [$2]"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/ucl.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/ucl.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 printf '/aios:update — clone lock, whole-folder skill compare, anchored filters, two-shape sweep\n'
 
 # ---------------------------------------------------------------------------
 # 1. clone lock — the block from Step 1, with the /tmp path redirected into $TMP
 # ---------------------------------------------------------------------------
-LOCKBLOCK=$(awk '/^LOCK=\/tmp\/aios-update-check.lock$/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC" | sed "s#/tmp/aios-update-check.lock#$TMP/lock#")
+# The block runs with HOME inside $TMP, so its clone and lock land in the fixture's ~/aios/.aios-run/.
+LOCKBLOCK=$(awk '/^CLONE="[$]HOME\/aios\/[.]aios-run\/update-check"; LOCK="[$]CLONE.lock"$/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC")
+mkdir -p "$TMP/home/aios"; LK="$TMP/home/aios/.aios-run/update-check.lock"
 [ -n "$LOCKBLOCK" ] && ok "1-. lock block extracted from Step 1" || no "1-. could not extract the lock block"
-run_lock(){ ( eval "$LOCKBLOCK" ) 2>"$TMP/err"; echo "rc=$?"; }
+run_lock(){ ( HOME="$TMP/home"; eval "$LOCKBLOCK" ) 2>"$TMP/err"; echo "rc=$?"; }
 have "$(run_lock)" "rc=0" "1a. no lock → acquired (rc 0)"
-[ -d "$TMP/lock" ] && ok "1b. …and the lock directory exists (its mtime is the start time)" || no "1b. lock directory missing"
+[ -d "$LK" ] && ok "1b. …and the lock directory exists (its mtime is the start time)" || no "1b. lock directory missing"
 have "$(run_lock)" "rc=1" "1c. a fresh lock held by another run → refused (rc 1)"
 grep -q 'another /aios:update holds' "$TMP/err" && ok "1d. …with a message that names the other run" || no "1d. refusal message missing" "$(cat "$TMP/err")"
 grep -q 'do NOT run Step 7' "$TMP/err" && ok "1e. …and tells this run not to clean up what it never owned" || no "1e. refusal message does not forbid the cleanup"
 # the race the timestamp-file design had: peer just ran mkdir, has not written anything yet →
 # with the directory's own mtime as the clock there is nothing missing to misread as stale
-rm -rf "$TMP/lock"; mkdir "$TMP/lock"
+rm -rf "$LK"; mkdir "$LK"
 have "$(run_lock)" "rc=1" "1f. a peer's lock with NO contents at all is still a fresh lock → refused"
-mkdir -p "$TMP/lock/owner-a"; touch -t 200001010000 "$TMP/lock"
+mkdir -p "$LK/owner-a"; touch -t 200001010000 "$LK"
 have "$(run_lock)" "rc=0" "1g. a lock older than 30 min is RECLAIMED (unattended /today runs must not wedge on a crash) → acquired"
 grep -q 'reclaimed a stale' "$TMP/err" && ok "1h. …and the reclaim is reported, not silent" || no "1h. stale reclaim not reported" "$(cat "$TMP/err")"
-[ -d "$TMP/lock" ] && [ ! -d "$TMP/lock/owner-a" ] && ok "1h'. …the lock now belongs to this run (the stale one's contents are gone)" || no "1h'. lock not re-acquired cleanly"
+[ -d "$LK" ] && [ ! -d "$LK/owner-a" ] && ok "1h'. …the lock now belongs to this run (the stale one's contents are gone)" || no "1h'. lock not re-acquired cleanly"
 # two runs that both judge it stale: the atomic mv lets exactly one through
-rm -rf "$TMP/lock"; mkdir "$TMP/lock"; touch -t 200001010000 "$TMP/lock"
+rm -rf "$LK"; mkdir "$LK"; touch -t 200001010000 "$LK"
 ( run_lock > "$TMP/r1" ) & ( run_lock > "$TMP/r2" ) & wait
 wins=$(cat "$TMP/r1" "$TMP/r2" | grep -c 'rc=0')
 have "$wins" "1" "1l. two runs racing for one stale lock → exactly one acquires it"
-grep -qF 'Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock`' "$SPEC" && ok "1i. spec: Step 7's own cleanup line releases the lock with the clone" || no "1i. spec: Step 7's cleanup line does not release the lock" "a model following Step 7 leaves the lock behind"
+grep -qF 'Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"`' "$SPEC" && ok "1i. spec: Step 7's own cleanup line releases the lock with the clone" || no "1i. spec: Step 7's cleanup line does not release the lock" "a model following Step 7 leaves the lock behind"
 grep -q "except when Step 1's lock refused this run" "$SPEC" && ok "1j. spec: Step 7's cleanup is withheld from a refused run" || no "1j. spec: a refused run would still clean up"
+# The clone itself: under the operator's own ~/aios/.aios-run/, and every step of it must succeed.
+# The shared /tmp path may be named only where an older spec's clone is READ (Step 1.5's switch block) or
+# removed (Step 7's line for a switched run); never as this spec's clone or lock.
+if grep -nE '(^|[^_A-Z])(CLONE|LOCK)="/tmp/|git clone[^#]*/tmp/' "$SPEC" >/dev/null; then no "1m. spec: a clone or lock path in the shared /tmp is still this spec's"; else ok "1m. spec: no clone or lock of its own in the shared /tmp"; fi
+tmpnames=$(grep -c '/tmp/aios-update-check' "$SPEC"); tmpok=$(grep -cE '^CLONE="[$]HOME/aios/[.]aios-run/update-check"; OLD_CLONE="/tmp/aios-update-check"$|^\*\*A run that switched from an older spec\*\*' "$SPEC")
+have "$tmpnames" "$tmpok" "1m'. spec: /tmp/aios-update-check is named only in the switch block and its Step 7 cleanup"
+CLONEBLOCK=$(awk '/^\( set -e$/{f=1} f{print} f&&/^\) \|\| \{ echo "FATAL: the clone into/{exit}' "$SPEC")
+[ -n "$CLONEBLOCK" ] && ok "1n. the clone block extracted from Step 1" || no "1n. could not extract the clone block"
+SRC="$TMP/src"; git init -q "$SRC" && git -C "$SRC" -c user.email=t@t -c user.name=t commit -q --allow-empty -m i
+run_clone(){ ( HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone "$SRC")" "rc=0" "1o. a good clone: rc 0"
+[ "$(git -C "$TMP/home/aios/.aios-run/update-check" remote get-url origin 2>/dev/null)" = "$SRC" ] && ok "1p. …into ~/aios/.aios-run/update-check, origin = clone_url" || no "1p. clone not where the spec says"
+have "$(run_clone "$TMP/no-such-repo")" "rc=1" "1q. a clone that fails: rc 1, nothing goes on to read"
+grep -q 'FATAL: the clone into' "$TMP/cout" && ok "1r. …and says so" || no "1r. no FATAL for a failed clone" "$(cat "$TMP/cout")"
+# The origin check: a clone whose origin is not clone_url is never read (a git that rewrites it after
+# cloning stands in for any way the two could differ) ...
+mkdir -p "$TMP/shim"; REALGIT=$(command -v git)
+# The shim rewrites origin ONLY in a clone inside this fixture. An empty or outside target would make
+# `git -C` act on the current directory, the repository under test, whose origin is shared by every
+# worktree; so anything outside $TMP is refused, and the repository's origin is checked before and after.
+ROOT_ORIGIN_BEFORE=$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)
+cat > "$TMP/shim/git" <<SHIM
+#!/bin/sh
+"$REALGIT" "\$@" || exit \$?
+if [ "\$1" = clone ]; then
+  for a in "\$@"; do dest="\$a"; done   # the clone's directory is its last argument, whatever came before
+  case "\$dest" in
+    "$TMP"/*) "$REALGIT" -C "\$dest" remote set-url origin https://example.invalid/other.git ;;
+    *) echo "shim: refusing to touch '\$dest'" >&2; exit 97 ;;
+  esac
+fi
+exit 0
+SHIM
+chmod +x "$TMP/shim/git"
+run_clone_shim(){ ( cd "$TMP" || exit 1; PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_shim "$SRC")" "rc=1" "1t. a clone whose origin is not clone_url: rc 1"
+grep -q "the clone's origin is https://example.invalid/other.git, not" "$TMP/cout" && ok "1u. …naming both" || no "1u. no origin FATAL" "$(cat "$TMP/cout")"
+# ... and an operator's url.*.insteadOf rule (forcing SSH, say) is not read as a different origin.
+printf '[url "%s/"]
+	insteadOf = https://example.invalid/
+' "$TMP" > "$TMP/gitconfig"
+git init -q --bare "$TMP/aios.git" && git -C "$SRC" push -q "$TMP/aios.git" HEAD:refs/heads/main 2>/dev/null
+run_clone_rw(){ ( GIT_CONFIG_GLOBAL="$TMP/gitconfig"; export GIT_CONFIG_GLOBAL; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_rw "https://example.invalid/aios.git")" "rc=0" "1v. with an insteadOf rule rewriting clone_url: the clone passes the origin check"
+[ "$(git -C "$ROOT" config --get remote.origin.url 2>/dev/null)" = "$ROOT_ORIGIN_BEFORE" ] && ok "1w. the repository under test keeps its own origin" || no "1w. the test changed the repository's origin" "restore it: git remote set-url origin <your URL>"
+if [ "$(id -u)" != 0 ]; then
+  P2="$TMP/home/aios/.aios-run/update-check"; mkdir -p "$P2/x/y"; chmod 500 "$P2/x"
+  have "$(run_clone "$SRC")" "rc=1" "1s. an old tree that cannot be removed: rc 1, never read as this run's clone"
+  chmod 700 "$P2/x"
+else
+  sk "1s. running as root: a tree root cannot remove is not set up"
+fi
 rm -rf "$TMP/lock"
 
 # ---------------------------------------------------------------------------
@@ -125,6 +179,54 @@ old_sweep(){ find "$H/aios" -maxdepth 1 -type d ! -name '.*' -print | while IFS=
 done; }
 oldout=$(old_sweep | grep -c .)
 have "$oldout" "1" "4o. OLD sweep finds only the space-joined one (the defect, reproduced)"
+
+# ---------------------------------------------------------------------------
+# 5. a run that switched to this spec from one that cloned into /tmp (#527)
+# ---------------------------------------------------------------------------
+# Step 2.5 starts a switched run again at Step 1.5; the older steps' clone was in /tmp. The blocks run
+# with that path redirected into the fixture.
+SW="$TMP/sw"; mkdir -p "$SW/home/aios"; OLDC="$SW/oldclone"
+SWA=$(awk '/^# SWITCHED FROM AN OLDER SPEC/{f=1} f{print} f&&/^fi$/{exit}' "$SPEC" | sed "s#/tmp/aios-update-check#$OLDC#g")
+SWB=$(awk '/^CLONE="[$]HOME\/aios\/[.]aios-run\/update-check"; P="[$]HOME\/aios\/[.]aios-run\/update-switched-from"; S="\{stored_hash\}"$/{f=1} f{print} f&&/^  \|\| \{ echo "FATAL: the new clone/{exit}' "$SPEC")
+[ -n "$SWA" ] && ok "5-. switch block extracted from Step 1.5" || no "5-. could not extract the switch block"
+[ -n "$SWB" ] && ok "5-. pin block extracted from Step 1.5" || no "5-. could not extract the pin block"
+R5="$TMP/r5"; git init -q "$R5"
+git -C "$R5" -c user.email=t@t -c user.name=t commit -q --allow-empty -m one; C1=$(git -C "$R5" rev-parse HEAD)
+git clone -q "$R5" "$OLDC"
+git -C "$R5" -c user.email=t@t -c user.name=t commit -q --allow-empty -m two; C2=$(git -C "$R5" rev-parse HEAD)
+run_sw(){ ( HOME="$SW/home"; eval "$(printf '%s\n' "$1" | sed "s/{stored_hash}/${2:-initial}/g")" ) >"$TMP/swout" 2>&1; echo "rc=$?"; }
+NEWC="$SW/home/aios/.aios-run/update-check"; PF="$SW/home/aios/.aios-run/update-switched-from"
+have "$(run_sw "$SWA")" "rc=0" "5a. old clone only: rc 0"
+grep -q '^SWITCHED' "$TMP/swout" && ok "5b. …says SWITCHED" || no "5b. no SWITCHED line" "$(cat "$TMP/swout")"
+have "$(cat "$PF" 2>/dev/null)" "$C1" "5c. …and records the commit the older steps cloned"
+git clone -q "$R5" "$NEWC"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C2" "5d. (canonical moved on since: the new clone is one commit ahead)"
+have "$(run_sw "$SWB" "$C2")" "rc=1" "5e'. a recorded commit OLDER than the vault's stored hash (a downgrade): rc 1"
+grep -q 'older than this vault' "$TMP/swout" && ok "5e''. …and says so" || no "5e''. no FATAL for a downgrade" "$(cat "$TMP/swout")"
+have "$(run_sw "$SWB" "$C1")" "rc=0" "5e. the pin block (stored hash = the recorded commit's own ancestry): rc 0"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C1" "5f. …the clone is held at the commit Step 2.4 asked about"
+git -C "$NEWC" checkout -q --detach "$C2"
+have "$(run_sw "$SWB" initial)" "rc=0" "5f'. a tracker with no baseline (hash=initial): the pin still holds"
+have "$(git -C "$NEWC" rev-parse HEAD)" "$C1" "5f''. …at the recorded commit"
+rm -f "$PF"; have "$(run_sw "$SWA")" "rc=0" "5g. a clone already in place: rc 0"
+grep -q '^clone in place' "$TMP/swout" && [ ! -f "$PF" ] && ok "5h. …nothing switched, nothing recorded" || no "5h. a run with its own clone was treated as switched" "$(cat "$TMP/swout")"
+printf '%s\n' 0000000000000000000000000000000000000000 > "$PF"
+have "$(run_sw "$SWB")" "rc=1" "5i. a commit the new clone does not hold: rc 1"
+grep -q 'FATAL: the new clone does not hold' "$TMP/swout" && ok "5j. …and says so" || no "5j. no FATAL" "$(cat "$TMP/swout")"
+# Step 7's line for a switched run, with the /tmp paths redirected
+S7=$(grep -E '^\*\*A run that switched from an older spec\*\*' "$SPEC" | sed -E 's/.*so the same cleanup removes them: `//; s/`\.$//' | sed "s#/tmp/aios-update-check#$OLDC#g")
+# Never eval a line that could reach the real /tmp clone: it must name the fixture's path and no /tmp path.
+# The fixture itself may live under /tmp (TMPDIR unset, as on Linux), so look for /tmp only in what is
+# left once the fixture's path is taken out.
+rest=${S7//"$OLDC"/}
+case "$S7" in *"$OLDC"*) case "$rest" in */tmp/*) S7="" ;; esac ;; *) S7="" ;; esac
+[ -n "$S7" ] && ok "5k-. Step 7's line, redirected, names only the fixture's path" || no "5k-. Step 7's line could not be redirected into the fixture; not run"
+mkdir -p "$OLDC.lock"; : > "$PF"
+( HOME="$SW/home"; eval "$S7" )
+[ ! -e "$OLDC" ] && [ ! -e "$OLDC.lock" ] && [ ! -e "$PF" ] && ok "5k. Step 7: a switched run removes the older clone, its lock and the marker" || no "5k. Step 7 left the older clone or lock" "$(ls -d "$OLDC"* "$PF" 2>&1)"
+git clone -q "$R5" "$OLDC"; mkdir -p "$OLDC.lock"
+( HOME="$SW/home"; eval "$S7" )
+[ -d "$OLDC" ] && [ -d "$OLDC.lock" ] && ok "5l. Step 7: a run that did not switch leaves /tmp alone" || no "5l. Step 7 removed /tmp without the marker"
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ] || exit 1

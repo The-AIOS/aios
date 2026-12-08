@@ -246,9 +246,10 @@ def signature(cmd):
     return cmd
 
 
-# #309 grouped hooks/ by domain. A hook registered at the old top-level path still runs this release
-# (a forwarding stub sits there), but the stubs go in the next one, so the old path is rewritten now,
-# keeping the operator's own interpreter, quoting and root: only the path segment changes.
+# #309 grouped hooks/ by domain, and v0.8.24 removed the forwarding files left at the old top-level
+# paths (#330). A hook still registered at an old path would be skipped by its [ ! -f ] guard with
+# nothing said, so the old path is rewritten, keeping the operator's own interpreter, quoting and
+# root: only the path segment changes.
 MOVED = {"inject-datetime.sh": "context", "inject-datetime.ps1": "context", "provenance.py": "context",
          "bus_log.py": "context", "floor-at-start.py": "context", "guard-venture-mount.py": "context",
          "model-switch-log.py": "pipeline", "suggest-agent-hint.py": "agents"}

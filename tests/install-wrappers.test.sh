@@ -31,7 +31,7 @@ eval "$FN"
 
 # detect_primary_session reads $HOME/aios/USER.md — point HOME at a throwaway per case.
 run_with_identity() { # $1 = the raw cell to put in the Identity table's Name column
-  local tmp; tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+  local tmp; tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
   printf '## Identity\n\n| Name | Role |\n|------|------|\n| %s | primary |\n\n## Settings\n' "$1" > "$tmp/aios/USER.md"
   ( HOME="$tmp" detect_primary_session ) 2>/dev/null
   rm -rf "$tmp"
@@ -56,28 +56,28 @@ done
 echo "── the fallback announces itself (silent substitution is the bug, not the fallback) ──"
 # Use a name that SURVIVES the parser but FAILS the validator. An emphasis row is skipped upstream
 # as an example, so nothing is ever rejected there — and silence is correct in that case.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| my name | primary |\n' > "$tmp/aios/USER.md"
 msg=$( { HOME="$tmp" detect_primary_session >/dev/null; } 2>&1 )
 rm -rf "$tmp"
 echo "$msg" | grep 'using "aios"' >/dev/null && ok "rejection is reported on stderr" || no "fell back SILENTLY — the operator can only notice by missing their function"
 
 echo "── but an EXAMPLE row is skipped upstream, so it must NOT announce a rejection ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | EXAMPLE |\n' > "$tmp/aios/USER.md"
 msg=$( { HOME="$tmp" detect_primary_session >/dev/null; } 2>&1 )
 rm -rf "$tmp"
 [ -z "$msg" ] && ok "example row → silent fallback (nothing was rejected)" || no "announced a rejection that never happened: $msg"
 
 echo "── the announcement must not corrupt the return value (stdout is the name) ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | primary |\n' > "$tmp/aios/USER.md"
 out=$( HOME="$tmp" detect_primary_session 2>/dev/null )
 rm -rf "$tmp"
 [ "$out" = "aios" ] && ok "stdout is exactly 'aios', message went to stderr" || no "stdout polluted: '$out'"
 
 echo "── example rows are skipped, real rows below them win ──"
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 printf '## Identity\n\n| Name | Role |\n|------|------|\n| *buddy* | EXAMPLE |\n| `ALI` | primary |\n' > "$tmp/aios/USER.md"
 out=$( HOME="$tmp" detect_primary_session 2>/dev/null )
 rm -rf "$tmp"
@@ -86,13 +86,14 @@ rm -rf "$tmp"
 echo ""
 echo "── --effort / --advisor reach the claude command line (and nothing when omitted) ──"
 # The REAL spawn + launcher functions against a stand-in claude that records its arguments.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios" "$tmp/bin"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios" "$tmp/bin"
 # It also copies any --settings file it is handed: the launcher deletes that file when the session
 # ends, so reading it after spawn returns would find nothing.
 cat > "$tmp/bin/claude" <<STUB
 #!/bin/sh
 printf "%s\\n" "\$@" > "$tmp/args"
 prev=""; for a in "\$@"; do [ "\$prev" = "--settings" ] && cat "\$a" > "$tmp/settings" && printf "%s" "\$a" > "$tmp/settings-path"; prev="\$a"; done
+printf "%s" "\$prev" > "$tmp/lastarg"   # the prompt, byte for byte (args above is one line per argument)
 exit 0
 STUB
 chmod +x "$tmp/bin/claude"
@@ -115,19 +116,28 @@ out=$( env -u CLAUDECODE CLAUDE_ADVISOR_MODEL='x","permissions":{"allow":["Bash"
 ls "$tmp"/aios-advisor-* >/dev/null 2>&1 && no "a refused advisor still left a settings file" || ok "no advisor settings file left in TMPDIR"
 rm -f "$tmp/args"; runspawn worker "task"
 grep -x -- '--effort\|--settings' "$tmp/args" >/dev/null 2>&1 && no "a spawn without the flags passed --effort or --settings" || ok "without the flags, no --effort and no --settings (byte-identical to before)"
-# --add-dir (#231): under blockReadsOutsideWorkingDirectories a worker cannot read outside its
-# working folders, and its task lives under the run dir. The task gets its OWN handoff folder and
-# only that folder is granted: the whole run dir would expose every other session's task and the
-# launchers the surfaces execute. A folder given to spawn passes through, once.
+# The task (#231, The-AIOS/aios-app#212): it is written to its OWN private handoff folder, and the
+# launcher's shell reads that file into the prompt, so the session is granted no folder for it.
+# Claude Code asks whether to trust every folder it has not seen, and a worker opened where nobody
+# is watching sat on that question with no session registered. Only a task over 100 KB keeps the
+# old way (Linux caps one argument at 128 KiB): its "Read" line, and --add-dir on that ONE folder,
+# never the run dir. A folder given to spawn passes through, once.
 RUN="$tmp/.aios/run"; adds(){ grep -A1 -x -- '--add-dir' "$tmp/args" 2>/dev/null | grep -v -x -- '--add-dir\|--'; }
-H=$(adds | grep "^$RUN/handoff-[0-9a-f]\{16\}$")
-[ -n "$H" ] && [ "$(adds | grep -c .)" = 1 ] && ok "a spawn with a task passes --add-dir for ONE handoff folder" || no "the grant is not one handoff folder" "$(adds | tr '\n' ' ')"
-adds | grep -q -x "$RUN" && no "the whole run dir was granted" || ok "the run dir itself is never granted"
-[ -f "$H/aios-spawn-task-worker.md" ] && ok "the handoff folder holds the worker's task file" || no "no task file in the handoff folder" "$(ls -la "$H" 2>&1)"
+TF=$(ls "$RUN"/handoff-*/aios-spawn-task-worker.md 2>/dev/null | head -1); H=$(dirname "$TF")
+[ -z "$(adds)" ] && ok "a spawn with a task grants no folder, so nothing raises the trust question" || no "a spawn with a task still grants" "$(adds | tr '\n' ' ')"
+[ -n "$TF" ] && [ "$(cat "$tmp/lastarg")" = "$(cat "$TF")" ] && ok "the session's prompt is the task file's text, not a pointer to it" || no "the prompt is not the task file's text" "$(head -c 120 "$tmp/lastarg")"
+case "$(cat "$tmp/lastarg")" in *"
+task") ok "the task itself ends the prompt, after the preamble" ;; *) no "the task is not at the end of the prompt" ;; esac
+case "$H" in "$RUN"/handoff-????????????????) ok "the task file sits in its own handoff folder" ;; *) no "no task file in a handoff folder" "$(ls -la "$RUN" 2>&1)" ;; esac
 HM=$(stat -c '%a' "$H" 2>/dev/null || stat -f '%Lp' "$H" 2>/dev/null); [ "$HM" = 700 ] && ok "the handoff folder is mode 700" || no "handoff folder mode $HM"
+rm -f "$tmp/args"; runspawn worker "$(head -c 100001 /dev/zero | tr '\0' 'x')"
+H=$(adds | grep "^$RUN/handoff-[0-9a-f]\{16\}$")
+[ -n "$H" ] && [ "$(adds | grep -c .)" = 1 ] && ok "a task over 100 KB keeps --add-dir for ONE handoff folder" || no "the oversized task's grant is not one handoff folder" "$(adds | tr '\n' ' ')"
+case "$(cat "$tmp/lastarg")" in "Read $H/aios-spawn-task-worker.md and follow the instructions inside.") ok "a task over 100 KB is still handed over as a Read line" ;; *) no "the oversized task's prompt is wrong" "$(head -c 120 "$tmp/lastarg")" ;; esac
+adds | grep -q -x "$RUN" && no "the whole run dir was granted" || ok "the run dir itself is never granted"
 NXT=$(grep -A2 -x -- '--add-dir' "$tmp/args" | sed -n 3p); case "$NXT" in --*) ok "--add-dir is followed by a flag, so the prompt is never read as a folder" ;; *) no "--add-dir is followed by '$NXT'" "the flag takes several values; a prompt after it is read as a directory" ;; esac
 rm -f "$tmp/args"; mkdir -p "$tmp/extra"; runspawn --add-dir "$tmp/extra" worker "task"
-adds | grep -q -x "$tmp/extra" && [ "$(adds | grep -c .)" = 2 ] && ok "a given --add-dir reaches claude beside the handoff folder" || no "a given --add-dir was lost" "$(adds | tr '\n' ' ')"
+adds | grep -q -x "$tmp/extra" && [ "$(adds | grep -c .)" = 1 ] && ok "a given --add-dir reaches claude, and alone" || no "a given --add-dir was lost, or a handoff folder came with it" "$(adds | tr '\n' ' ')"
 rm -f "$tmp/args"; runspawn --add-dir "$tmp/extra" --add-dir "$tmp/extra" worker "task"
 [ "$(adds | grep -c -x "$tmp/extra")" = 1 ] && ok "a folder given twice arrives once" || no "a given folder was passed twice"
 mkdir -p "$RUN/handoff-0000000000000000"; touch -t 202001010000 "$RUN/handoff-0000000000000000"
@@ -140,6 +150,37 @@ grep -q "\$_.Name -match '^handoff-\[0-9a-f\]{16}\$'" "$(dirname "$SRC")/install
 rm -f "$tmp/args"
 env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn primary ""' _ "$FNS" >/dev/null 2>&1
 [ -f "$tmp/args" ] && [ -z "$(adds)" ] && ok "a launch with no prompt file adds no --add-dir" || no "a plain launch got --add-dir" "$(adds | tr '\n' ' ')"
+# The text arrives exactly as written, through the shells the launcher runs in: bash (3.2 on macOS
+# too) and the operator's zsh, where a `cat` alias would otherwise rewrite it.
+NASTY=$(printf '%s\n' "it's a \"quoted\" word, a backslash \\ and a trailing one \\" '$HOME `uname` $(whoami) ${USER} %PATH% !! stay literal' '* ? [abc] ~ globs stay literal' "$(printf '\tTAB and a CR\r inside')" '-a leading dash' 'unicode: ñandú, 東京, 🙂')
+# A file whose text starts with a dash is never the prompt: claude would parse it as an option.
+HF="$RUN/handoff-2222222222222222"; mkdir -p -m 700 "$HF"; printf -- '--permission-mode=bypassPermissions\nthen the task\n' > "$HF/aios-spawn-task-dash.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn dash "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-dash.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-dash.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "a task file that starts with a dash keeps the Read line and its one-folder grant" || no "a leading-dash task reached claude as an argument" "$(head -c 120 "$tmp/lastarg" 2>/dev/null)"
+! grep -q -x -- '--permission-mode=bypassPermissions' "$tmp/args" 2>/dev/null && ok "no line of a task ever reaches claude as its own option" || no "a task line reached claude as an option"
+rm -rf "$HF"
+# Only a regular, non-empty file is read into the prompt. A symlink planted in a handoff folder would
+# otherwise put whatever it points at in front of the session as the task, and an empty file would
+# start the session with no task at all; both keep the Read line and its one-folder grant.
+HF="$RUN/handoff-3333333333333333"; mkdir -p -m 700 "$HF"; printf 'SECRET-ELSEWHERE\n' > "$tmp/elsewhere.txt"; ln -s "$tmp/elsewhere.txt" "$HF/aios-spawn-task-link.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn link "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-link.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-link.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "a task file that is a symlink is never read into the prompt: the Read line and its grant stay" || no "a symlinked task file was read into the prompt" "$(head -c 120 "$tmp/lastarg" 2>/dev/null)"
+rm -rf "$HF" "$tmp/elsewhere.txt"
+HF="$RUN/handoff-4444444444444444"; mkdir -p -m 700 "$HF"; : > "$HF/aios-spawn-task-empty.md"; rm -f "$tmp/args" "$tmp/lastarg"
+env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn empty "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-empty.md" >/dev/null 2>&1
+[ "$(cat "$tmp/lastarg" 2>/dev/null)" = "Read $HF/aios-spawn-task-empty.md and follow the instructions inside." ] && [ "$(adds)" = "$HF" ] \
+  && ok "an empty task file keeps the Read line, so the session never starts with an empty prompt" || no "an empty task file became an empty prompt" "[$(head -c 120 "$tmp/lastarg" 2>/dev/null)]"
+rm -rf "$HF"
+for sh in /bin/bash bash zsh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  HF="$RUN/handoff-1111111111111111"; mkdir -p -m 700 "$HF"; printf '%s\n\n' "$NASTY" > "$HF/aios-spawn-task-rt.md"; rm -f "$tmp/args" "$tmp/lastarg"
+  env -u CLAUDECODE -u CLAUDE_ADD_DIRS HOME="$tmp" PATH="$tmp/bin:$PATH" "$sh" -c 'alias cat="echo HIJACKED" 2>/dev/null; eval "$1"; _claude_with_respawn rt "Read $2 and follow the instructions inside."' _ "$FNS" "$HF/aios-spawn-task-rt.md" >/dev/null 2>&1
+  [ "$(cat "$tmp/lastarg" 2>/dev/null)" = "$NASTY" ] && [ -z "$(adds)" ] && ok "$sh: the task arrives byte for byte (only trailing newlines dropped), and no folder is granted" \
+    || no "$sh: the task was changed on its way to claude" "$(head -c 160 "$tmp/lastarg" 2>/dev/null)"
+  rm -rf "$HF"
+done
 # --inherit-model (The-AIOS/aios-app#230): a surface that takes a request naming neither a tier nor
 # a model must start what the other surface starts, and the App starts a plain `claude`: no --model,
 # so the operator's saved model. The launcher otherwise ALWAYS passes --model (its pin), so without
@@ -198,7 +239,7 @@ echo "── --profile: an unknown profile fails in spawn(), before any launcher
 # the full default MCP set (which would read as the flag being ignored). Extract only the
 # functions the refusal path needs — the installer wraps them in a heredoc, so a line-range
 # grab would drag the installer's own machinery in with them.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios"
 FNS=$( for f in _aios_run_dir _spawn_adj_animal spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 out=$( HOME="$tmp" bash -c 'eval "$1"; spawn --profile nope worker "task"' _ "$FNS" 2>&1 ); rc=$?
 [ "$rc" != "0" ] && ok "unknown --profile → non-zero exit" || no "unknown --profile exited 0 (a worker would have opened with the default MCP set)"
@@ -215,7 +256,7 @@ echo "── spawn/swap scratch files live in a private per-user dir, never at f
 # launcher, the AppleScript, the pasted launch command) or followed as instructions (the task file,
 # the resume prompt) as this user. The files now go to ~/.aios/run (0700, ours); these cases assert
 # the move AND that a hostile run dir is refused rather than silently replaced by /tmp.
-tmp=$(mktemp -d); mkdir -p "$tmp/bin" "$tmp/aios"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/bin" "$tmp/aios"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
 FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _spawn_advisor_block _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 probe="privdir-$$"
@@ -227,7 +268,7 @@ mode=$(stat -c '%a' "$tmp/.aios/run" 2>/dev/null || stat -f '%Lp' "$tmp/.aios/ru
 [ "$mode" = "700" ] && ok "the run dir is mode 700" || no "run dir mode is $mode, not 700"
 grep -q "$PT" "$tmp/.aios/run/spawn-launch-$probe.sh" && ok "the launcher points the worker at the private task file" || no "launcher does not reference the private task file"
 # Control: a run dir that is a symlink (pointing anywhere — here at a world-writable place) is refused.
-tmp2=$(mktemp -d); mkdir -p "$tmp2/.aios" "$tmp2/elsewhere" "$tmp2/bin"; cp "$tmp/bin/claude" "$tmp2/bin/"; ln -s "$tmp2/elsewhere" "$tmp2/.aios/run"
+tmp2=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp2/.aios" "$tmp2/elsewhere" "$tmp2/bin"; cp "$tmp/bin/claude" "$tmp2/bin/"; ln -s "$tmp2/elsewhere" "$tmp2/.aios/run"
 out=$( env -u CLAUDECODE -u AIOS_GLASS_TERM HOME="$tmp2" TMPDIR="$tmp2" PATH="$tmp2/bin:$PATH" bash -c 'eval "$1"; spawn "$2" task' _ "$FNS" "$probe" 2>&1 ); rc=$?
 [ "$rc" != 0 ] && [ -z "$(ls -A "$tmp2/elsewhere")" ] && ok "control: a symlinked run dir is refused and nothing is written through it" || no "symlinked run dir accepted (rc=$rc)" "$out"
 [ ! -e "/tmp/spawn-task-$probe.md" ] && ok "control: refusal does not fall back to /tmp" || no "refusal fell back to /tmp"
@@ -286,7 +327,7 @@ print(m.swap_mode(1, env({"CLAUDE_RESPAWN_CAPABLE": "1", "CLAUDE_RESPAWN_PROTOCO
 # itself (read -t 60 returns at once on a closed stdin here, standing in for the 60s timeout).
 # _resume.main() runs for real against it, with only the OS-facing edges stubbed: the process env
 # is read from a file the stand-in claude writes (ps -E is macOS-only), and no tab is opened.
-t3=$(mktemp -d); mkdir -p "$t3/bin" "$t3/aios" "$t3/.aios" "$t3/elsewhere" "$t3/sessions"; ln -s "$t3/elsewhere" "$t3/.aios/run"
+t3=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$t3/bin" "$t3/aios" "$t3/.aios" "$t3/elsewhere" "$t3/sessions"; ln -s "$t3/elsewhere" "$t3/.aios/run"
 cat > "$t3/bin/claude" <<STUB
 #!/bin/sh
 echo start >> "$t3/starts"
@@ -383,7 +424,7 @@ echo "── a flag given LAST with no value fails fast (it used to spin the arg
 FNS=$( for f in _aios_run_dir _spawn_adj_animal spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 # A stub claude and no CLAUDECODE: if a guard ever regresses, the spawn runs in place against the
 # stub instead of opening a real terminal or a real session.
-tmp=$(mktemp -d); mkdir -p "$tmp/aios" "$tmp/bin"; printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
+tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios" "$tmp/bin"; printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
 for sh in bash zsh; do
   command -v "$sh" >/dev/null 2>&1 || { echo "  (skip: $sh not installed)"; continue; }
   for flag in --tier --model --profile --effort --advisor; do
@@ -403,7 +444,7 @@ rm -rf "$tmp"
 
 
 # An alias of the same name made `claude-switch() {` a parse error, and nothing after it loaded.
-_al="$(mktemp -d)"
+_al="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 { printf "alias claude-switch='echo old'\nalias claude-whoami='echo old'\n"
   sed -n '/^# Account commands\./,/^claude-switch()/p' hooks/claude-identity/install-wrappers.sh
   printf 'echo AFTER-OK\n'; } > "$_al/rc"

@@ -15,7 +15,7 @@ PYBIN=""; for c in python3 python "py -3"; do if $c -c 'import sys' >/dev/null 2
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; return 0; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 V="$T/vault-root"; C="$V/vault/00 - notes/context"
 mkdir -p "$C/declared" "$C/observed" "$V/hooks/context"
 cp "$ROOT/hooks/context/context-floor.py" "$ROOT/hooks/context/floor-at-start.py" "$V/hooks/context/"

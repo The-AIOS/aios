@@ -8,7 +8,7 @@ P="$ROOT/hooks/pipeline/vault-backup.sh"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
-T=$(mktemp -d "${TMPDIR:-/tmp}/vbk.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/vbk.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 G(){ git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 mkdir -p "$T/bin"
 # The stand-in gh: `gh api repos/<slug> -q .private` answers from GH_PRIVATE (true|false), or fails.
