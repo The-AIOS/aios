@@ -357,6 +357,21 @@ for stale in 'permits outbound DNS, HTTP, and HTTPS' 'outbound web ports'; do
   printf '%s' "$net" | grep -F -- "$stale" >/dev/null && no "four properties, network row still says '$stale'" "Layer 1 changed in #515" || ok "four properties, network row: no '$stale'"
 done
 
+echo "── a send to a busy session is held, and the latest replaces it (#466) ──"
+CL="$(dirname "$0")/../CLAUDE.md"
+for f in "$CL" "$SK"; do
+  for pat in 'is held (`.holding`' 'from the same `from` replaces' 'own file name (`<from>-<name>-<stamp>.json`)' 'make it cumulative' "grep -lE '\"name\": ?\"<name>\"' ~/.aios/spawn-inbox/*.holding" 'what is held for you before judging a sender'; do
+    grep -F -- "$pat" "$f" >/dev/null && ok "held sends, ${f#*/../}: $pat" || no "held sends: ${f#*/../} is missing '$pat'"
+  done
+done
+# The grep it teaches must match what the surface writes: indented JSON, a space after the colon.
+INBOX_T=$(mktemp -d "${TMPDIR:-/tmp}/held.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
+printf '{\n  "action": "send",\n  "name": "aios-app",\n  "from": "sarah"\n}\n' > "$INBOX_T/a.json.holding"
+printf '{"action":"send","name":"aios-app-2","from":"sarah"}\n' > "$INBOX_T/b.json.holding"
+[ "$(grep -lE '"name": ?"aios-app"' "$INBOX_T"/*.holding | wc -l | tr -d ' ')" = 1 ] \
+  && ok "held sends: the taught grep finds an indented request, not a longer name" || no "held sends: the taught grep misses the surface's JSON"
+rm -rf "$INBOX_T"
+
 echo
 echo "── $PASS passed, $FAIL failed ──"
 [ "$FAIL" -eq 0 ]

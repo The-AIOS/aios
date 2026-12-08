@@ -636,7 +636,7 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
-**Hook G — agent hints.** The `suggest-agent` skill only runs when a session decides by itself to open it, and mid-session it rarely does: a request squarely in an agent's field got a good answer and no agent. `hooks/agents/suggest-agent-hint.py` matches each prompt against the agents index (each agent's name, `aliases:` and match keywords) and, on one clear winner the session is not already wearing, adds one line of context pointing at the skill. The skill still decides, and may decide not to. It is silent for small talk, slash commands and ties, prints nothing else and never blocks.
+**Hook G — agent hints.** The `suggest-agent` skill only runs when a session decides by itself to open it, and mid-session it rarely does: a request squarely in an agent's field got a good answer and no agent. `hooks/agents/suggest-agent-hint.py` matches each prompt against the agents index (each agent's name, `aliases:` and match keywords) and, on one clear winner the session is not already wearing, adds one line of context pointing at the skill; for a mounted company's agent, that line says to ask before wearing it. The skill still decides, and may decide not to. It is silent for small talk, slash commands and ties, prints nothing else and never blocks.
 
 ```json
 {

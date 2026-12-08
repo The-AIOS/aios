@@ -75,6 +75,16 @@
 3. **Only if your own files name an old top-level hook path** (`hooks/<file>` with no folder): search `USER.md` and `{agents,hooks,skills,plugins}/custom/` for one. List the commands that would break (skip prose that only mentions a path), ask once: *"Point these at the hooks' new folders?"* **Recommended: yes.** On yes, change only each path, with the Edit tool; the new path is `hooks/<folder>/<file>`, as `hooks/_index.md` lists.
 4. **Only if a `permissions.allow` rule** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names an old top-level hook path** (for example `Bash(~/aios/hooks/aios-commit:*)`): it no longer matches anything. Ask once: *"Replace these rules with the same rules for the hooks' new folders?"* On yes, change only each path, with the Edit tool.
 
+## 2026-12-08 — Sessions know that a message to a busy session waits, and that a newer one replaces it
+
+`hash: ` · [#466](https://github.com/The-AIOS/aios/issues/466)
+
+> **What you can now do.** Run several sessions that message each other without losing messages: a session now checks what is still waiting for a busy receiver before assuming it knows, and writes each message under its own file name, carrying everything still open.
+
+**A `send` to a busy session waits, and a later one can replace it.** The spawn inbox holds a message for a session in the middle of a turn and delivers it when that session next goes idle. While it waits, a newer message from the same sender replaces it, and a second message written under a held message's file name is lost. CLAUDE.md § Spawning Sessions and the `orchestration-ladder` skill now say so, with how to check what is waiting, and the habit that keeps messages from being lost: each message under its own file name, each one carrying everything still open.
+
+**Action required:** none.
+
 ## 2026-12-07 — A financial modeler agent: a founder's model, built with them, kept alive every month
 
 `hash: `
@@ -95,9 +105,11 @@ It follows the Techstars financial-modeling method for founders: revenue first, 
 
 `hash: `
 
-> **What you can now do.** Ask for work that fits one of a mounted company's agents and get that agent suggested, without having to know its name.
+> **What you can now do.** Ask for work that fits one of a mounted company's agents and get that agent suggested, without having to know its name. The session asks before wearing it: answer "here" or "open".
 
 **Agent matching reads every agent, not only the index tables.** The hint that names an agent for a prompt (Hook G), `/agent`'s fuzzy match and a spawned worker's *Fuzzy* rung read only the rows of `agents/_index.md` and `agents/custom/_index.md`. So a company's agents under `agents/<company>/` were never found unless named exactly, and neither was an agent listed as a bullet. They now take the agents from `hooks/agents/list-agents.py`, the one agent rule: an agent with no row matches on its file's own `keywords:` and `aliases:`, and a venture's reference documents (laws, glossaries) are still not agents. An agent with a row matches exactly as before. Because nobody tuned the terms of an agent with no row, short and filler terms are dropped from them, and the hint names such an agent only when it outscores every agent with a row, never letting it tie one into silence; its name must be its file's, at most four words. A synced folder cannot take a bundled or `custom/` agent's name, and the hint walks `custom/` and the bundled tree first, each real folder once, within a fixed budget and reading only each file's head, so a synced folder can neither slow every prompt nor hide your own agents. Also: the hint read `agents/custom/_index.md`'s Domain column as its keywords, and it now reads the Match keywords column; a name in `custom/` wins over the same name elsewhere; and `commerce-agent-architect` is a row in the index.
+
+**A company's agent is suggested with an ask** (#516). A bundled or `custom/` agent still goes on by default; one from `agents/<company>/` is named in the suggestion line and worn only after you answer "here" or "open", because its text would enter the session as instructions. To let one in by default, name it in your `INTENT.md` *Wearing agents (hats)* row's Notes: `autonomous: acme-forecaster`, or a whole company, `autonomous: acme/`. The same holds when a session starts (#533): it puts on a company's agent only when its name is exactly that agent's, or when that row names it; a session named `forecaster-q1`, for a company's `forecaster`, is suggested it instead.
 
 **Action required** — check each first; do only what applies:
 1. **A hook that runs by itself changed** (`hooks/agents/suggest-agent-hint.py`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next prompt.
