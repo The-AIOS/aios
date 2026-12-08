@@ -67,7 +67,7 @@ git -C "$C" add -A; git -C "$C" -c user.email=t@t -c user.name=t commit -qm base
 printf '# MCPs\n\n| a | 1 |\n| b | 2 (pinned) |\n\n## Bundling candidates\n' > "$C/mcps/_index.md"
 git -C "$C" -c user.email=t@t -c user.name=t commit -qam pin
 run_block(){ # run_block <home> <stored hash>
-  local b; b=$(printf '%s\n' "$BLOCK" | sed -e "s#^CLONE=\"/tmp/aios-update-check\"#CLONE=\"$C\"#" -e "s#{stored_hash}#$2#g")
+  local b; b=$(printf '%s\n' "$BLOCK" | sed -e "s#^CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"#CLONE=\"$C\"#" -e "s#{stored_hash}#$2#g")
   HOME="$1" bash -c "$b" 2>&1
 }
 H1="$T/h1"; mkdir -p "$H1/aios/mcps"; git -C "$C" show "$OLD:mcps/_index.md" > "$H1/aios/mcps/_index.md"

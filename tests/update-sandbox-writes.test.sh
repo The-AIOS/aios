@@ -29,7 +29,7 @@ mkdir -p "$T/clone" "$T/home/aios"
   && echo b > hooks/a.sh && git -c user.email=t@t -c user.name=t commit -qam B ) >/dev/null
 BASE=$(git -C "$T/clone" rev-parse HEAD~1)
 awk '/^### 2\. Find what changed/{f=1} f&&/^```bash$/{g=1;next} g&&/^```$/{exit} g' "$U" \
-  | sed -e "s|^CLONE=\"/tmp/aios-update-check\"|CLONE=\"$T/clone\"|" -e "s|{stored_hash}|$BASE|g" > "$T/step2.sh"
+  | sed -e "s|^CLONE=\"[$]HOME/aios/[.]aios-run/update-check\"|CLONE=\"$T/clone\"|" -e "s|{stored_hash}|$BASE|g" > "$T/step2.sh"
 chmod -R a-w "$T/clone"
 out=$(HOME="$T/home" bash "$T/step2.sh" 2>&1); rc=$?
 chmod -R u+w "$T/clone"
