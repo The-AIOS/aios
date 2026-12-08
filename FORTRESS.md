@@ -127,33 +127,87 @@ The setup is split into six layers. Layers 1-3 are mini-only (the fortress walls
 
 ### Layer 1 — Network isolation (mini only)
 
-Create `/etc/pf.conf` on the mini with these rules:
+First give the main a fixed LAN address (a DHCP reservation in your router): the rules name it. On the main, set this network's Private Wi-Fi Address to Fixed or Off, or the reservation will not hold. Then write the rules to an anchor file of their own on the mini, `/etc/pf.anchors/aios-fortress`. Do not replace `/etc/pf.conf`: it holds Apple's own anchors, which the system uses.
 
 ```
-# Block all local network traffic except SSH from the authorized main IP
-block in quick from <local_nets>
-pass in quick proto tcp from 192.168.x.x port 22 to any port 22
+# /etc/pf.anchors/aios-fortress
+main = "192.168.x.x"   # the main machine's reserved LAN address
+dns  = "192.168.x.1"   # the DNS server the mini uses, often the router (see below)
+table <local_nets> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }
 
-# Allow outbound DNS and HTTPS
-pass out proto udp from any to any port 53
-pass out proto tcp from any to any port 80
-pass out proto tcp from any to any port 443
+# The mini talking to itself, which local tools and servers do all the time.
+pass quick on lo0 all no state
+# The mini runs on IPv4 only: no IPv6 out (`return`, so a program that tries IPv6 first falls
+# back at once), and the last rule below lets none in.
+block return out quick inet6 all
 
-# Local network ranges
-table <local_nets> { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12 }
+# Out: DNS, DHCP and Tailscale's own DNS first. Then nothing else to the LAN, the tailnet,
+# broadcast or multicast: no router admin page, no NAS share, no scan, no way into the main.
+pass out quick proto { tcp, udp } to $dns port 53 keep state
+pass out quick proto udp from any port 68 to any port 67 keep state
+pass out quick proto { tcp, udp } to 100.100.100.100 port 53 keep state
+block return out quick to { <local_nets>, 100.64.0.0/10, 224.0.0.0/4, 255.255.255.255 }
+# Everything else is the internet.
+pass out quick all keep state
+
+# In: the main on the LAN, and your devices over Tailscale (Layer 6), reach SSH and Screen
+# Sharing. (A client's source port is random: never match on it.) DHCP replies renew the lease.
+pass in quick proto tcp from { $main, 100.64.0.0/10 } to any port { 22, 5900 } keep state
+pass in quick proto udp from any port 67 to any port 68
+# Nothing else may open a connection to the mini, from anywhere.
+block in quick all
 ```
 
-Enable + persist:
+For `dns`, `scutil --dns | grep nameserver` on the mini lists the server it uses (read it before turning on Tailscale, which puts its own `100.100.100.100` first). Name every IPv4 address it lists (the mini runs on IPv4 only): `dns = "{ 192.168.1.1, 192.168.1.2 }"`.
+
+Load the anchor from `/etc/pf.conf` (once: the `grep` skips it if the lines are already there) and check it parses:
 
 ```bash
-sudo pfctl -e -f /etc/pf.conf
-sudo launchctl load -w /Library/LaunchDaemons/com.apple.pfctl.plist
-sudo pfctl -sr   # verify rules loaded
+grep -q 'anchor "aios-fortress"' /etc/pf.conf || printf 'anchor "aios-fortress"\nload anchor "aios-fortress" from "/etc/pf.anchors/aios-fortress"\n' | sudo tee -a /etc/pf.conf
+sudo pfctl -nf /etc/pf.conf        # parse only: fix any error before loading
 ```
 
-Replace `192.168.x.x` with the actual LAN IP of the MacBook. After reboot, verify the rules survived with `sudo pfctl -sr`.
+Then turn pf on with a safety net. pf lets through only connections it sees start, so turning it on freezes every connection already open to or from the mini, the session you are typing in included (programs on the mini reconnect on their own). Do it while no agent is working on the mini. That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it. First, on its own, so that sudo never asks for a password inside the timer:
 
-**What this blocks:** ARP spoofing, local-network scans, service discovery, SSRF attacks against internal services. The mini can still reach the internet, but the rest of the local network is invisible to it.
+```bash
+sudo -v
+```
+
+Then start the timer:
+
+```bash
+sudo nohup sh -c 'rm -f /var/run/aios-fortress-keep; pfctl -e -f /etc/pf.conf; sleep 300; [ -e /var/run/aios-fortress-keep ] || pfctl -d' >/dev/null 2>&1 &
+```
+
+Within those 5 minutes, open a new SSH session and a Screen Sharing session from the main. If both work, keep pf on from the new session:
+
+```bash
+sudo pfctl -s info | grep -q 'Status: Enabled' && sudo touch /var/run/aios-fortress-keep && echo kept
+sudo pfctl -a aios-fortress -sr    # the rules, as pf read them
+```
+
+If either fails, or the keep step prints nothing, wait: pf turns itself off and you can reconnect. Fix the rules, then start the timer again. Never turn pf on another way until the rules are kept: the LaunchDaemon below turns it on at once.
+
+Once kept, keep pf on across reboots with a LaunchDaemon of your own. macOS loads `/etc/pf.conf` at boot (`com.apple.pfctl`, in `/System/Library/LaunchDaemons`) but never enables pf, so after a reboot the rules sit loaded and unused:
+
+```bash
+sudo tee /Library/LaunchDaemons/com.the-aios.fortress-pf.plist >/dev/null <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.the-aios.fortress-pf</string>
+  <key>ProgramArguments</key><array><string>/sbin/pfctl</string><string>-e</string><string>-f</string><string>/etc/pf.conf</string></array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+PLIST
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.the-aios.fortress-pf.plist
+```
+
+After a reboot, `sudo pfctl -s info | head -1` reads `Status: Enabled` and `sudo pfctl -a aios-fortress -sr` lists the rules. A macOS update can restore Apple's `/etc/pf.conf` without the two anchor lines; the same check shows it.
+
+**What this blocks:** the mini opening a connection to anything on the LAN or the tailnet (the router's admin page, a NAS share, a scan, the main itself), and sending broadcast or multicast, so an agent on the mini cannot reach internal services, wake machines or answer for another machine's `.local` name; and anything opening a connection to the mini, except SSH and Screen Sharing. The mini runs on IPv4 only. It still reaches the internet, its DNS server and Tailscale; between two machines on the same LAN, Tailscale goes through its relays or your public address instead of the LAN, and still connects. The mini no longer answers for `mini.local`: reach it by its IP address or its Tailscale name. **What it does not block:** your home's own public address. The mini reaches it like any internet address, many routers answer their admin page on it to machines inside, and a port you forward to a LAN machine is reachable through it; turn off the router's remote administration and any port forwards you do not need, then check from the mini that `curl -m 5 http://<your public IP>` fails. Nor ARP spoofing, which happens below pf, or a rogue DHCP server on the LAN, whose offers pf lets through like the router's; TLS and SSH host keys are what protect the mini's traffic from them. A virtual machine on macOS's shared network (192.168.64.x: UTM, Apple's `container`) loses its network unless you add rules for it. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from your devices over Tailscale (Layer 6).
 
 ### Layer 2 — Apple ecosystem lockdown (mini only)
 
@@ -172,7 +226,7 @@ defaults write ~/Library/Preferences/com.apple.mDNSResponder.plist NoMulticastAd
 # Disable Bluetooth (optional but recommended for headless mini)
 sudo defaults write /Library/Preferences/com.apple.Bluetooth.plist ControllerPowerState -int 0
 
-# Disable File / Screen Sharing
+# Disable File Sharing (SMB). Leave Screen Sharing on: the main uses it, and Layer 1 lets only the main and your Tailscale devices in.
 sudo launchctl unload -w /System/Library/LaunchDaemons/com.apple.smbd.plist
 ```
 
@@ -190,17 +244,17 @@ Generate a dedicated key pair **on the main machine**:
 ssh-keygen -t ed25519 -f ~/.ssh/agent_fortress -C "agent_access"
 ```
 
-Configure `/etc/ssh/sshd_config` **on the mini**:
+Turn on Remote Login on the mini (System Settings → General → Sharing → Remote Login). Then put these settings in a file of their own, `/etc/ssh/sshd_config.d/000-fortress.conf`, **on the mini**. macOS's `sshd_config` includes that folder at its top, and `sshd` keeps the first value it reads for each setting, so a file named to sort first wins over Apple's `100-macos.conf`. Check it with `sudo sshd -t` (silent when valid).
 
 ```
-Port 22
-ListenAddress 127.0.0.1
-ListenAddress ::1
+# No ListenAddress. On macOS, launchd owns port 22 on every interface and starts sshd per
+# connection, so ListenAddress is ignored; on an sshd that honours it, 127.0.0.1 shuts the
+# main out. Layer 1 decides who on the LAN may connect.
 
 # Key-based auth only
 PubkeyAuthentication yes
 PasswordAuthentication no
-ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no
 
 # Restrictions
 PermitRootLogin no
@@ -229,14 +283,7 @@ echo "ssh-ed25519 AAAA... agent_access" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-Reload SSH on the mini:
-
-```bash
-sudo launchctl unload /System/Library/LaunchDaemons/ssh.plist
-sudo launchctl load /System/Library/LaunchDaemons/ssh.plist
-```
-
-Test from the main:
+Nothing needs reloading: `sshd` starts per connection, so the next login reads the new settings. Keep the session you have open, and test from a second one on the main:
 
 ```bash
 ssh -i ~/.ssh/agent_fortress <agent_username>@<mini_local_ip>
@@ -422,7 +469,7 @@ The far machine's own surface fulfils the request natively. No keystroke injecti
 
 ### Why this is fortress-compatible rather than a hole in it
 
-**It is pull-based.** The receiving machine opens no port and runs no listener — it watches a directory it already owns. Layer 1 blocks every inbound connection except SSH, and this passes *through* that posture rather than against it, because nothing inbound is ever initiated. There is also no broker in the middle to fail or to compromise.
+**It is pull-based.** The receiving machine opens no port and runs no listener — it watches a directory it already owns. Layer 1 blocks every inbound connection except SSH and Screen Sharing from the main and your Tailscale devices, and this passes *through* that posture rather than against it, because nothing inbound is ever initiated. There is also no broker in the middle to fail or to compromise.
 
 **The transport is a file, so the substrate is pluggable by construction** — `scp` over the existing SSH trust, a synced folder, a git repo, an object store, a Tailscale share. That is the same shape `/aios:collaborate` and `/aios:company` already use, and swapping the transport changes nothing about the protocol.
 
@@ -594,6 +641,7 @@ claude --remote-control --name <coordinator_name>
 ### "Mini cannot see other network devices" (this is intended)
 - Verify `pfctl -sr` shows rules are loaded
 - Test with `ping 192.168.x.x` from mini (should fail = good)
+- Test with `curl -m 5 http://192.168.x.1` from mini (the router's admin page: should fail = good)
 - Test with `curl https://api.anthropic.com` from mini (should succeed = good)
 
 ### "The mini didn't pick up the work"
