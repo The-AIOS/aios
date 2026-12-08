@@ -61,6 +61,24 @@ have "$(run_clone "$SRC")" "rc=0" "1o. a good clone: rc 0"
 [ "$(git -C "$TMP/home/aios/.aios-run/update-check" remote get-url origin 2>/dev/null)" = "$SRC" ] && ok "1p. …into ~/aios/.aios-run/update-check, origin = clone_url" || no "1p. clone not where the spec says"
 have "$(run_clone "$TMP/no-such-repo")" "rc=1" "1q. a clone that fails: rc 1, nothing goes on to read"
 grep -q 'FATAL: the clone into' "$TMP/cout" && ok "1r. …and says so" || no "1r. no FATAL for a failed clone" "$(cat "$TMP/cout")"
+# The origin check: a clone whose origin is not clone_url is never read (a git that rewrites it after
+# cloning stands in for any way the two could differ) ...
+mkdir -p "$TMP/shim"; REALGIT=$(command -v git)
+printf '#!/bin/sh
+"%s" "$@" || exit $?
+[ "$1" = clone ] && "%s" -C "$4" remote set-url origin https://example.invalid/other.git
+exit 0
+' "$REALGIT" "$REALGIT" > "$TMP/shim/git"; chmod +x "$TMP/shim/git"
+run_clone_shim(){ ( PATH="$TMP/shim:$PATH"; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_shim "$SRC")" "rc=1" "1t. a clone whose origin is not clone_url: rc 1"
+grep -q "the clone's origin is https://example.invalid/other.git, not" "$TMP/cout" && ok "1u. …naming both" || no "1u. no origin FATAL" "$(cat "$TMP/cout")"
+# ... and an operator's url.*.insteadOf rule (forcing SSH, say) is not read as a different origin.
+printf '[url "%s/"]
+	insteadOf = https://example.invalid/
+' "$TMP" > "$TMP/gitconfig"
+git init -q --bare "$TMP/aios.git" && git -C "$SRC" push -q "$TMP/aios.git" HEAD:refs/heads/main 2>/dev/null
+run_clone_rw(){ ( GIT_CONFIG_GLOBAL="$TMP/gitconfig"; export GIT_CONFIG_GLOBAL; HOME="$TMP/home"; CLONE="$TMP/home/aios/.aios-run/update-check"; clone_url="$1"; eval "$CLONEBLOCK" ) >"$TMP/cout" 2>&1; echo "rc=$?"; }
+have "$(run_clone_rw "https://example.invalid/aios.git")" "rc=0" "1v. with an insteadOf rule rewriting clone_url: the clone passes the origin check"
 if [ "$(id -u)" != 0 ]; then
   P2="$TMP/home/aios/.aios-run/update-check"; mkdir -p "$P2/x/y"; chmod 500 "$P2/x"
   have "$(run_clone "$SRC")" "rc=1" "1s. an old tree that cannot be removed: rc 1, never read as this run's clone"

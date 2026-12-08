@@ -327,7 +327,9 @@ fi
 ( set -e
   rm -rf "$CLONE"
   git clone --single-branch "$clone_url" "$CLONE" 2>&1
-  origin=$(git -C "$CLONE" remote get-url origin)
+  # The URL as stored, not `remote get-url`: that expands url.*.insteadOf, so an operator who forces
+  # SSH for https://github.com/ would read back git@github.com:… and fail this check on every run.
+  origin=$(git -C "$CLONE" config --get remote.origin.url)
   [ "$origin" = "$clone_url" ] || { echo "FATAL: the clone's origin is $origin, not $clone_url" >&2; exit 1; }
 ) || { echo "FATAL: the clone into $CLONE did not complete; nothing was read from it. Fix the cause, then rerun. Run Step 7's cleanup (this run holds the lock)." >&2; exit 1; }
 # A list left by an earlier run must never stand in for this run's (Step 2 writes a fresh one).
