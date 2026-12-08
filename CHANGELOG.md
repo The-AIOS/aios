@@ -59,6 +59,22 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-08 — The old top-level hook paths are gone, and the update repoints what still runs them first
+
+`hash: ` · [#330](https://github.com/The-AIOS/aios/issues/330)
+
+> **What you can now do.** Update without a scheduled job silently breaking: before the old hook paths go, the update names every job and script of yours that still runs one and offers to point it at the new folder.
+
+**The forwarding files at the old `hooks/` paths are removed** (#330). v0.8.19 moved the hooks into folders (`hooks/context/`, `hooks/vault/`, `hooks/pipeline/` and the rest) and left a small forwarding file at each of the 45 old top-level paths for one release. They go now: `hooks/` holds only its folders, `_index.md`, `requirements.txt` and `.gitattributes`. The update removes each one you never edited; one you edited is asked about once, as for any file canonical deletes.
+
+**Before deleting them, the update looks for what still runs them.** `hooks/install/self-running.py callers` reads your Claude Code settings, your scheduled jobs (launchd agents, systemd user units, your crontab, Windows scheduled tasks) and the scripts those run, and lists each that still names an old path, with its new path. With you there, the update asks once and repoints them; with nobody there, it keeps those forwarding files and says so. A settings hook on an old path is also repointed by the installer, as since v0.8.19.
+
+**Action required** — check each first; do only what applies:
+1. **A script that runs by itself changed** (`hooks/install/self-running.py`, which the update itself uses). Show its diff and ask once, as Step 2.4 says.
+2. **Only if the update lists `called` lines:** answer its one question; recommended: yes.
+3. **Only if your own files name an old top-level hook path** (`hooks/<file>` with no folder): search `USER.md` and `{agents,hooks,skills,plugins}/custom/` for one. List the commands that would break (skip prose that only mentions a path), ask once: *"Point these at the hooks' new folders?"* **Recommended: yes.** On yes, change only each path, with the Edit tool; the new path is `hooks/<folder>/<file>`, as `hooks/_index.md` lists.
+4. **Only if a `permissions.allow` rule** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names an old top-level hook path** (for example `Bash(~/aios/hooks/aios-commit:*)`): it no longer matches anything. Ask once: *"Replace these rules with the same rules for the hooks' new folders?"* On yes, change only each path, with the Edit tool.
+
 ## 2026-12-08 — Sessions know that a message to a busy session waits, and that a newer one replaces it
 
 `hash: ` · [#466](https://github.com/The-AIOS/aios/issues/466)
