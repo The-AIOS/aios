@@ -127,34 +127,54 @@ The setup is split into six layers. Layers 1-3 are mini-only (the fortress walls
 
 ### Layer 1 — Network isolation (mini only)
 
-First give the main a fixed LAN address (a DHCP reservation in your router): the rules name it. Then write the rules to an anchor file of their own on the mini, `/etc/pf.anchors/aios-fortress`. Do not replace `/etc/pf.conf`: it holds Apple's own anchors, which the system uses.
+First give the main a fixed LAN address (a DHCP reservation in your router): the rules name it, and the router's address. Then write the rules to an anchor file of their own on the mini, `/etc/pf.anchors/aios-fortress`. Do not replace `/etc/pf.conf`: it holds Apple's own anchors, which the system uses.
 
 ```
 # /etc/pf.anchors/aios-fortress
-main = "192.168.x.x"   # the main machine's reserved LAN address
-table <local_nets> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }
+main    = "192.168.x.x"   # the main machine's reserved LAN address
+gateway = "192.168.x.1"   # the router: the mini's DNS and DHCP server
+table <local_nets> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fe80::/10, fc00::/7 }
 
-# Every connection the mini opens keeps state, so its replies come back, the LAN's included.
-pass out quick all keep state
-# The main reaches SSH and Screen Sharing. With `quick` the first matching rule decides,
-# so these come before the block below. (A client's source port is random: never match on it.)
+# The mini talking to itself, which local tools and servers do all the time.
+pass quick on lo0 all no state
+# IPv6 neighbour discovery, IPv6's form of ARP.
+pass quick inet6 proto icmp6 icmp6-type { routersol, routeradv, neighbrsol, neighbradv } no state
+
+# Out: DNS and DHCP with the router, then anything outside the LAN (the internet, Tailscale's 100.x).
+pass out quick proto { tcp, udp } to $gateway port 53 keep state
+pass out quick proto udp to $gateway port 67 keep state
+pass out quick to ! <local_nets> keep state
+# Nothing else to the LAN: no router admin page, no NAS share, no scan, no connection into the main.
+block out quick to <local_nets>
+
+# In: the main reaches SSH and Screen Sharing. With `quick` the first matching rule decides,
+# so these come before the blocks below. (A client's source port is random: never match on it.)
 pass in quick proto tcp from $main to any port { 22, 5900 } keep state
 # DHCP replies, so the mini's address lease can renew.
 pass in quick proto udp from any port 67 to any port 68
-# Nothing else on the LAN may open a connection to the mini.
+# Nothing else on the LAN may open a connection to the mini, and nothing at all over IPv6:
+# the main connects over IPv4, and Tailscale over its 100.x addresses.
 block in quick from <local_nets>
+block in quick inet6 all
 ```
 
-Load it from `/etc/pf.conf`, check it parses, then enable pf:
+If your router gives the LAN IPv6 addresses (most do), keep the mini's IPv6 to link-local, so it has no address from which to reach another host's global IPv6 address on the LAN. `networksetup -listallnetworkservices` names the service; then, for example, `sudo networksetup -setv6LinkLocal "Ethernet"`. The mini's own traffic goes over IPv4.
+
+Load the anchor from `/etc/pf.conf` and check it parses:
 
 ```bash
 printf 'anchor "aios-fortress"\nload anchor "aios-fortress" from "/etc/pf.anchors/aios-fortress"\n' | sudo tee -a /etc/pf.conf
 sudo pfctl -nf /etc/pf.conf        # parse only: fix any error before loading
-sudo pfctl -e -f /etc/pf.conf
-sudo pfctl -a aios-fortress -sr    # the anchor's rules, as pf read them
 ```
 
-Do this over a session you already have open on the mini. Open a second SSH session from the main before you close the first: if it fails, the first still works to undo it (`sudo pfctl -d`).
+Then turn pf on with a safety net. pf lets in only connections it sees start, so turning it on freezes every connection already open to the mini from the LAN, the session you are typing in included. That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it.
+
+```bash
+sudo -v                            # sudo asks for your password now, not inside the timer
+sudo nohup sh -c 'rm -f /var/run/aios-fortress-keep; pfctl -e -f /etc/pf.conf; sleep 300; [ -e /var/run/aios-fortress-keep ] || pfctl -d' >/dev/null 2>&1 &
+```
+
+Within those 5 minutes, open a new SSH session and a Screen Sharing session from the main. If both work, keep pf on from the new session with `sudo touch /var/run/aios-fortress-keep`, then `sudo pfctl -a aios-fortress -sr` lists the rules as pf read them. If either fails, wait: pf turns itself off, you can reconnect, and the rules can be fixed.
 
 Keep pf on across reboots with a LaunchDaemon of your own. macOS loads `/etc/pf.conf` at boot (`com.apple.pfctl`, in `/System/Library/LaunchDaemons`) but never enables pf, so after a reboot the rules sit loaded and unused:
 
@@ -175,7 +195,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/com.the-aios.fortress-pf.
 
 After a reboot, `sudo pfctl -s info | head -1` reads `Status: Enabled` and `sudo pfctl -a aios-fortress -sr` lists the rules. A macOS update can restore Apple's `/etc/pf.conf` without the two anchor lines; the same check shows it.
 
-**What this blocks:** ARP spoofing, local-network scans, service discovery, SSRF attacks against internal services. The mini can still reach the internet, but the rest of the local network is invisible to it. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from anywhere over Tailscale (Layer 6), whose `100.x` addresses are not in `<local_nets>`.
+**What this blocks:** the mini opening a connection to anything on the LAN (the router's admin page, a NAS share, a scan, the main itself), and any LAN host opening one to the mini, except the main on SSH and Screen Sharing; over IPv6, nothing may open a connection to the mini at all. So an agent on the mini cannot reach internal services, and the LAN cannot reach the mini's. The mini still reaches the internet, the router for DNS and DHCP, and Tailscale. Between two machines on the same LAN, Tailscale goes through its relays or your public address instead of the LAN, and still connects. **What it does not block:** ARP spoofing, which happens below pf; TLS and SSH host keys are what protect the mini's traffic from a spoofer on the LAN. **What it keeps open:** SSH and Screen Sharing from the main on the LAN, and from anywhere over Tailscale (Layer 6), whose `100.x` addresses are not in `<local_nets>`.
 
 ### Layer 2 — Apple ecosystem lockdown (mini only)
 
@@ -437,7 +457,7 @@ The far machine's own surface fulfils the request natively. No keystroke injecti
 
 ### Why this is fortress-compatible rather than a hole in it
 
-**It is pull-based.** The receiving machine opens no port and runs no listener — it watches a directory it already owns. Layer 1 blocks every inbound connection except SSH, and this passes *through* that posture rather than against it, because nothing inbound is ever initiated. There is also no broker in the middle to fail or to compromise.
+**It is pull-based.** The receiving machine opens no port and runs no listener — it watches a directory it already owns. Layer 1 blocks every inbound connection except SSH and Screen Sharing from the main, and this passes *through* that posture rather than against it, because nothing inbound is ever initiated. There is also no broker in the middle to fail or to compromise.
 
 **The transport is a file, so the substrate is pluggable by construction** — `scp` over the existing SSH trust, a synced folder, a git repo, an object store, a Tailscale share. That is the same shape `/aios:collaborate` and `/aios:company` already use, and swapping the transport changes nothing about the protocol.
 
@@ -590,6 +610,7 @@ claude --remote-control --name <coordinator_name>
 ### "Mini cannot see other network devices" (this is intended)
 - Verify `pfctl -sr` shows rules are loaded
 - Test with `ping 192.168.x.x` from mini (should fail = good)
+- Test with `curl -m 5 http://192.168.x.1` from mini (the router's admin page: should fail = good)
 - Test with `curl https://api.anthropic.com` from mini (should succeed = good)
 
 ### "The mini didn't pick up the work"

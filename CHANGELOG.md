@@ -65,15 +65,16 @@
 
 > **What you can now do.** Set up the always-on Mac mini from FORTRESS.md and still reach it from your main machine, by SSH and Screen Sharing, on your own network and over Tailscale.
 
-**Layers 1 and 3 locked the agent host out of its own network.** Followed as written, the firewall blocked the whole LAN before its one pass rule could match, and that rule asked for source port 22, which an SSH client never uses; Screen Sharing had no rule at all. The SSH layer set `ListenAddress 127.0.0.1`, which on macOS is ignored (launchd owns port 22) and elsewhere admits only the machine itself. The step meant to keep the firewall across reboots named a file that does not exist, so pf could come back disabled, and "Create `/etc/pf.conf`" replaced Apple's own anchors. The layers now:
-- put the rules in their own anchor, `/etc/pf.anchors/aios-fortress`, letting the main in on SSH and Screen Sharing before the LAN block, with DHCP replies and the mini's own connections passing;
+**Layers 1 and 3 locked the agent host out of its own network.** Followed as written, the firewall blocked the whole LAN before its one pass rule could match, and that rule asked for source port 22, which an SSH client never uses; Screen Sharing had no rule at all. The SSH layer set `ListenAddress 127.0.0.1`, which on macOS is ignored (launchd owns port 22) and elsewhere admits only the machine itself. The step meant to keep the firewall across reboots named a file that does not exist, so pf could come back disabled, and "Create `/etc/pf.conf`" replaced Apple's own anchors. The rules also let the mini reach web services on the LAN (they passed ports 53, 80 and 443 out to any address), and any LAN host reach the mini over IPv6. The layers now:
+- put the rules in their own anchor, `/etc/pf.anchors/aios-fortress`. The main gets in on SSH and Screen Sharing before the LAN block. The mini reaches the router for DNS and DHCP only, the internet and Tailscale, and nothing else on the LAN. Nothing opens a connection to the mini over IPv6;
+- turn pf on behind a 5-minute timer that turns it off again unless kept: turning pf on freezes the session that runs the step, so that session cannot undo a mistake;
 - enable pf at boot with a LaunchDaemon of the operator's own;
 - put the SSH settings in a drop-in, `/etc/ssh/sshd_config.d/000-fortress.conf`, with no `ListenAddress`.
 
-`tests/fortress-ladder.test.sh` replays packets through the shipped rules and, on macOS, parses them with `pfctl` and the SSH settings with `sshd -t`.
+`tests/fortress-ladder.test.sh` replays packets both ways through the shipped rules, runs the timer line with `pfctl` stubbed, and, on macOS, parses the rules with `pfctl` and the SSH settings with `sshd -t`.
 
 **Action required** — check each first; do only what applies:
-1. **Only if the operator set up a fortress host from FORTRESS.md before this update:** say in one line that its Layer 1 and Layer 3 steps changed, and offer to walk them through the new ones on that machine. Change nothing on it without their yes, and keep one session open on it while the firewall changes.
+1. **Only if the operator set up a fortress host from FORTRESS.md before this update:** say in one line that its Layer 1 and Layer 3 steps changed, and offer to walk them through the new ones on that machine. Change nothing on it without their yes, and turn the firewall on with the doc's timer.
 
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
