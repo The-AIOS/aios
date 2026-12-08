@@ -2915,7 +2915,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $errs = $null
           [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path .\hooks\aios-star-check.ps1), [ref]$null, [ref]$errs) | Out-Null
+            (Resolve-Path .\hooks\pipeline\aios-star-check.ps1), [ref]$null, [ref]$errs) | Out-Null
           if ($errs) {
             Write-Host "::error::aios-star-check.ps1 does not parse under Windows PowerShell 5.1:"
             $errs | ForEach-Object { Write-Host "  line $($_.Extent.StartLineNumber): $($_.Message)" }
@@ -2927,7 +2927,7 @@ jobs:
           # it. A tracker that does not exist means a prior decline would be invisible, which
           # must yield 'unknown' -- never 'unstarred', which would re-ask someone who declined.
           $env:AIOS_TRACKER = Join-Path $env:TEMP 'does-not-exist-star.aios-update'
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::verdict path must always exit 0, got $LASTEXITCODE"; exit 1 }
           if (($out -join ' ') -notmatch "verdict='unknown'") {
             Write-Host "::error::Missing tracker must yield verdict=unknown. Got: $($out -join ' | ')"
@@ -2937,7 +2937,7 @@ jobs:
 
           # An automated context must never produce an ask, whatever the API would say.
           $env:AIOS_STAR_ASK = 'never'
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if (($out -join ' ') -notmatch "verdict='unknown'") {
             Write-Host "::error::AIOS_STAR_ASK=never must yield unknown. Got: $($out -join ' | ')"
             exit 1
@@ -2949,7 +2949,7 @@ jobs:
           $t = Join-Path $env:TEMP 'star-tracker.aios-update'
           Set-Content -Path $t -Value @('repo=x','hash=abc123','synced=2026-01-01') -Encoding UTF8
           $env:AIOS_TRACKER = $t
-          & .\hooks\aios-star-check.ps1 -Decline | Out-Null
+          & .\hooks\pipeline\aios-star-check.ps1 -Decline | Out-Null
           $c = Get-Content $t
           if (-not ($c | Where-Object { $_ -match '^star-ask=declined' })) {
             Write-Host "::error::-Decline did not record star-ask="; exit 1
@@ -2957,7 +2957,7 @@ jobs:
           if (-not ($c | Where-Object { $_ -eq 'hash=abc123' })) {
             Write-Host "::error::-Decline disturbed hash= -- /aios:update owns that field alone"; exit 1
           }
-          $out = & .\hooks\aios-star-check.ps1 2>$null
+          $out = & .\hooks\pipeline\aios-star-check.ps1 2>$null
           if (($out -join ' ') -notmatch "verdict='declined'") {
             Write-Host "::error::A recorded decline must yield verdict=declined. Got: $($out -join ' | ')"
             exit 1

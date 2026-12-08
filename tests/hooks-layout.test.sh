@@ -26,8 +26,9 @@ fwd=$(git grep -lE 'Moved to hooks/[a-z-]+/' -- hooks | head -5)
 names=$(for n in $OLD; do printf '%s\n' "$n"; done | sed 's/[.]/\\./g' | paste -sd'|' -)
 # A `<ref>:hooks/...` path names a file inside an OLDER commit (a pinned pre-#309 control), so it keeps
 # the old layout on purpose: a colon before hooks/ is skipped. A slash is not: `~/aios/hooks/<old>` is
-# the commonest way to write one.
-hits=$(git grep -nE "(^|[^a-zA-Z0-9_.:-])hooks/($names)([^a-zA-Z0-9_-]|$)" -- . \
+# the commonest way to write one. A backslash counts as a separator too: the Windows lane in
+# .github/workflows runs `.\hooks\<file>.ps1`, and that is where an old path last survived.
+hits=$(git grep -nE "(^|[^a-zA-Z0-9_.:-])hooks[/\\\\]($names)([^a-zA-Z0-9_-]|$)" -- . \
         ':!CHANGELOG.md' ':!tests/hooks-layout.test.sh' ':!hooks/install/install-settings.py' ':!tests/install-settings.test.sh' \
         ':!tests/self-running.test.sh' | head -10)
 [ -z "$hits" ] && ok "nothing outside the migration and its tests names an old top-level hook path" || no "old paths still referenced:
