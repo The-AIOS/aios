@@ -236,7 +236,9 @@ winget install Python.Python.3.12
 winget install Obsidian.Obsidian
 # For the AIOS App (simplest — no IDE, no extension): download the Windows installer from
 #   https://github.com/The-AIOS/aios-app/releases  — then skip the Antigravity and Glass steps.
-#   SmartScreen warns on first run (unsigned): "More info" -> "Run anyway". It does not block.
+#   It is code-signed (publisher Pulsar Labs); SmartScreen may still warn the first time. Under
+#   "More info", Publisher should read Pulsar Labs; if it says Unknown publisher, don't run it
+#   and download it again from the release page.
 # For Antigravity IDE (recommended — Claude Code bundled): download from https://antigravity.google/product/antigravity-ide
 # For VS Code as the IDE alternative: winget install Microsoft.VisualStudioCode
 
