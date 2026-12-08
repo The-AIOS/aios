@@ -131,8 +131,9 @@ printf '        unlocked kept %s/6 · locked kept %s/6\n' "$U_KEPT" "$L_KEPT"
 
 echo "── 5. an interrupted run leaves no partial archive and no unlocked work ──"
 # Shims on PATH replace `cp` only. `cp-partial` writes three bytes of the source to the
-# destination and fails, like a full disk. `cp-slow` sleeps, then copies for real, so a signal
-# can land while the lock is held.
+# destination and fails, like a full disk. `cp-slow` marks that it started, sleeps, then copies
+# for real, so a signal sent once the mark exists lands while the lock is held, however slowly
+# a loaded machine started the run (a fixed wait missed it there, #424).
 SH="$TMP/shims"; mkdir -p "$SH/partial" "$SH/slow" "$SH/killed"
 REAL_CP=$(command -v cp)
 cat > "$SH/partial/cp" <<SHIM
@@ -142,7 +143,7 @@ head -c 3 "\$src" > "\$dst"; exit 1
 SHIM
 cat > "$SH/slow/cp" <<SHIM
 #!/usr/bin/env bash
-sleep 1.5; exec "$REAL_CP" "\$@"
+: > "$SH/slow/started"; sleep 1.5; exec "$REAL_CP" "\$@"
 SHIM
 # `cp-killed` writes three bytes and then SIGKILLs the archiver: no trap, no cleanup runs,
 # which is what an out-of-memory kill or a force-quit looks like. Only the write path decides what stays.
@@ -170,7 +171,11 @@ interrupted(){ # $1 hook · $2 signal (TERM|INT) → prints "rc archives lock te
   # without it an INT would never reach the archiver and the INT case would test nothing.
   set -m
   PATH="$SH/slow:$PATH" "$1" --root "$r" --date 2026-08-14 "$r/a.md" "$r/b.md" >/dev/null 2>&1 &
-  pid=$!; set +m; sleep 0.5; kill "-$2" "$pid"; wait "$pid"; rc=$?
+  pid=$!; set +m
+  # Signal once the copy is in flight (the shim's mark), waiting up to 30 s for it.
+  local i=0; while [ ! -e "$SH/slow/started" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+  [ "$i" -ge 300 ] && echo "  note: the copy never started within 30 s: a timeout, not a wrong result" >&2
+  rm -f "$SH/slow/started"; kill "-$2" "$pid"; wait "$pid"; rc=$?
   echo "$rc $(ls "$d" | grep -c -- '-[ab]\.md$') $([ -e "$d/.aios-snapshot.lock" ] && echo locked || echo free) $(ls -A "$d" | grep -c '\.tmp$')"
 }
 
