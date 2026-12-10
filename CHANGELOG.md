@@ -59,6 +59,18 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-10 — A rotation inside one organization no longer stops a session on "This session belongs to another account"
+
+`hash: `
+
+> **What you can now do.** Leave sessions and their subagents running overnight across a rotation between accounts of one organization, with nobody there to answer a dialog.
+
+**A swap could stop a session until morning.** Claude Code records the account each session started on and, when the seat moves to an account pair not listed in `approvedAccountMoves` in `~/.claude.json`, stops the session on "This session belongs to another account" until someone answers. Every background subagent's request fails with the same sentence meanwhile, so its work is lost. A rotation runs exactly when nobody is there, so with three or more accounts most pairs were never approved and the first swap of the night parked every long-running session. `hooks/claude-identity/claude-identity.sh` now approves, in the same atomic write that installs the new account, every pair between captured accounts of the same organization. It writes only pairs that are absent (an explicit `false` stays), never approves a move across organizations, and `AIOS_APPROVE_SAME_ORG_MOVES=0` turns it off. `test-identity-cycle.sh` section 13 covers all four. The README's lesson 10 has the mechanism.
+
+**Action required** — check each first; do only what applies:
+1. **A script that runs by itself changed** (`hooks/claude-identity/claude-identity.sh`, run by the quota watcher and by `claude-switch`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next switch, and writes one more key, `approvedAccountMoves`, into `~/.claude.json`, which it already writes.
+2. **A dialog already open** in a running session stays open until answered: pick **Continue, and don't ask again**.
+
 ## 2026-12-04 — Remote Control re-attaches a session once per drop, `/today` reads Slack unreads from an app token, and every hook finds itself through a symlink
 
 `hash: 58284e1 · 69c64c7` · [#474](https://github.com/The-AIOS/aios/issues/474) · [#475](https://github.com/The-AIOS/aios/issues/475) · [#478](https://github.com/The-AIOS/aios/issues/478) · [#479](https://github.com/The-AIOS/aios/issues/479) · [#464](https://github.com/The-AIOS/aios/issues/464) · [#489](https://github.com/The-AIOS/aios/issues/489) · [#495](https://github.com/The-AIOS/aios/issues/495) · [#490](https://github.com/The-AIOS/aios/issues/490) · [#477](https://github.com/The-AIOS/aios/issues/477) · [#487](https://github.com/The-AIOS/aios/issues/487) · [#503](https://github.com/The-AIOS/aios/issues/503) · [#504](https://github.com/The-AIOS/aios/issues/504)
