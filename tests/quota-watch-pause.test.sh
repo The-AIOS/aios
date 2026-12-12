@@ -42,7 +42,7 @@ W=hooks/claude-identity/_watch.py
 R=hooks/claude-identity/README.md
 for f in "$W" "$R"; do [ -f "$f" ] || { echo "::error::$f missing"; exit 1; }; done
 
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 # Import the real module with CLAUDE_CONFIG_DIR pointed at a scratch dir, so

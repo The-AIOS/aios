@@ -83,7 +83,7 @@ grep -qF 'UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/conte
   && ok "CLAUDE.md prescribes the floor with the cache in .aios-run/" \
   || no "CLAUDE.md's floor command does not use the .aios-run/ cache"
 
-TMP="$(mktemp -d)"; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 # ── 2. mutant: the scan must catch the old shape ─────────────────────────────
 mkdir -p "$TMP/mut"

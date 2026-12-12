@@ -19,7 +19,7 @@ D="$ROOT/hooks/claude-identity"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
-T=$(mktemp -d "${TMPDIR:-/tmp}/hlink.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/hlink.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" CLAUDE_CONFIG_DIR="$T/cfg" AIOS_QUOTA_NOTIFY=0   # never a real desktop banner
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR/sessions"
 

@@ -45,7 +45,7 @@ S=hooks/pipeline/bus-dead-letters.py
 [ -f "$S" ] || { echo "::error::$S missing"; exit 1; }
 [ -n "$PYBIN" ] || { echo "SKIP: no working python (the commands that call this require it too). NOT a pass."; exit 0; }
 
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 run(){ $PYBIN "$S" "$1" 2>&1; }
 old(){ touch -t 202001010900 "$1"; }   # comfortably past the grace period
 # A claim's age is counted from the later of mtime and ctime, and no test can backdate ctime.

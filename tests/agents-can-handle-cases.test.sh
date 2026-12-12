@@ -62,7 +62,7 @@ printf '%s' "$out" | grep -F 'MISS a rescheduled mirror line' >/dev/null \
 
 echo "-- 3. the templates are in the file, and the file follows the templates --"
 # The checker goes to a file: bash 3.2 cannot parse every quoted heredoc inside $( ).
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 cat > "$TMP/templates.py" <<'PY'
 import json, re, sys
 fx, today, claude = sys.argv[1:4]

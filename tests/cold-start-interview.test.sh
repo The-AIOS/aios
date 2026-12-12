@@ -125,7 +125,7 @@ grep -q 'Never mention SETUP.md to an App-path operator\|never send them to it' 
   && ok "app-path operators are never routed into SETUP.md" || no "SETUP.md routing rule missing"
 
 echo "── 7. CONTROL — the criterion must be able to fail ──"
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/csi.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/csi.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 $PYBIN - "$F" "$TMP/broken.md" <<'PY'
 import sys
 L=open(sys.argv[1],encoding='utf-8').read().split('\n')

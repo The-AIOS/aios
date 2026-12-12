@@ -13,7 +13,7 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 W=hooks/context/whoami
 [ -x "$W" ] || { echo "::error::$W missing or not executable"; exit 1; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/projects/-some-project"
 TR="$T/projects/-some-project/abc-123.jsonl"
 printf '{"type":"user"}\n{"type":"agent-name","agentName":"first-name","sessionId":"abc-123"}\n{"type":"agent-name","agentName":"renamed","sessionId":"abc-123"}\n' > "$TR"

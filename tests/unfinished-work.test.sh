@@ -16,7 +16,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 S=hooks/vault/unfinished-work.sh
 [ -f "$S" ] || { echo "::error::$S missing"; exit 1; }
 
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mk(){ mkdir -p "$T/$1/00 - notes/projects" "$T/$1/00 - notes/reflections" "$T/$1/01 - calendar/2026-10"; }
 note(){ printf -- '---\nstatus: %s\n---\nbody\n' "$3" > "$T/$1/00 - notes/reflections/$2.md"; }
 run(){ AIOS_VAULT="$T/$1" bash "$S" 2>&1; }

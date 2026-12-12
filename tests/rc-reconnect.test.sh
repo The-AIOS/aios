@@ -307,8 +307,18 @@ echo "fired \$*" >> "$FIX/fired.log"
 EOF
 chmod +x "$STUBDIR/rc-reconnect"
 # The watcher launches rc-reconnect DETACHED (it must not block the statusLine tick), so
-# a count is read after the stub has had time to run.
-fired() { sleep 1; [ -f "$FIX/fired.log" ] && wc -l < "$FIX/fired.log" | tr -d ' ' || echo 0; }
+# a count is read after the stub has had time to run. On a loaded machine that can take
+# longer than any fixed sleep (#424): `fired N` waits until at least N calls are logged,
+# up to 30 s, and then 1 s more so a surplus call still shows. A count that must stay 0
+# is read after the 1 s alone. `fired_log` is the log once at least one call is in it.
+_count() { [ -f "$FIX/fired.log" ] && wc -l < "$FIX/fired.log" | tr -d ' ' || echo 0; }
+fired() {
+  local want=${1:-0} i=0
+  while [ "$(_count)" -lt "$want" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+  [ "$i" -ge 300 ] && echo "  note: waited 30 s for $want call(s) and saw $(_count): a timeout, not a wrong result" >&2
+  sleep 1; _count
+}
+fired_log() { fired 1 >/dev/null; cat "$FIX/fired.log" 2>/dev/null; }
 
 # The watcher reads the account from .claude.json (a swap rewrites it at that instant),
 # falling back to the rate-limit cache. Write both, INSIDE the fixture's config dir: the
@@ -351,8 +361,8 @@ trigger; chk "still no fan-out" "$(fired)" "0"
 
 echo "== 8. a CHANGED account fires exactly once =="
 set_account "two@example.com"
-trigger; chk "fired" "$(fired)" "1"
-case "$(cat "$FIX/fired.log")" in *"--only alpha,beta --wait-drop "*) ok "the watcher passes exactly the attached sessions, and waits for each to drop" ;; *) bad "watcher args -- $(cat "$FIX/fired.log")" ;; esac
+trigger; chk "fired" "$(fired 1)" "1"
+case "$(fired_log)" in *"--only alpha,beta --wait-drop "*) ok "the watcher passes exactly the attached sessions, and waits for each to drop" ;; *) bad "watcher args -- $(cat "$FIX/fired.log")" ;; esac
 trigger; chk "does not re-fire on the next tick" "$(fired)" "1"
 
 echo "== 8b. a drop seen in the SAME tick as the change is still re-attached =="
@@ -363,7 +373,7 @@ rm -f "$FIX/fired.log"
 mksession "alpha" "$LIVE_PID" "idle" no; mksession "beta" "$LIVE_PID" "busy" no
 set_account "two-b@example.com"
 trigger
-case "$(cat "$FIX/fired.log" 2>/dev/null)" in *"--only alpha,beta"*) ok "re-attached from the outgoing account's record" ;; *) bad "lost the pre-change set -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
+case "$(fired_log)" in *"--only alpha,beta"*) ok "re-attached from the outgoing account's record" ;; *) bad "lost the pre-change set -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
 
 echo "== 8c. a session disconnected ON PURPOSE (account unchanged) is not re-attached later =="
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
@@ -372,7 +382,7 @@ mksession "alpha" "$LIVE_PID" "idle" no             # the operator chose "Discon
 trigger                                             # same account: alpha forgotten
 rm -f "$FIX/fired.log"
 set_account "two-c@example.com"; trigger
-case "$(cat "$FIX/fired.log" 2>/dev/null)" in
+case "$(fired_log)" in
   *"--only beta "*) ok "only the session still attached before the swap is re-attached" ;;
   *) bad "a deliberately disconnected session would be reconnected -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
 
@@ -382,7 +392,7 @@ trigger
 rm -f "$FIX/fired.log"
 set_account "two-d@example.com"
 $PYBIN "$STUBDIR/_watch.py" --rc-after-switch "two-d@example.com" "$STUBDIR/claude-identity.sh" 2>>"$FIX/trigger.err"
-chk "the switch path fired once" "$(fired)" "1"
+chk "the switch path fired once" "$(fired 1)" "1"
 trigger; chk "the next tick does not fire again" "$(fired)" "1"
 grep -q -- '--rc-after-switch "$target"' "$ROOT/hooks/claude-identity/claude-identity.sh" \
   && ok "claude-identity.sh switch calls it right after the swap" || bad "the switch never calls --rc-after-switch"
@@ -407,8 +417,8 @@ import json,sys; print('yes' if sys.argv[2] in (json.load(open(sys.argv[1])).get
 chk "an exited session is dropped from the record" "$(in_record gone1)" "no"
 chk "a live attached session stays" "$(in_record alpha)" "yes"
 rm -f "$FIX/fired.log"
-set_account "two-f@example.com"; trigger; fired >/dev/null   # the stub runs detached: let it write
-case "$(cat "$FIX/fired.log" 2>/dev/null)" in
+set_account "two-f@example.com"; trigger
+case "$(fired_log)" in
   *gone1*) bad "the next account change still targets the exited session -- $(cat "$FIX/fired.log")" ;;
   *"--only alpha,beta "*) ok "the next account change targets only live sessions" ;;
   *) bad "unexpected targets -- $(cat "$FIX/fired.log" 2>/dev/null)" ;; esac
@@ -446,17 +456,17 @@ trigger
 echo "== 8g. a server-side drop is reconnected, spaced out, and given up on after 4 tries =="
 attached_then_dropped "d1"; event d1 drop-unreach now
 rm -f "$FIX/fired.log"; trigger
-chk "the drop is reconnected on the next tick" "$(fired)" "1"
+chk "the drop is reconnected on the next tick" "$(fired 1)" "1"
 case "$(args_of_last)" in *"--only d1 --wait-drop "*) ok "through rc-reconnect, for that session only" ;; *) bad "args -- $(args_of_last)" ;; esac
 trigger; chk "the tick after does not retry at once" "$(fired)" "1"
 event d1 attempt now        # our own typed attempt: still the same drop
 AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger; AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
-chk "retried when due, up to 4 tries in all" "$(fired)" "4"
+chk "retried when due, up to 4 tries in all" "$(fired 4)" "4"
 AIOS_RC_RETRY_DELAYS=0,0,0,0 trigger
 chk "no fifth try for the same drop" "$(fired)" "4"
 grep -q "Remote Control: d1 .*gave up after 4" "$CLAUDE_CONFIG_DIR/quota-watch.log" && ok "giving up is logged" || bad "no give-up line in the watcher log"
 event d1 drop-404 now        # a NEW drop later
-trigger; chk "a new drop starts a new round" "$(fired)" "5"
+trigger; chk "a new drop starts a new round" "$(fired 5)" "5"
 rm -f "$CLAUDE_CONFIG_DIR/sessions/d1.json"; trigger   # out of the way: each case below counts its own
 
 echo "== 8h. the operator's own disconnect is never undone =="
@@ -515,7 +525,7 @@ now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.0
 w.last_rc_event = lambda path: ('drop', now, '')   # a fresh drop, whatever the transcript says
 w.reconnect_if_account_changed(sys.argv[1])
 " "$STUBDIR/_watch.py" 2>>"$FIX/trigger.err"
-if [ "$(fired)" -gt 0 ]; then ok "control: without the classification the deliberate session is reconnected"
+if [ "$(fired 1)" -gt 0 ]; then ok "control: without the classification the deliberate session is reconnected"
 else bad "control did not reconnect -- 8h proves nothing"; fi
 
 echo "== 8l. the watcher's retry goes through rc-reconnect's record (#474) =="
@@ -545,7 +555,7 @@ clear_reqs
 mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
 echo "== 8m. a NEW session under a dropped session's name, between two ticks (#478) =="
 attached_then_dropped "r1"; event r1 drop-unreach now
-rm -f "$FIX/fired.log"; trigger; chk "probe: old r1 reconnected once" "$(fired)" "1"
+rm -f "$FIX/fired.log"; trigger; chk "probe: old r1 reconnected once" "$(fired 1)" "1"
 # r1 exits; a different session (new sessionId, never had Remote Control, own transcript
 # with no loss in it) takes the name before the next tick sees the exit
 $PYBIN -c "
@@ -571,7 +581,7 @@ set_account "three@example.com"
 obs=""
 for _ in $(seq $N); do trigger & obs="$obs $!"; done
 wait $obs
-locked=$(fired)
+locked=$(fired 1)
 chk "locked: exactly one fan-out from $N observers" "$locked" "1"
 
 echo "== 9b. CONTROL: the same race with the lock removed MUST misbehave =="
@@ -605,7 +615,7 @@ w.reconnect_if_account_changed(sys.argv[1])
   obs="$obs $!"
 done
 wait $obs
-unlocked=$(fired)
+unlocked=$(fired 2)
 if [ "$unlocked" -gt 1 ]; then
   ok "control: $unlocked fan-outs without the lock (race is real; the lock is what fixes it)"
 else

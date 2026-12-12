@@ -49,7 +49,7 @@ printf '%s\n' "$probe" | grep '\${A:-' >/dev/null \
   || no "probe hardcodes its target path" "fixtures cannot exercise it"
 
 echo "-- 3. run the document's probe against incident-shaped fixtures --"
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 # clean fixture: NUMBERED index (the legacy shape that broke the bare count) + 5 entries

@@ -127,7 +127,7 @@ else no "5 refusal paths" "no-match rc=$rc_none ambiguous rc=$rc_many (both must
 # at EOF both slices are empty and it passes. A check scoped by the value under
 # suspicion cannot test that value.
 # ─────────────────────────────────────────────────────────────────────────────
-t=$(mktemp -d)
+t=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 cat > "$t/last.md" <<'EOF'
 ## Emerging
 
@@ -187,7 +187,7 @@ echo "── a MIXED section: routing a heading entry must not take the bullet e
 # entry with it — data loss that reported "ok". The shared rule (buffer-status.py agrees):
 # a top-level bullet carrying its OWN class:/first-seen:/route: field is the next entry; an
 # evidence list without fields stays part of the heading entry, blank line or not.
-m="$(mktemp -d)"
+m="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 { echo "## Emerging"; echo; echo "### the heading entry"; echo '`class: behavioural` · `route: patterns.md`'; echo "body"; echo
   for i in 1 2 3; do echo "- **(2026-09-0$i)** bullet entry $i"; echo '  `class: behavioural` · `route: patterns.md`'; echo; done
   echo "## Reinforced"; echo; } > "$m/mix.md"
@@ -208,7 +208,7 @@ echo "── routing several entries within one second keeps every backup ──
 # backup took the previous one's name and replaced it: only the last pre-image survived, and
 # the first one — the only copy holding everything routed away — was gone. Pinning the mtime
 # before each run makes that collision deterministic instead of timing-dependent.
-d="$(mktemp -d)"; f="$d/si.md"; fixture_bullets "$f"
+d="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; f="$d/si.md"; fixture_bullets "$f"
 for who in Alpha Bravo Charlie; do
   touch -t 202601011200.00 "$f"
   $PYBIN "$TOOL" "$f" --match "$who entry" --marker "<!-- ROUTED: $who -->" >/dev/null 2>&1 \

@@ -48,7 +48,7 @@ fi
 
 echo "── control: v0.8.12 fails the same check ──"
 if git -C "$ROOT" cat-file -e v0.8.12:plugins/aios/commands/close-day.md 2>/dev/null; then
-  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
   git -C "$ROOT" show v0.8.12:plugins/aios/commands/close-day.md > "$T/close-day.md"
   git -C "$ROOT" show v0.8.12:CLAUDE.md > "$T/CLAUDE.md"
   out=$(check "$T/close-day.md" "$T/CLAUDE.md")

@@ -430,6 +430,43 @@ capture_current() {
   Capturing it would overwrite $dir/keychain.json -- possibly a good snapshot -- with an unusable one.
   Log in as $email (/login in Claude Code), then run: claude-switch --capture"
   fi
+  # The credential must belong to the account .claude.json names (#494). A Claude Code
+  # session still open on the previous account renews its token and writes it back into
+  # the store, so after a swap the store can hold one account while oauthAccount names
+  # another; saving it would file that account's token under $email. Compared by
+  # accountUuid and organizationUuid wherever both sides carry one. An explicit --capture
+  # refuses; a rotation leaves $email's saved identity as it is and goes on.
+  local owner
+  owner=$(printf '%s' "$blob" | $PY -c '
+import json, sys
+try:
+    o = json.loads(sys.stdin.read())
+    o = (o.get("claudeAiOauth") or o) if isinstance(o, dict) else {}
+except Exception:
+    o = {}   # a malformed credential was already refused above, by its token state
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+    acct = (d.get("oauthAccount") if isinstance(d, dict) else None) or {}
+    if not isinstance(acct, dict):
+        raise ValueError
+except Exception:
+    print("UNREADABLE"); sys.exit(0)
+print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and acct.get(k) and o.get(k) != acct.get(k)))
+' "$CLAUDE_JSON")
+  if [ "$owner" = UNREADABLE ]; then
+    # Whose account the credential is cannot be checked: an explicit --capture does not guess.
+    [ "$guard" = guard ] && die "refusing to capture $email: $CLAUDE_JSON could not be read as JSON, so the credential in $(cred_source) cannot be checked against its account. Nothing was saved."
+    echo "${YELLOW}warning:${RESET} $CLAUDE_JSON could not be read as JSON, so the credential's account cannot be checked; $email's saved identity was left as it is." >&2
+    return 0
+  fi
+  if [ -n "$owner" ]; then
+    local why="the credential in $(cred_source) is not $email's: its ${owner// / and } differ(s) from the oauthAccount in $CLAUDE_JSON. A Claude Code session still open on another account renews its token and writes it back there."
+    [ "$guard" = guard ] && die "refusing to capture $email: $why
+  Nothing was saved. Close the sessions on the other account (or give each account its own CLAUDE_CONFIG_DIR), log in as $email, then run: claude-switch --capture"
+    echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
+    return 0
+  fi
   # An explicit --capture never saves, under this email, a credential that is already
   # saved under ANOTHER one: it means the store read is not this account's (a wrong
   # Keychain item, an override left set), and saving it would make every later switch

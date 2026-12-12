@@ -46,7 +46,7 @@ no(){ printf '  FAIL %s\n     %s\n' "$1" "$2"; FAIL=$((FAIL+1)); }
 # Every case runs with a scratch CLAUDE_CONFIG_DIR so a developer's real
 # quota-watch.log is never touched by the suite.
 run_threshold(){
-  local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/qt-XXXXXX")"
+  local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/qt-XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }
   env -u CLAUDE_QUOTA_5H -u CLAUDE_QUOTA_7D CLAUDE_CONFIG_DIR="$dir" "$@" \
     $PYBIN "$WATCH" --threshold 2>/dev/null
   local rc=$?

@@ -35,7 +35,7 @@ cd "$(dirname "$0")/.." || exit 1
 EXEC="${EXEC:-hooks/pipeline/pipeline-executor.py}"
 # The output carries ── and →; a Windows console (cp1252) would raise on them.
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 $PYBIN - "$EXEC" "$TMP" <<'PY'
 import importlib.util, json, sys, types

@@ -117,7 +117,7 @@ for wf in "$REPO"/.github/workflows/*.yml; do
 done
 
 echo "── 3. CONTROLS — the scanner must fire on the real defects ──"
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/wf-expr.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/wf-expr.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # (a) The exact shape that broke the build: a Python f-string emitting a doubled brace.
 { printf 'name: t\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n'

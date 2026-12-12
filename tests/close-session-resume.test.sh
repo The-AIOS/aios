@@ -30,7 +30,7 @@ sk(){ SKIP=$((SKIP+1)); printf '  skip %s\n' "$1"; }
 
 echo "== close-session: resume an interrupted close =="
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # The gate block: the fenced bash block that defines SID from CLAUDE_CODE_SESSION_ID.
 awk '/^   ```bash$/{inb=1; buf=""; next}

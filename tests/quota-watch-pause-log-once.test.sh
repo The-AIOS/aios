@@ -29,7 +29,7 @@ fi
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CI="$ROOT/hooks/claude-identity"
-FIX="$(mktemp -d)"
+FIX="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$FIX"' EXIT
 export HOME="$FIX/home" CLAUDE_CONFIG_DIR="$FIX/home/.claude"
 export AIOS_QUOTA_NOTIFY=0   # drives real watcher code: never put a quota banner on this machine's desktop

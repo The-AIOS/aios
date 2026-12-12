@@ -14,7 +14,7 @@ check(){ # prints the offending line numbers, or nothing
   [ "$(head -c3 "$1" | od -An -tx1 | tr -d ' \n')" = efbbbf ] && return 0
   LC_ALL=C grep -n '[^[:print:][:space:]]' "$1" | cut -d: -f1 | tr '\n' ' '
 }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 printf '# MODEL-ROUTING \302\247 x\r\n' > "$T/bad.ps1"
 [ -n "$(check "$T/bad.ps1")" ] && ok "control: a BOM-less .ps1 with a section sign is caught" || no "control: the check sees nothing"
 printf '\357\273\277# \302\247 ok\r\n' > "$T/bom.ps1"

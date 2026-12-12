@@ -12,7 +12,7 @@ CLIP="$ROOT/hooks/media/clip"
 PASS=0; FAIL=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; [ -n "${2:-}" ] && echo "      $2"; FAIL=$((FAIL+1)); }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 # The locale is read in sh BEFORE python starts: Python coerces a missing C locale to UTF-8 and
 # writes LC_CTYPE into its own environment (PEP 538), which would hide the very bug modelled here.
