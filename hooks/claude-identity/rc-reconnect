@@ -65,6 +65,19 @@
 # App panes and Glass into IDE terminals. No surface in the ancestry: `surface` is
 # omitted and any surface may take it, which the inbox contract allows for `send`.
 #
+# ONE RUN AT A TIME, AND ONE COMMAND PER SESSION PER DROP (#474). Two account changes
+# seconds apart start two runs. Measured: a switch and its undo 20 s later started a
+# second run while the first was still typing; the second found six sessions without a
+# bridgeSessionId -- four of them because the first had typed into them two seconds
+# earlier and they were still reconnecting -- and typed /remote-control into them again.
+# A missing bridgeSessionId cannot tell "dropped" from "reconnecting", so two guards:
+#   - a run lock ($CONFIG_DIR/rc-reconnect.lock): a second run waits for the first to
+#     finish, then reads the registry afresh;
+#   - a record of what was sent ($CONFIG_DIR/rc-reconnect.sent.json): a session already
+#     sent the command in the last 5 minutes FOR THE SAME ACCOUNT is not sent it again.
+#     Keyed by account because another account change is another drop, which needs the
+#     command again however recent the last one was.
+#
 # ============================================================================
 # USAGE
 # ============================================================================
@@ -98,6 +111,9 @@ fi
 [ -n "$PY" ] || { echo "rc-reconnect: no working Python found (set AIOS_PYTHON)" >&2; exit 1; }
 
 DRY=0; QUIET=0; SKIP=""; ONLY=""; ALL=0; WAIT=0; SETTLE="${AIOS_RC_SETTLE:-12}"   # AIOS_RC_SETTLE exists for the tests, not as an operator setting
+RESEND="${AIOS_RC_RESEND_SECS:-300}"   # likewise for the tests: the suite re-runs over the same names on purpose
+case "$RESEND" in ''|*[!0-9]*) RESEND=300 ;; esac
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
@@ -107,14 +123,15 @@ while [ $# -gt 0 ]; do
     --wait-drop) WAIT="${2:-}"; case "$WAIT" in ''|*[!0-9]*) echo "rc-reconnect: --wait-drop needs seconds" >&2; exit 1 ;; esac; shift ;;
     --skip)    SKIP="${2:-}"; shift ;;
     --only)    ONLY="${2:-}"; [ -n "$ONLY" ] || { echo "rc-reconnect: --only needs names" >&2; exit 1; }; shift ;;
-    --help|-h) sed -n '2,70p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,/^# Exit:/p' "$0"; exit 0 ;;
     *) echo "rc-reconnect: unknown argument '$1' (try --help)" >&2; exit 1 ;;
   esac
   shift
 done
 
 export RC_CONFIG_DIR="$CONFIG_DIR" RC_AIOS_HOME="$AIOS_HOME" RC_DRY="$DRY" RC_QUIET="$QUIET" \
-       RC_SKIP="$SKIP" RC_ONLY="$ONLY" RC_ALL="$ALL" RC_WAIT="$WAIT" RC_SETTLE="$SETTLE"
+       RC_SKIP="$SKIP" RC_ONLY="$ONLY" RC_ALL="$ALL" RC_WAIT="$WAIT" RC_SETTLE="$SETTLE" \
+       RC_RESEND="$RESEND" RC_SELF_DIR="$SELF_DIR"
 exec $PY - <<'PY'
 import json, os, re, subprocess, sys, time
 
@@ -206,6 +223,80 @@ if not DRY:
     os.makedirs(INBOX, exist_ok=True)
 WAIT = int(E.get("RC_WAIT") or 0)
 SETTLE = int(E.get("RC_SETTLE") or 0)
+RESEND = int(E.get("RC_RESEND") or 0)
+SENT_FILE = os.path.join(E["RC_CONFIG_DIR"], "rc-reconnect.sent.json")
+LOCK_GIVE_UP_SECS = 600   # a run lasts WAIT + SETTLE + 30 s; past this the holder is stuck, not busy
+
+# ---- one run at a time (#474) ----------------------------------------------
+# A second run WAITS rather than exits: what it would hand over could be lost between the
+# first run's last look and its exit, and waiting costs nothing -- the watcher starts this
+# detached. Once it holds the lock it reads the registry afresh, so sessions the first run
+# reconnected show their bridgeSessionId and are left alone. The lock is held by this
+# process's open descriptor until it exits, crash included, so nothing goes stale.
+RUN_LOCK = None
+def take_run_lock():
+    fd = os.open(os.path.join(E["RC_CONFIG_DIR"], "rc-reconnect.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    give_up, t0 = time.time() + LOCK_GIVE_UP_SECS, time.time()
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if time.time() - t0 >= 1:
+                say("  waited %ds for another rc-reconnect run to finish" % (time.time() - t0))
+            return fd
+        except OSError:
+            if time.time() >= give_up:
+                sys.stderr.write("rc-reconnect: another run has held the lock for %ds; going on without it\n"
+                                 % LOCK_GIVE_UP_SECS)
+                return fd
+            time.sleep(1)
+if not DRY:
+    RUN_LOCK = take_run_lock()
+    T = process_table() or T   # the wait may have been long: liveness is read again
+
+# ---- what was already sent, and for which account (#474) -------------------
+# A session with no bridgeSessionId may be reconnecting because of a command typed seconds
+# ago, by this run or by the one before it. The record says so for RESEND seconds. It is
+# keyed by the account active when the command was sent (a hash, not the address): after
+# another account change the session dropped again and needs the command again.
+sys.path.insert(0, E["RC_SELF_DIR"])
+def seat_key():
+    try:
+        from _fs import claude_json_path
+        with open(claude_json_path(), encoding="utf-8") as f:
+            email = (json.load(f).get("oauthAccount") or {}).get("emailAddress") or ""
+    except Exception:
+        email = ""
+    import hashlib
+    return hashlib.sha256(email.lower().encode("utf-8")).hexdigest()[:16] if email else ""
+
+def load_sent():
+    try:
+        with open(SENT_FILE, encoding="utf-8") as f:
+            rec = json.load(f)
+    except Exception:
+        return {}
+    if not isinstance(rec, dict):
+        return {}
+    now = time.time()
+    return {n: r for n, r in rec.items() if isinstance(r, dict)
+            and isinstance(r.get("at"), (int, float)) and 0 <= now - r["at"] < max(RESEND, 1)}
+
+def note_sent(name, key):
+    rec = load_sent()   # read under the run lock: no other run writes it meanwhile
+    rec[name] = {"at": int(time.time()), "seat": key}
+    tmp = "%s.%d.tmp" % (SENT_FILE, os.getpid())
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(rec, f)
+        os.replace(tmp, SENT_FILE)
+    except OSError as e:
+        sys.stderr.write("rc-reconnect: could not record %s in %s (%s)\n" % (name, SENT_FILE, e))
 
 def registry():
     """name -> entry, for every registry file that parses. The registry is the only
@@ -240,9 +331,29 @@ for n in sorted(want & SKIP):
 pending = want - SKIP
 skipped = len(want & SKIP)
 
+ALREADY = "already"
 def send(name, d):
     surf = host(int(d["pid"]))
     where = surf or "any surface"
+    key = seat_key()
+    prev = load_sent().get(name) if RESEND else None
+    if prev and prev.get("seat") == key:
+        say("  already  %s  sent %ds ago for this account -- not sent again (it may still be reconnecting)"
+            % (name, time.time() - prev["at"]))
+        return ALREADY
+    # A request for this session still WAITING in the inbox (a surface holds one for a busy
+    # session, measured up to 41 min) is the command on its way: writing another would
+    # deliver it twice (#478). Matched on the exact name, not a prefix of it.
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+    waiting_re = re.compile(r"^rc-reconnect-%s-\d+-\d+\.json(\.holding)?$" % re.escape(safe))
+    try:
+        waiting = sorted(f for f in os.listdir(INBOX) if waiting_re.match(f))
+    except OSError:
+        waiting = []
+    if waiting:
+        say("  waiting  %s  a reconnect request for it is already in the inbox (%s) -- not sent again"
+            % (name, waiting[0]))
+        return ALREADY
     if DRY:
         say("  would  %s  (%s) -> %s" % (name, d.get("status") or "?", where))
         return True
@@ -261,11 +372,13 @@ def send(name, d):
     except OSError as e:
         sys.stderr.write("rc-reconnect: could not write %s (%s)\n" % (dst, e))
         return False
+    if RESEND:
+        note_sent(name, key)
     say("  sent   %s  (%s) -> %s" % (name, d.get("status") or "?", where))
     return True
 
 # ---- send each one once it has DROPPED and SETTLED -------------------------
-sent = stale = gone = 0
+sent = stale = gone = already = 0
 seen_drop = {}          # name -> when this run first saw it dropped
 sent_at = {}            # name -> (bridge id it had before, when sent)
 deadline = time.time() + WAIT + SETTLE
@@ -285,7 +398,10 @@ while True:
         seen_drop.setdefault(name, t)
         if t - seen_drop[name] < SETTLE:
             continue            # dropped, but still letting go of the old connection
-        if send(name, d):
+        r = send(name, d)
+        if r == ALREADY:
+            already += 1
+        elif r:
             sent += 1
             sent_at[name] = t
         pending.discard(name)
@@ -316,6 +432,6 @@ if sent_at and not DRY and WAIT:
 for name in sorted(pending):
     say("  left   %s  still shows Remote Control connected -- nothing sent (it would open the panel)" % name)
 suffix = " (dry-run -- nothing written)" if DRY else ""
-say("rc-reconnect: %d session(s)%s, %d still connected left alone, %d skipped, %d stale, %d not in the registry"
-    % (sent, suffix, len(pending), skipped, stale, gone))
+say("rc-reconnect: %d session(s)%s, %d still connected left alone, %d skipped, %d stale, %d not in the registry, "
+    "%d already sent" % (sent, suffix, len(pending), skipped, stale, gone, already))
 PY

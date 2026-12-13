@@ -11,7 +11,7 @@ pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "  ok   $1"; }
 no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "list-agents"
-T=$(mktemp -d "${TMPDIR:-/tmp}/la.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/la.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 # 1. Every shared case, through the command line a surface or a hook would use.
 out=$(python3 - "$ROOT" "$T" <<'PY'

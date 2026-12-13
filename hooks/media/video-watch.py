@@ -76,7 +76,8 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 
-HOOKS = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HOOKS = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 OCR_SWIFT = os.path.join(HOOKS, "ocr-image.swift")
 YT_TRANSCRIPT = os.path.join(os.path.dirname(HOOKS), "custom", "youtube-transcript.py")
 

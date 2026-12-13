@@ -15,7 +15,7 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 H=hooks/git/pre-push
 [ -x "$H" ] || { echo "::error::$H missing or not executable"; exit 1; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 # Isolate git's GLOBAL config by relocating HOME (and XDG) for every hook run. Do not use
 # GIT_CONFIG_GLOBAL for this: git < 2.32 ignores it, and on such a git a `--global` write
 # from this test lands in the developer's real ~/.gitconfig — measured once, and it

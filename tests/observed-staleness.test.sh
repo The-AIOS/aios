@@ -35,7 +35,7 @@ cd "$(dirname "$0")/.." || exit 1
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 H=hooks/vault/observed-staleness.py
 [ -f "$H" ] || { echo "  FAIL $H missing"; exit 1; }
 TODAY=2026-09-24
@@ -127,7 +127,7 @@ echo "── a fresh install is not an error: an explicitly empty stamp has no c
 # The framework ships its observed files as seeds with `updated: ""`. Reporting those as
 # "cannot measure" put a wall of red on every new operator's first /today. An empty stamp
 # is "not started"; a MISSING key is still an error (the control below).
-fr="$(mktemp -d)"
+fr="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 printf -- '---\nupdated: ""\n---\n# seed\n' > "$fr/patterns.md"
 printf -- '---\nupdated: "2026-09-20"\n---\n# real\n' > "$fr/growth.md"
 $PYBIN hooks/vault/observed-staleness.py "$fr" --today 2026-09-24 >/dev/null 2>&1; rc=$?

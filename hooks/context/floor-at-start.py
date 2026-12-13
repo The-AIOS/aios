@@ -52,7 +52,8 @@ for _stream in (sys.stdout, sys.stderr):
         except (ValueError, OSError):
             pass
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # hooks/context/ -> root
 FLOOR = os.path.join(HERE, "context-floor.py")
 # Claude Code previews (does not inline) SessionStart context past ~10,000 characters.

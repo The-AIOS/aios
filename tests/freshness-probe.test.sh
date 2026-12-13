@@ -22,7 +22,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 expect(){ if [ "$2" = "$3" ]; then ok "$1"; else no "$1" "expected '$3', got '$2'"; fi; }
 S=hooks/pipeline/freshness-probe.sh
 [ -f "$S" ] || { echo "::error::$S missing"; exit 1; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "-- the classifier, on the strings git actually prints --"
 expect "ssh key refused"   "$(printf 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n' | bash "$S" --classify)" access-denied
@@ -93,7 +93,7 @@ expect "the stock probe calls a refused key 'unreachable'" "$old" unreachable
 echo "-- a vault on a test branch is TESTING (ahead), never BEHIND --"
 # Measured: a release dogfooded from its branch read as BEHIND, and the App offered an update
 # that would have pulled main over the test.
-TB="$(mktemp -d)"
+TB="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 git init -q --bare "$TB/remote.git"
 git -C "$TB" init -q w 2>/dev/null || git init -q "$TB/w"
 git -C "$TB/w" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a

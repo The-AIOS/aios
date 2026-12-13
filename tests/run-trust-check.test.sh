@@ -9,7 +9,7 @@ pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "  ok   $1"; }
 no(){ fail=$((fail+1)); echo "  FAIL $1"; }
 echo "run-trust-check"
-T=$(mktemp -d "${TMPDIR:-/tmp}/rtc.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/rtc.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 run(){ env -u CLAUDE_CONFIG_DIR -u AIOS_RUN_DIR HOME="$1" python3 "$H" 2>&1; }
 
 mkdir -p "$T/a"; out=$(run "$T/a"); rc=$?

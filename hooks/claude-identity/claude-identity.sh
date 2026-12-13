@@ -86,13 +86,13 @@
 #   python3 - <<'PY'
 #   import json, os
 #   p = os.path.expanduser("~/.claude/settings.json")
-#   d = json.load(open(p)) if os.path.exists(p) else {}
+#   d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 #   cmd = os.path.expanduser("~/aios/hooks/claude-identity/claude-identity.sh") + " cache"
 #   existing = d.get("statusLine", {}).get("command", "") \
 #              or "python3 ~/.claude/scripts/context-monitor.py"  # or your own
 #   d["statusLine"] = {"type": "command",
 #                      "command": f"bash -c 'tee >({cmd} > /dev/null) | {existing}'"}
-#   json.dump(d, open(p, "w"), indent=2)
+#   json.dump(d, open(p, "w", encoding="utf-8"), indent=2)
 #   PY
 #
 # Step 5 — install the safety-net scheduler.
@@ -399,7 +399,7 @@ current_email() {
   [ -f "$CLAUDE_JSON" ] || die "$CLAUDE_JSON not found"
   $PY -c "
 import json
-d = json.load(open('$CLAUDE_JSON'))
+d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
 print(d.get('oauthAccount', {}).get('emailAddress', ''))
 "
 }
@@ -429,6 +429,43 @@ capture_current() {
     die "refusing to capture $email: the live credential in $(cred_source) $(state_sentence "$state").
   Capturing it would overwrite $dir/keychain.json -- possibly a good snapshot -- with an unusable one.
   Log in as $email (/login in Claude Code), then run: claude-switch --capture"
+  fi
+  # The credential must belong to the account .claude.json names (#494). A Claude Code
+  # session still open on the previous account renews its token and writes it back into
+  # the store, so after a swap the store can hold one account while oauthAccount names
+  # another; saving it would file that account's token under $email. Compared by
+  # accountUuid and organizationUuid wherever both sides carry one. An explicit --capture
+  # refuses; a rotation leaves $email's saved identity as it is and goes on.
+  local owner
+  owner=$(printf '%s' "$blob" | $PY -c '
+import json, sys
+try:
+    o = json.loads(sys.stdin.read())
+    o = (o.get("claudeAiOauth") or o) if isinstance(o, dict) else {}
+except Exception:
+    o = {}   # a malformed credential was already refused above, by its token state
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+    acct = (d.get("oauthAccount") if isinstance(d, dict) else None) or {}
+    if not isinstance(acct, dict):
+        raise ValueError
+except Exception:
+    print("UNREADABLE"); sys.exit(0)
+print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and acct.get(k) and o.get(k) != acct.get(k)))
+' "$CLAUDE_JSON")
+  if [ "$owner" = UNREADABLE ]; then
+    # Whose account the credential is cannot be checked: an explicit --capture does not guess.
+    [ "$guard" = guard ] && die "refusing to capture $email: $CLAUDE_JSON could not be read as JSON, so the credential in $(cred_source) cannot be checked against its account. Nothing was saved."
+    echo "${YELLOW}warning:${RESET} $CLAUDE_JSON could not be read as JSON, so the credential's account cannot be checked; $email's saved identity was left as it is." >&2
+    return 0
+  fi
+  if [ -n "$owner" ]; then
+    local why="the credential in $(cred_source) is not $email's: its ${owner// / and } differ(s) from the oauthAccount in $CLAUDE_JSON. A Claude Code session still open on another account renews its token and writes it back there."
+    [ "$guard" = guard ] && die "refusing to capture $email: $why
+  Nothing was saved. Close the sessions on the other account (or give each account its own CLAUDE_CONFIG_DIR), log in as $email, then run: claude-switch --capture"
+    echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
+    return 0
   fi
   # An explicit --capture never saves, under this email, a credential that is already
   # saved under ANOTHER one: it means the store read is not this account's (a wrong
@@ -490,10 +527,10 @@ print(("same " if own else "other ") + ",".join(sorted(set(twins))) if twins els
 
   $PY - <<PY
 import json
-d = json.load(open('$CLAUDE_JSON'))
-with open('$dir/oauthAccount.json', 'w') as f:
+d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
+with open('$dir/oauthAccount.json', 'w', encoding='utf-8') as f:
     json.dump(d.get('oauthAccount', {}), f, indent=2)
-with open('$dir/userID.txt', 'w') as f:
+with open('$dir/userID.txt', 'w', encoding='utf-8') as f:
     f.write(d.get('userID', ''))
 PY
   chmod 600 "$dir/oauthAccount.json" "$dir/userID.txt"
@@ -520,11 +557,11 @@ restore_identity() {
   $PY - "$dir" "$email" <<'PYEOF' || die "saved identity for $email is malformed or incomplete — capture it again ('claude-switch --capture' while logged in as $email). Nothing was changed."
 import json, os, sys
 d, email = sys.argv[1], sys.argv[2]
-json.load(open(os.path.join(d, "keychain.json")))
-acct = json.load(open(os.path.join(d, "oauthAccount.json")))
+json.load(open(os.path.join(d, "keychain.json"), encoding="utf-8"))
+acct = json.load(open(os.path.join(d, "oauthAccount.json"), encoding="utf-8"))
 if not isinstance(acct, dict) or str(acct.get("emailAddress", "")).lower() != email.lower():
     sys.exit(1)
-if not open(os.path.join(d, "userID.txt")).read().strip():
+if not open(os.path.join(d, "userID.txt"), encoding="utf-8").read().strip():
     sys.exit(1)
 PYEOF
 
@@ -571,16 +608,16 @@ cj, d = sys.argv[1], sys.argv[2]
 # Through the link, never over it (#462): os.replace onto a symlink replaces the LINK with a regular
 # file, so a .claude.json kept in dotfiles stopped receiving changes. The temp file sits beside the target.
 cj = os.path.realpath(cj)
-with open(cj) as f:
+with open(cj, encoding="utf-8") as f:
     data = json.load(f)
-with open(os.path.join(d, "oauthAccount.json")) as f:
+with open(os.path.join(d, "oauthAccount.json"), encoding="utf-8") as f:
     data["oauthAccount"] = json.load(f)
-with open(os.path.join(d, "userID.txt")) as f:
+with open(os.path.join(d, "userID.txt"), encoding="utf-8") as f:
     data["userID"] = f.read().strip()
 mode = os.stat(cj).st_mode & 0o777
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(cj)), prefix=".claude.json.", suffix=".tmp")
 try:
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     if os.environ.get("AIOS_TEST_FAIL_BEFORE_PUBLISH"):   # test hook: fail before the write lands
         raise SystemExit(1)
@@ -904,7 +941,7 @@ USAGE
   if [ -z "${AIOS_SWITCH_LOGGED:-}" ]; then
     $PY - "$CONFIG_DIR/swap-log.jsonl" "$cur" "$target" <<'PYEOF' || true
 import json, sys, time
-with open(sys.argv[1], "a") as f:
+with open(sys.argv[1], "a", encoding="utf-8") as f:
     f.write(json.dumps({"ts": int(time.time()), "from": sys.argv[2], "to": sys.argv[3],
                         "action": "rotate", "reason": "manual", "rc": 0}) + "\n")
 PYEOF

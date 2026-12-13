@@ -21,7 +21,7 @@ ok(){ PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  ✗ %s\n      %s\n' "$1" "${2:-}"; }
 PYBIN=""; for _c in python3 python "py -3"; do if $_c -c 'import sys' >/dev/null 2>&1; then PYBIN="$_c"; break; fi; done
 [ -n "$PYBIN" ] || { echo "SKIP: no working Python" >&2; exit 0; }
-V="$(mktemp -d)"; trap 'rm -rf "$V"' EXIT
+V="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$V"' EXIT
 C="$V/vault/00 - notes/context"
 mkdir -p "$C/declared" "$C/observed" "$C/ventures"
 printf '# Declared → índice\n' > "$C/declared/_index.md"

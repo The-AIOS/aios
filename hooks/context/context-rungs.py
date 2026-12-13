@@ -35,7 +35,8 @@ import sys
 # date, while this file priced the last five bodies of every file -- rung 1 overstated
 # by a rule library's bodies, and the "cheap vault" ratio moved with it.
 def _load_floor():
-    here = os.path.dirname(os.path.abspath(__file__))
+    # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+    here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
     spec = importlib.util.spec_from_file_location(
         "aios_context_floor", os.path.join(here, "context-floor.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -149,7 +150,7 @@ def rungs(dec, obs, root_for_intent, ventures):
 def main(argv):
     as_json = "--json" in argv
     args = [a for a in argv if not a.startswith("-")]
-    root = args[0] if args else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    root = args[0] if args else os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))))
     base = os.path.join(root, "vault", "00 - notes", "context")
     dec, obs = measure(os.path.join(base, "declared")), measure(os.path.join(base, "observed"))
     # ventures/ is PARTITIONED, not global: mapped at the floor, one venture opened on

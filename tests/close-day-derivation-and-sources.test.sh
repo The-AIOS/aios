@@ -19,7 +19,7 @@ SPEC="${COMMAND_FILE:-$ROOT/plugins/aios/commands/close-day.md}"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/cdds.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/cdds.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 printf '/close-day — the redraw clock, the Tier B feed-in, the report date, the snapshot read\n'
 

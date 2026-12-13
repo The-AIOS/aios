@@ -320,7 +320,8 @@ def main(argv):
             return 2
         argv = argv[:i] + argv[i + 2:]
     args = [a for a in argv if not a.startswith("-")]
-    root = args[0] if args else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+    root = args[0] if args else os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))))
     base = os.path.join(root, "vault", "00 - notes", "context")
 
     dec, obs = folder(base, "declared"), folder(base, "observed")

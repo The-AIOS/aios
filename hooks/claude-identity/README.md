@@ -190,10 +190,10 @@ Since v0.8.18 the bundled `context-monitor.py` **writes the usage cache itself**
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p)) if os.path.exists(p) else {}
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 mon = os.path.expanduser("~/aios/hooks/claude-identity/context-monitor.py")
 d["statusLine"] = {"type": "command", "command": f"[ ! -f {mon} ] || python3 {mon}"}
-with open(p, "w") as f:
+with open(p, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2)
 print("statusLine wired:", d["statusLine"]["command"])
 PY
@@ -204,7 +204,7 @@ PY
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p))
+d = json.load(open(p, encoding="utf-8"))
 existing = d["statusLine"]["command"]
 if "context-monitor.py" in existing or "claude-identity.sh cache" in existing:
     print("already feeds the cache; nothing changed")
@@ -212,7 +212,7 @@ else:
     cache_cmd = os.path.expanduser("~/aios/hooks/claude-identity/claude-identity.sh") + " cache"
     inner = f"tee >({cache_cmd} > /dev/null) | ({existing})"
     d["statusLine"]["command"] = "bash -c '" + inner.replace("'", "'\\''") + "'"   # survives quotes in yours
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=2)
     print("statusLine wired:", d["statusLine"]["command"])
 PY
@@ -369,6 +369,9 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 | `.switch-*.{lock,gen,pending}` (in `~/.claude/` on macOS, `$CLAUDE_CONFIG_DIR/.switch.*` elsewhere) | Switch lock, seat generation, interrupted-swap marker | 644 |
 | `~/.claude/quota-rotation.json` | The stored rotation setting: thresholds and on/off. Written only by `claude-identity.sh rotation --set` | 600 |
 | `~/.claude/quota-watch.paused` | **Operator-written** — future expiry that suspends rotation; ignored once past, never deleted by the watcher | 644 |
+| `~/.claude/rc-reconnect.lock` | Held by `rc-reconnect` for its whole run, so a second account change waits for the first re-attach instead of typing into the same sessions (#474) | 600 |
+| `~/.claude/rc-reconnect.sent.json` | Which sessions were sent `/remote-control` in the last 5 minutes, and for which account (a hash, not the address), so none is sent it twice for one drop (#474) | 600 |
+| `~/.claude/rc-reconnect.retry.json` | Sessions that lost Remote Control to a server-side drop (not an account change): tries so far and when the drop was seen, so a reconnect is retried at +0, +6, +15 and +60 min and then given up on with one notification. The operator's own disconnect, a logged-out session, an unknown reason and a loss older than the last time the session was seen connected are not reconnected (#478, #475) | 600 |
 | `~/.claude.json.bak-claude-switch` | Rollback snapshot of last swap | 644 |
 
 None of these should ever be committed — `~/.claude/` and `~/.aios/` are outside the vault by design.

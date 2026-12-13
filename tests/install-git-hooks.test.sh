@@ -27,7 +27,7 @@ SRC="$PWD"
 [ -f "$SRC/hooks/install/install-git-hooks.sh" ] || { echo "::error::hooks/install/install-git-hooks.sh missing"; exit 1; }
 [ -f "$SRC/hooks/git/pre-push" ]         || { echo "::error::hooks/git/pre-push missing"; exit 1; }
 
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 # A scratch repo carrying its own copy of hooks/, so the installer's chmod and
 # rewrite land on the fixture and never on the working tree of this repo.

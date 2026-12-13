@@ -43,7 +43,8 @@ for _stream in (sys.stdout, sys.stderr):
         except (ValueError, OSError):
             pass
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))
 
 # Which tool families carry outside words, and how to name the source. Matched on the tool name.
 SOURCES = [

@@ -900,39 +900,228 @@ def google_tasks_list(creds_path, task_list_id):
     return f"{len(tasks)} open tasks:\n" + "\n".join(lines) if tasks else "No open tasks."
 
 
+SLACK_LIST_MAX_PAGES = 20  # conversations.list pages; a user token pages at ~100, far below `limit`
+SLACK_RETRY_MAX_WAIT = 3   # seconds; a longer Retry-After is reported, not waited out
+SLACK_UNREAD_WINDOW_DAYS = 7
+SLACK_SEARCH_MAX_PAGES = 5  # search.messages pages of 100 (Tier 2: ~20/min)
+SLACK_INFO_WORKERS = 4      # conversations.info is Tier 3 (~50/min); keep the burst small
+# Seconds the no-counts path may spend before it reports what it has. Under the 15 s the
+# pipeline waits for the Slack future, so a busy workspace returns a partial, labelled
+# answer instead of a timeout with no cause in it.
+SLACK_UNREADS_BUDGET_S = 8  # + the list calls before it + one ≤3 s retry stays under 15
+
+
+def _slack_auth():
+    """(token, headers, cookies) from the Slack MCP's token file."""
+    if not SLACK_TOKENS_PATH.exists():
+        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
+    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
+    token = tokens.get("SLACK_TOKEN", "")
+    cookie = tokens.get("SLACK_COOKIE", "")
+    return token, {"Authorization": f"Bearer {token}"}, {"d": cookie}
+
+
+def _slack_get(method, params, headers, cookies, timeout=10):
+    """One Slack Web API GET, returning its JSON body."""
+    import requests
+    import time
+    resp = None
+    for attempt in (1, 2):
+        resp = requests.get(f"https://slack.com/api/{method}", params=params,
+                            headers=headers, cookies=cookies, timeout=timeout)
+        if getattr(resp, "status_code", 200) != 429:
+            break
+        # Rate limited: wait what Slack asks, once, within the pipeline's own deadline.
+        wait = (resp.headers or {}).get("Retry-After", "1")
+        if attempt == 2 or not str(wait).isdigit() or int(wait) > SLACK_RETRY_MAX_WAIT:
+            return {"ok": False, "error": "ratelimited"}
+        time.sleep(int(wait))
+    try:
+        return resp.json()
+    except ValueError:
+        return {"ok": False, "error": f"http_{getattr(resp, 'status_code', 'unknown')}"}
+
+
+def _slack_conversations(headers, cookies):
+    """Every conversation the operator is IN, across all pages of conversations.list.
+
+    PAGINATED because a single call is not the whole list. The request asks for 200, but
+    Slack pages a user token far below that (measured: 149 conversations over two pages),
+    and the next page is only reachable through `response_metadata.next_cursor`. Reading
+    one page dropped the rest without a trace — unreads and recap alike.
+
+    MEMBERS ONLY because a user token also lists every public channel of the workspace,
+    joined or not (`is_member: false`). DMs and group DMs carry no `is_member`; they are
+    the operator's by construction.
+    """
+    convs, cursor = [], None
+    for _ in range(SLACK_LIST_MAX_PAGES):
+        params = {"types": "im,mpim,public_channel,private_channel",
+                  "limit": 200, "exclude_archived": "true"}
+        if cursor:
+            params["cursor"] = cursor
+        data = _slack_get("conversations.list", params, headers, cookies)
+        if not data.get("ok"):
+            raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
+        convs.extend(data.get("channels", []))
+        cursor = (data.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            break
+    return [c for c in convs if c.get("is_member", True)]
+
+
+def _slack_ts(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _slack_unreads_without_counts(channels, headers, cookies):
+    """Unread counts for a token whose conversations.list carries none.
+
+    Returns ([(conversation, count)], note). Raises when unreads cannot be determined —
+    never an empty list standing in for "could not tell".
+
+    Measured with a Slack app's user token (#479): conversations.list has no
+    `unread_count`, `last_read` or `latest`; conversations.info gives a DM its
+    `unread_count_display` but a channel only `last_read`; users.counts and client.counts
+    refuse the token type. Asking every conversation would cost one or two Tier-3 calls
+    each — well over a hundred for an ordinary workspace, more than /today can wait for.
+
+    So: search.messages (one call per 100 messages, a few pages) finds the conversations
+    with messages in the window; conversations.info runs on those alone. A DM's count is
+    Slack's own; a channel's is its matched messages newer than `last_read`, leaving out
+    the operator's own messages and thread replies, which Slack's channel count also
+    leaves out. Known limit, stated in the note: an unread older than the window, or a
+    conversation that only had thread replies, is not seen.
+    """
+    import time
+    from datetime import timedelta
+    deadline = time.monotonic() + SLACK_UNREADS_BUDGET_S
+    by_id = {c["id"]: c for c in channels if c.get("id")}
+
+    auth = _slack_get("auth.test", {}, headers, cookies)
+    if not auth.get("ok"):
+        raise RuntimeError(f"could not read Slack unreads: auth.test → {auth.get('error', 'unknown')}")
+    me = auth.get("user_id")
+
+    since = datetime.now() - timedelta(days=SLACK_UNREAD_WINDOW_DAYS)
+    after = (since - timedelta(days=1)).strftime("%Y-%m-%d")  # `after:` excludes the day named
+    recent, page, truncated = {}, 1, False
+    while True:
+        data = _slack_get("search.messages",
+                          {"query": f"after:{after}", "count": 100, "sort": "timestamp",
+                           "sort_dir": "desc", "page": page}, headers, cookies)
+        if not data.get("ok"):
+            needed = f", needs `{data['needed']}`" if data.get("needed") else ""
+            raise RuntimeError(
+                "could not read Slack unreads: this token's conversation list carries no unread "
+                f"counts, and the search that stands in for them failed ({data.get('error', 'unknown')}{needed})")
+        msgs = data.get("messages") or {}
+        for m in msgs.get("matches", []):
+            cid = (m.get("channel") or {}).get("id")
+            if cid in by_id:
+                recent.setdefault(cid, []).append(m)
+        pages = (msgs.get("paging") or {}).get("pages", 1)
+        if page >= pages:
+            break
+        # Past half the budget, keep the rest for conversations.info.
+        if page >= SLACK_SEARCH_MAX_PAGES or time.monotonic() > deadline - SLACK_UNREADS_BUDGET_S / 2:
+            truncated = True
+            break
+        page += 1
+
+    def _info(cid):
+        if time.monotonic() > deadline:
+            return {"ok": False, "error": "time budget spent"}
+        try:
+            return _slack_get("conversations.info", {"channel": cid}, headers, cookies)
+        except Exception as ex:
+            return {"ok": False, "error": type(ex).__name__}
+
+    ids = list(recent)  # newest message first (search sorts so): the budget checks those first
+    with ThreadPoolExecutor(max_workers=SLACK_INFO_WORKERS) as pool:
+        infos = dict(zip(ids, pool.map(_info, ids)))
+
+    counted, failed = [], {}
+    for cid, data in infos.items():
+        if not data.get("ok"):
+            err = data.get("error", "unknown")
+            failed[err] = failed.get(err, 0) + 1
+            continue
+        info = data.get("channel") or {}
+        if "unread_count_display" in info or "unread_count" in info:
+            n = info.get("unread_count_display") or info.get("unread_count") or 0
+        else:
+            last_read = _slack_ts(info.get("last_read"))
+            n = sum(1 for m in recent[cid]
+                    if _slack_ts(m.get("ts")) > last_read
+                    and m.get("user") != me
+                    and "thread_ts=" not in (m.get("permalink") or ""))
+        if n > 0:
+            counted.append((by_id[cid], n))
+
+    failures = ", ".join(f"{e} ×{n}" for e, n in sorted(failed.items()))
+    if ids and len(ids) == sum(failed.values()):
+        raise RuntimeError(f"could not read Slack unreads: conversations.info failed for all "
+                           f"{len(ids)} recently active conversations ({failures})")
+    note = (f"_Read without Slack's unread counts (this token type has none): checked the "
+            f"{len(ids)} conversations with messages in the last {SLACK_UNREAD_WINDOW_DAYS} days; "
+            f"older unreads and thread replies are not seen._")
+    if truncated:
+        note += f" _Search stopped after {page} page(s), so the window is shorter than that._"
+    if failed:
+        note += f" _Could not check {sum(failed.values())} of them: {failures}._"
+    return counted, note
+
+
+def _slack_fix_hint():
+    """What to do about a failed Slack read, for the kind of token on disk.
+
+    The one fix line used to send everyone to re-extract a browser session from Chrome.
+    For a Slack app's token that is the wrong work: nothing in a browser will change it.
+    Reads only the token's prefix.
+    """
+    try:
+        token = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8")).get("SLACK_TOKEN", "")
+    except Exception:
+        token = ""
+    if token.startswith("xoxc-"):
+        return ("Slack browser session expired or was rejected. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` "
+                "to re-extract tokens from Chrome.")
+    if token.startswith("xoxp-"):
+        return ("This is a Slack app user token (xoxp-); re-extracting from a browser does not apply. "
+                "`invalid_auth` / `token_revoked` / `account_inactive` → reinstall the app to the workspace and "
+                f"save its new user token in {SLACK_TOKENS_PATH}. `missing_scope` → add the scope named above to "
+                "the app's user token scopes and reinstall (unreads need `search:read` and the `*:read` "
+                "conversation scopes; the recap needs the `*:history` ones). `ratelimited`, `time budget spent` or a timeout → Slack was slow; run again in a minute.")
+    if token.startswith("xoxb-"):
+        return ("This is a bot token (xoxb-): it sees only the conversations the bot is in and cannot search, "
+                "so it cannot read your unreads. Use the app's user token (xoxp-) instead.")
+    return (f"Check the Slack token in {SLACK_TOKENS_PATH}, or run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` "
+            "to configure one.")
+
+
 def slack_unreads():
     """Fetch Slack unread conversations with batch user name resolution."""
     import requests
 
-    if not SLACK_TOKENS_PATH.exists():
-        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
-
-    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
-    token = tokens.get("SLACK_TOKEN", "")
-    cookie = tokens.get("SLACK_COOKIE", "")
-    headers = {"Authorization": f"Bearer {token}"}
-    cookies = {"d": cookie}
-
-    resp = requests.get(
-        "https://slack.com/api/conversations.list",
-        params={
-            "types": "im,mpim,public_channel,private_channel",
-            "limit": 200,
-            "exclude_archived": "true",
-        },
-        headers=headers,
-        cookies=cookies,
-        timeout=10,
-    )
-    data = resp.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
-
-    channels = data.get("channels", [])
-    unreads = [c for c in channels if c.get("unread_count", 0) > 0]
+    token, headers, cookies = _slack_auth()
+    channels = _slack_conversations(headers, cookies)
+    if token.startswith("xoxc-") or any("unread_count" in c for c in channels):
+        # Browser session token: the list carries the counts itself.
+        counted = [(c, c["unread_count"]) for c in channels if c.get("unread_count", 0) > 0]
+        note = ""
+    else:
+        # Any other token (a Slack app's user token) gets no counts in the list. An empty
+        # result here used to print "No unread conversations." over real unreads (#479).
+        counted, note = _slack_unreads_without_counts(channels, headers, cookies)
+    unreads = [c for c, _ in counted]
+    counts = {c.get("id"): n for c, n in counted}
 
     if not unreads:
-        return "No unread conversations."
+        return f"No unread conversations.{' ' + note if note else ''}"
 
     # Batch resolve: fetch all users once instead of N serial calls
     user_ids = {c["user"] for c in unreads if c.get("is_im") and c.get("user")}
@@ -955,14 +1144,15 @@ def slack_unreads():
             log(f"Failed to resolve user names: {ex}")  # Fall back to raw IDs
 
     lines = []
-    for c in sorted(unreads, key=lambda x: x.get("unread_count", 0), reverse=True):
+    for c in sorted(unreads, key=lambda x: counts.get(x.get("id"), 0), reverse=True):
         if c.get("is_im") and c.get("user"):
             name = user_names.get(c["user"], c["user"])
         else:
             name = c.get("name") or c.get("id")
-        count = c.get("unread_count", 0)
+        count = counts.get(c.get("id"), 0)
         lines.append(f"- {name}: {count} unread")
-    return f"{len(unreads)} conversations with unreads:\n" + "\n".join(lines)
+    out = f"{len(unreads)} conversations with unreads:\n" + "\n".join(lines)
+    return f"{out}\n{note}" if note else out
 
 
 def slack_daily_recap(channels_skip, timezone_name):
@@ -970,14 +1160,7 @@ def slack_daily_recap(channels_skip, timezone_name):
     import requests
     from datetime import timedelta
 
-    if not SLACK_TOKENS_PATH.exists():
-        raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}")
-
-    tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
-    token = tokens.get("SLACK_TOKEN", "")
-    cookie = tokens.get("SLACK_COOKIE", "")
-    headers = {"Authorization": f"Bearer {token}"}
-    cookies = {"d": cookie}
+    token, headers, cookies = _slack_auth()
 
     # Calculate today's start in the user's timezone
     zi = ZoneInfo(timezone_name)
@@ -985,17 +1168,8 @@ def slack_daily_recap(channels_skip, timezone_name):
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     oldest_ts = str(today_start.timestamp())
 
-    # Get all conversations to map names → IDs
-    resp = requests.get(
-        "https://slack.com/api/conversations.list",
-        params={"types": "im,mpim,public_channel,private_channel", "limit": 200, "exclude_archived": "true"},
-        headers=headers, cookies=cookies, timeout=10,
-    )
-    data = resp.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Slack API: {data.get('error', 'unknown')}")
-
-    all_channels = data.get("channels", [])
+    # Every conversation the operator is in (all pages, members only)
+    all_channels = _slack_conversations(headers, cookies)
 
     # All non-DM channels except skip list
     skip_set = set(channels_skip)
@@ -1024,19 +1198,16 @@ def slack_daily_recap(channels_skip, timezone_name):
     MAX_MSGS = 50
 
     def _fetch_channel(ch_id, label):
-        """Fetch today's messages from a single channel."""
+        """Today's messages from one conversation: (section or None, error or None)."""
         try:
-            hist = requests.get(
-                "https://slack.com/api/conversations.history",
-                params={"channel": ch_id, "oldest": oldest_ts, "limit": MAX_MSGS},
-                headers=headers, cookies=cookies, timeout=5,
-            )
-            hdata = hist.json()
+            hdata = _slack_get("conversations.history",
+                               {"channel": ch_id, "oldest": oldest_ts, "limit": MAX_MSGS},
+                               headers, cookies, timeout=5)
             if not hdata.get("ok"):
-                return None
+                return None, hdata.get("error", "unknown")
             msgs = hdata.get("messages", [])
             if not msgs:
-                return None
+                return None, None
             msg_lines = []
             for m in reversed(msgs):
                 user = all_user_names.get(m.get("user", ""), m.get("user", "unknown"))
@@ -1044,10 +1215,11 @@ def slack_daily_recap(channels_skip, timezone_name):
                 if text:
                     msg_lines.append(f"  [{user}] {text}")
             if msg_lines:
-                return f"### {label} ({len(msgs)} messages)\n" + "\n".join(msg_lines)
+                return f"### {label} ({len(msgs)} messages)\n" + "\n".join(msg_lines), None
         except Exception as ex:
             log(f"Failed to fetch {label}: {ex}")
-        return None
+            return None, type(ex).__name__
+        return None, None
 
     # Fetch all channels + DMs in parallel
     fetch_futures = {}
@@ -1056,25 +1228,39 @@ def slack_daily_recap(channels_skip, timezone_name):
         for ch in target_channels:
             ch_id = ch["id"]
             ch_name = ch.get("name", ch_id)
-            fetch_futures[f"#{ch_name}"] = fetch_pool.submit(_fetch_channel, ch_id, f"#{ch_name}")
+            fetch_futures[ch_id] = fetch_pool.submit(_fetch_channel, ch_id, f"#{ch_name}")
         for ch in dm_channels:
             ch_id = ch["id"]
             dm_user = all_user_names.get(ch.get("user", ""), ch.get("user", "unknown"))
-            fetch_futures[f"DM:{dm_user}"] = fetch_pool.submit(_fetch_channel, ch_id, f"DM: {dm_user}")
+            fetch_futures[ch_id] = fetch_pool.submit(_fetch_channel, ch_id, f"DM: {dm_user}")
 
-        sections = []
-        for label, fut in fetch_futures.items():
+        # A conversation that could not be read is COUNTED, not dropped. Dropping it made a
+        # recap whose every fetch failed (rate limit, missing scope) read "No Slack activity
+        # today" — the same silence #479 found in the unreads.
+        sections, failed = [], {}
+        for ch_id, fut in fetch_futures.items():
             try:
-                result = fut.result(timeout=10)
-                if result:
-                    sections.append(result)
+                result, err = fut.result(timeout=10)
             except Exception as ex:
-                log(f"Recap future {label} timed out or failed: {ex}")
+                log(f"Recap future {ch_id} timed out or failed: {ex}")
+                result, err = None, "timeout"
+            if result:
+                sections.append(result)
+            if err:
+                failed[err] = failed.get(err, 0) + 1
+
+    n_failed = sum(failed.values())
+    failures = ", ".join(f"{e} ×{n}" for e, n in sorted(failed.items()))
+    if fetch_futures and n_failed == len(fetch_futures):
+        raise RuntimeError(f"could not read the Slack recap: all {n_failed} conversations failed ({failures})")
+    tail = f"_Could not read {n_failed} of {len(fetch_futures)} conversations: {failures}._" if failed else ""
 
     if not sections:
+        if tail:
+            return f"No Slack activity today in the conversations that could be read. {tail}"
         return "No Slack activity today in monitored channels."
 
-    return "\n\n".join(sections)
+    return "\n\n".join(sections + ([tail] if tail else []))
 
 
 def run_pipeline(command_name):
@@ -1196,7 +1382,8 @@ def run_pipeline(command_name):
                 timeout = 30 if key == "slack_recap" else 15
                 results[key] = future.result(timeout=timeout)
             except Exception as ex:
-                errors[key] = str(ex)
+                # A future timeout's str() is empty: say what it was.
+                errors[key] = str(ex) or f"{type(ex).__name__} — no answer within {timeout}s"
                 log(f"{key} failed: {ex}")
 
     # Build status
@@ -1304,7 +1491,7 @@ def run_pipeline(command_name):
     elif "slack" in errors:
         lines.extend(["## Slack Unreads",
                        f"❌ FAILED: {errors['slack']}",
-                       "Fix: Slack browser tokens expired. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to re-extract tokens from Chrome.", ""])
+                       f"Fix: {_slack_fix_hint()}", ""])
 
     # Slack daily recap (close-day only)
     if "slack_recap" in results:
@@ -1314,7 +1501,7 @@ def run_pipeline(command_name):
     elif "slack_recap" in errors:
         lines.extend(["## Slack Daily Recap",
                        f"❌ FAILED: {errors['slack_recap']}",
-                       "Fix: same as Slack Unreads — check tokens.", ""])
+                       f"Fix: {_slack_fix_hint()}", ""])
 
     lines.extend(["## Pipeline Status", *status, f"Total: {elapsed:.1f}s"])
 

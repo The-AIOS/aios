@@ -60,11 +60,11 @@ Then read the converted markdown. Supported formats: PDF, Word (.docx), Excel (.
 **Media enhancements (macOS — optional local upgrades; MarkItDown stays the cross-platform default).**
 MarkItDown is the universal converter and remains **primary for every format above** — documents, images, YouTube captions, and short audio all go through it, on every platform. Two *macOS-only* enhancements handle the exact two things MarkItDown can't; neither demotes it:
 
-1. **Long-form transcription — `hooks/media/transcribe.py` (macOS · mlx-whisper).** MarkItDown's audio path single-shots the whole file to Google Web Speech — fine for a sentence, useless for a 49-min talk. **On macOS**, route *long-form* local audio/video through the local transcriber instead:
+1. **Long-form transcription — `hooks/media/transcribe.py` (Apple Silicon Mac · mlx-whisper).** MarkItDown's audio path single-shots the whole file to Google Web Speech — fine for a sentence, useless for a 49-min talk. **On an Apple Silicon Mac** (`uname -m` prints `arm64`), route *long-form* local audio/video through the local transcriber instead:
    ```bash
    python3 ~/aios/hooks/media/transcribe.py <media-file-or-direct-URL> "$INGEST_DIR/transcript.txt"
    ```
-   `ffmpeg → mlx-whisper (large-v3-turbo)`, on-device, arbitrary length, no third party. **YouTube still goes through MarkItDown captions first** (faster); fall back to `transcribe.py` only if captions yield nothing. **Non-macOS:** MarkItDown handles it — the long-form-local-audio gap is MarkItDown's own, unchanged (a `faster-whisper` cross-platform build is future work).
+   `ffmpeg → mlx-whisper (large-v3-turbo)`, on-device, arbitrary length, no third party. **YouTube still goes through MarkItDown captions first** (faster); fall back to `transcribe.py` only if captions yield nothing. **Intel Mac (`uname -m` prints `x86_64`), Linux or Windows:** MarkItDown handles it, and say so before you start — `mlx-whisper` cannot run there, so `transcribe.py` would only stop with that message. The long-form-local-audio gap is MarkItDown's own, unchanged (a `faster-whisper` cross-platform build is future work).
 
 2. **Video screen-comprehension — `hooks/media/video-watch.py` (macOS · opt-in).** A transcript is audio-only — it discards everything *shown* (slides, code, diagrams, terminal, charts). When a video's on-screen content carries signal the narration doesn't, layer the frame reader **on top of** the transcript (from MarkItDown captions OR `transcribe.py`):
    ```bash

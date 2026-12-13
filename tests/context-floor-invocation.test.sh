@@ -51,7 +51,7 @@ if ! command -v uv >/dev/null 2>&1; then
   [ "$FAIL" -eq 0 ]; exit $?
 fi
 
-TMP="$(mktemp -d)"; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 FAKE="$TMP/home"; mkdir -p "$FAKE/.cache"; chmod 500 "$FAKE/.cache"
 
 # The condition must REPRODUCE, or the assertion after it is decoration.

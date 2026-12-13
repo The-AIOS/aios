@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/csfc.XXXXXX"); trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/csfc.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 TOKEN="gh""p_$(printf 'A%.0s' $(seq 1 36))"
 
 # a hooks/ tree to run: "new" = this checkout; "old" = the same files before this change
@@ -143,7 +143,7 @@ R="$TMP/r4ok"; mkvault "$R"; echo m >> "$R/vault/n.md"
 out=$(cd "$R" && PATH="$SHIM:$PATH" "$(ac "$TMP/new")" --vault --no-push -m "x" 2>&1); [ "$(commits "$R")" = 3 ] && ok "4c. with nothing failing, the sweep commits as before (shim in place)" || no "4c. the sweep did not commit" "$out"
 
 # a repo with no commits yet: `git diff HEAD` has no HEAD, so the sweep must read the staged paths
-E=$(mktemp -d "${TMPDIR:-/tmp}/csfc-empty.XXXXXX"); git -C "$E" init -q; mkdir -p "$E/vault"; echo hi > "$E/vault/a.md"
+E=$(mktemp -d "${TMPDIR:-/tmp}/csfc-empty.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$E" init -q; mkdir -p "$E/vault"; echo hi > "$E/vault/a.md"
 # identity + no signing passed per command: a CI runner has no git identity, and this test must not set one globally
 ( cd "$E" && GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=test GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2=test@example.com "$ROOT/hooks/vault/aios-commit" --vault --no-push -m first >/dev/null 2>&1 )
 [ "$(git -C "$E" rev-list --count HEAD 2>/dev/null)" = 1 ] && ok "--vault makes the first commit in a repo with no commits yet" || no "--vault refused the first commit of an empty repo" "the sweep read a failed 'git diff HEAD' as a failed measurement"

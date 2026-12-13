@@ -40,7 +40,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EXEC="$ROOT/hooks/pipeline/pipeline-executor.py"
 [ -f "$EXEC" ] || { echo "cannot find hooks/pipeline/pipeline-executor.py"; exit 1; }
 
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 printf 'USER.md config-value parsing\n'

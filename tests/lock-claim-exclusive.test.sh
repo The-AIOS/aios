@@ -30,7 +30,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/lockclaim.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/lockclaim.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 PIN=2a3f389b6562eaf7394e2ec9cd5dc9b380a312d4   # last commit before the claim step
 
 PYBIN=""
@@ -87,7 +87,7 @@ maxheld(){ awk '/in/{n++; if(n>m)m=n} /out/{n--} END{print m+0}' "$1" 2>/dev/nul
 
 race(){ # $1 hooks dir · $2 hook → "max_holders entries"
   local H="$1" h="$2" r i log
-  r=$(mktemp -d "$TMP/r.XXXXXX"); log="$r/holders"; : > "$log"
+  r=$(mktemp -d "$TMP/r.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; log="$r/holders"; : > "$log"
   case "$h" in
     aios-snapshot)
       mkdir -p "$r/vault/00 - notes/logs/observed-snapshots/2026-08"

@@ -64,6 +64,10 @@ check("suggests at most one, and nothing when none fits", "at most one" in skill
 # Default (#299, operator's decision): the hat goes on and work continues; INTENT.md can make it ask.
 check("by default the hat goes on and work continues", "put the hat on and keep going" in skill and "no such row (the default)" in skill)
 check("INTENT.md's Wearing agents (hats) row can make it ask, per agent too", "Wearing agents (hats)" in skill and "ask: lawyer" in skill)
+check("a mounted company's agent is suggested with an ask: wait for here or open (#516)", "A mounted company's agent" in skill and 'wait for "here" or "open" before wearing it' in skill and "whatever the row's level" in skill)
+check("the hats row can still let a company's agent in by default", "autonomous: acme-forecaster" in skill and "autonomous: acme/" in skill)
+check("the default stays for bundled and custom/ agents", "This default is for bundled and `custom/` agents" in skill)
+check("a company's agent with nobody there: carry on without it", "a company's agent, with nobody there to answer" in skill)
 check("ask with nobody there: carry on without the hat, never stall", "carry on **without** the hat" in skill and "Never stall" in skill)
 check("'open' moves the work to its own session; 'no' takes the hat off", '"open"' in skill and '"no"' in skill and "Wearing agent: none." in skill)
 op = re.search(r"Pattern: `(\^Opened agent session: [^`]+\$)`", skill)

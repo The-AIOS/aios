@@ -24,7 +24,7 @@ ok(){ PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  ✗ %s\n      %s\n' "$1" "${2:-}"; }
 PYBIN=""; for _c in python3 python "py -3"; do if $_c -c 'import sys' >/dev/null 2>&1; then PYBIN="$_c"; break; fi; done
 [ -n "$PYBIN" ] || { echo "SKIP: no working Python" >&2; exit 0; }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/shim"; : > "$T/calls.log"
 for n in osascript notify-send; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$n" "$T" > "$T/shim/$n"; chmod +x "$T/shim/$n"

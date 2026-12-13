@@ -27,7 +27,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 
 CM="CLAUDE.md"
 OL="skills/aios/orchestration-ladder/SKILL.md"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 for f in "$CM" "$OL"; do [ -f "$f" ] || { printf '  FAIL  %s missing\n' "$f"; exit 1; }; done
 

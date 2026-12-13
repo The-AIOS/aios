@@ -29,7 +29,7 @@ no(){ printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; FAIL=$((FAIL+1)); }
 has(){ case "$3" in *"$2"*) ok "$1" ;; *) no "$1" "expected [$2] in: $3" ;; esac; }
 hasnt(){ case "$3" in *"$2"*) no "$1" "did not expect [$2] in: $3" ;; *) ok "$1" ;; esac; }
 
-BASE="$(mktemp -d "${TMPDIR:-/tmp}/guards-XXXXXX")"
+BASE="$(mktemp -d "${TMPDIR:-/tmp}/guards-XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$BASE"' EXIT
 SECRET="sentinel-token-must-never-appear"
 A=first@example.com B=second@example.com
@@ -309,6 +309,60 @@ if [ "$(id -u)" != 0 ]; then
   [ "$rc" = 0 ] && has "an unreadable snapshot does not stop the list" "$C" "$out" || no "the list died" "$out"
   has "and reads as such" "cannot be read" "$(line "$B")"
 fi
+
+echo "== 6. a capture never files one account's token under another's name (#494) =="
+# A session still on A renews its token and writes it back after a swap to B: the store holds
+# A's credential while .claude.json says B. The credential carries accountUuid/organizationUuid.
+cred() {  # cred <accountUuid> <organizationUuid>
+  printf '{"claudeAiOauth":{"accessToken":"%s","refreshToken":"%s","accountUuid":"%s","organizationUuid":"%s"}}' "$SECRET" "$SECRET" "$1" "$2"
+}
+seat_u() {  # seat_u <email> <accountUuid> <organizationUuid> <blob>
+  printf '{"oauthAccount":{"emailAddress":"%s","accountUuid":"%s","organizationUuid":"%s"},"userID":"uid-%s"}' "$1" "$2" "$3" "$1" > "$H/.claude.json"
+  printf '%s' "$4" > "$H/live.json"; printf '%s' "$4" > "$H/.claude/.credentials.json"
+}
+sandbox; capture "$A" "$(good)"; capture "$B" "$(good)"
+seat_u "$B" uB orgB "$(cred uA orgA)"
+before="$(cat "$H/.claude/identities/$B/keychain.json")"
+out="$(sw --capture 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && has "--capture refuses a credential whose account differs" "accountUuid and organizationUuid" "$out" || no "--capture saved another account's token" "$out"
+[ "$(cat "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and B's saved identity is untouched" || no "B's snapshot was overwritten" ""
+has "it names the cause" "renews its token and writes it back" "$out"
+hasnt "and prints no token" "$SECRET" "$out"
+seat_u "$B" uB orgB "$(cred uB orgX)"
+out="$(sw --capture 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && has "a differing organization alone is refused too" "organizationUuid" "$out" || no "captured a token of another organization" "$out"
+# The rotation: switching away from that state goes on, and leaves B's copy as it was.
+seat_u "$B" uB orgB "$(cred uA orgA)"
+out="$(sw "$A" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(active)" = "$A" ] && ok "a switch away still completes" || no "the switch stopped" "$out"
+[ "$(cat "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and does not file A's token under B" || no "the rotation captured A's token as B" ""
+has "and says what it did not save" "left as it is" "$out"
+# Controls: the same account captures; a credential that carries no ids is not judged.
+seat_u "$B" uB orgB "$(cred uB orgB)"
+sw --capture >/dev/null 2>&1 && grep -F '"accountUuid":"uB"' "$H/.claude/identities/$B/keychain.json" >/dev/null && ok "CONTROL: B's own credential captures" || no "refused B's own credential" ""
+seat_u "$B" uB orgB "$(good)"
+sw --capture >/dev/null 2>&1 && ok "CONTROL: a credential without ids captures as before" || no "a credential without ids was refused" ""
+# .claude.json rewritten between the email read and the check (Claude Code saves it often): the account
+# cannot be checked, so an explicit --capture refuses rather than guess. The credential read is the hook:
+# `security` on the Keychain backend, `cat` of .credentials.json on the file backend.
+sandbox; capture "$B" "$(good)"; seat_u "$B" uB orgB "$(cred uB orgB)"
+before="$(cat "$H/.claude/identities/$B/keychain.json")"
+REALCAT=$(command -v cat)
+printf '#!/bin/sh
+case "$1" in *.credentials.json) printf "{not json" > "%s/.claude.json" ;; esac
+exec %s "$@"
+' "$H" "$REALCAT" > "$H/bin/cat"
+mv "$H/bin/security" "$H/bin/security.real"
+printf '#!/bin/sh
+[ "$1" = find-generic-password ] && printf "{not json" > "%s/.claude.json"
+exec "%s/bin/security.real" "$@"
+' "$H" "$H" > "$H/bin/security"
+chmod +x "$H/bin/cat" "$H/bin/security"
+out="$(sw --capture 2>&1)"; rc=$?
+rm -f "$H/bin/cat"
+[ "$rc" -ne 0 ] && has "an unreadable .claude.json at the check: --capture refuses" "could not be read as JSON" "$out" || no "captured without checking the account" "$out"
+[ "$("$REALCAT" "$H/.claude/identities/$B/keychain.json")" = "$before" ] && ok "and nothing was saved" || no "saved while .claude.json was unreadable" ""
+hasnt "and prints no token" "$SECRET" "$out"
 
 echo
 echo "-- $PASS passed, $FAIL failed --"
