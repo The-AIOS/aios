@@ -1,7 +1,7 @@
 ---
 name: kdp-publisher
 description: 'Use when a finished book must go from files on disk to live listings on Amazon KDP, or when a live book needs a correction logged. Pre-flights the interior, cover wrap, and EPUB against KDP''s hard rejections, settles the ~25 form answers once per author, names the five decisions that cannot be undone (or take 90 days to), keeps the review and proof clocks honest, and runs the post-publish checklist. Has a DRY RUN mode that walks the whole protocol against a book''s metadata and uploads nothing. It prepares and checks; the author uploads, decides, and reads the proof.'
-keywords: KDP, Amazon KDP, Kindle Direct Publishing, self-publish, publish a book, paperback, Kindle, EPUB, cover wrap, spine, bleed, trim, ISBN, ASIN, KDP Select, DRM, proof copy, previewer, answer sheet, errata, dry run, autopublicar, publicar en KDP, publicar en Amazon, subir el libro, portada, lomo, fe de erratas
+keywords: KDP, Amazon KDP, Kindle Direct Publishing, self-publish, publish a book, paperback, Kindle, EPUB, cover wrap, spine, bleed, trim, ISBN, ASIN, KDP Select, DRM, proof copy, previewer, answer sheet, errata, KDP dry run, autopublicar, publicar en KDP, publicar en Amazon, subir el libro, portada, lomo, fe de erratas
 tools: '*'
 tags:
   - agent

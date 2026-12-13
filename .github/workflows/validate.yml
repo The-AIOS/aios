@@ -2,7 +2,9 @@ name: checks — the run summary says what to fix
 
 on:
   pull_request:
-    branches: [main]
+    # A shipment's PRs go into its release branch, then the release branch into main: both are
+    # checked. With [main] alone, a PR opened into release/<version> got no run at all.
+    branches: [main, 'release/**']
   push:
     branches: [main]
   workflow_dispatch:
@@ -1168,6 +1170,11 @@ jobs:
         # Uses a fake `security`, so it never touches a real Keychain.
         run: bash tests/claude-identity-isolated-capture.test.sh
 
+      - name: two accounts with one email are told apart by organization
+        # A fabricated HOME and a stand-in `security`: a pair keyed email#organizationUuid captures,
+        # switches and restores without one overwriting the other; unique emails are unchanged (#322).
+        run: bash tests/identity-same-email-orgs.test.sh
+
       - name: a rotation the live session never adopted is detected
         # The autopilot leans on Claude Code re-reading the credential store on
         # its next API request. That was measured, not promised — if an update
@@ -1762,6 +1769,9 @@ jobs:
       - name: a session's open threads are triaged by close-day, never carried by default (#337)
         run: bash tests/session-threads-not-carries.test.sh
 
+      - name: a deferred item stays silent until its date, then comes back once (#341)
+        run: bash tests/quiet-until.test.sh
+
       - name: the cookie import keeps only each site's own domains, owner-only
         run: bash tests/cookie-import-domain.test.sh
 
@@ -1866,6 +1876,11 @@ jobs:
         # the faster one's block. The control replays that pattern and requires it to lose
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
+
+      - name: connector readiness lists what can't fully run, from each command's declared connectors
+        # A fake `claude` on PATH and HOME inside the test's temp folder: only Connected counts, a
+        # missing required connector reads "can't run yet", ~/.claude.json is never written (#312).
+        run: bash tests/connector-readiness.test.sh
 
       - name: note-append --before reads a block path that contains backslashes
         # The block path used to reach awk through -v, which escape-processes it, so a
@@ -2074,6 +2089,16 @@ jobs:
         # A sandboxed session cannot write ~/.cache/uv, so a bare uv run dies before running and prints nothing — indistinguishable from a check that passed.
         run: bash tests/commands-uv-cache-dir.test.sh
 
+      - name: the financial-modeling skill's own tests build every example model
+        # skills/aios/financial-modeling/tests/test_models.py builds the example models and checks the
+        # statements, the text cells and the Google Sheets lock script. Nothing ran it, so a change to
+        # build_model.py could break a model with every check green (#543). openpyxl is pinned as the
+        # skill pins it; the cache is the runner's, as a session's is its vault's .aios-run/.
+        working-directory: skills/aios/financial-modeling
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv run --with openpyxl==3.1.5 python tests/test_models.py
+
       - name: context hooks never match on a per-vault filename
         # A filename in a comment is an example; a filename in code is a matcher, and
         # matchers go stale -- both context folders vary per vault. This linter tokenizes
@@ -2155,6 +2180,10 @@ jobs:
 
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
+
+      - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
+        # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
+        run: bash tests/install-scope.test.sh
 
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh

@@ -255,6 +255,15 @@ uv run ~/aios/hooks/pipeline/pipeline-executor.py --command today       # for /t
 uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-day   # for /close-day shape
 ```
 
+### `connector-readiness` — what can't fully run yet
+
+Lists the commands that can't fully run with the connectors you have: which **can't run yet** (a required connector is missing) and which **run, but without** something (an optional one is missing). Each command names its connectors in its own frontmatter (`connectors:` → `required` / `optional`). It tests each connector with `claude mcp list`, so a registered server that fails to start counts as not connected. Runs at the end of `/aios:mcps-setup`; read-only.
+
+```bash
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py          # live check
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py --json   # the same, as JSON
+```
+
 ### `inject-datetime` — UserPromptSubmit hook (real clock in every prompt)
 
 Adds a `<system-time>` block to every user prompt before Claude reads it. Eliminates the "Claude infers wrong weekday/time from conversation history" failure mode — without this hook, Claude can drift on the actual day across long sessions, schedule on stale assumptions, or get the year wrong.

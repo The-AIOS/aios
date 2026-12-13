@@ -1,8 +1,9 @@
 #!/bin/bash
-# Skill registration — symlinks AIOS-origin skills into ~/.claude/skills so
+# Skill registration — symlinks AIOS-origin skills into ~/.claude/skills (or, with --scope project,
+# the AIOS folder's own .claude/skills) so
 # Claude Code auto-loads them (the "skills-dir" mechanism, same way the
 # superpowers/anthropic skills load). Run once after cloning, or after
-# /aios:update adds a new skill. Idempotent. Usage: bash skills/setup.sh
+# /aios:update adds a new skill. Idempotent. Usage: bash skills/setup.sh [--scope global|project]
 #
 # Registers skills/<source>/<skill>/ for every source. `superpowers/` is the one
 # conditional source (#313): when a Superpowers plugin is installed it provides those
@@ -11,7 +12,7 @@
 # other source. That used to be an unconditional skip on the premise that a marketplace
 # always provides Superpowers, and on a machine without the plugin it left sessions on
 # whatever old copies sat in ~/.claude/skills. Skips any name already present in
-# ~/.claude/skills (re-run safe; never clobbers a marketplace- or hand-installed skill),
+# the destination (re-run safe; never clobbers a marketplace- or hand-installed skill),
 # and names a plain-folder Superpowers copy as stale rather than touching it.
 #
 # `anthropic/` USED TO BE EXCLUDED HERE ON THE SAME PREMISE, AND THE PREMISE WAS
@@ -40,10 +41,45 @@
 # `aios` commands plugin. Restart Claude Code sessions to pick up new links.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-DEST="$HOME/.claude/skills"
+ROOT="$(dirname "$SCRIPT_DIR")"
+
+# Where the skills go (#358): global (the default) links them into ~/.claude/skills, so every Claude
+# session sees them; project links them into the AIOS folder's own .claude/skills, so only sessions
+# started there do, and removes this framework's links from ~/.claude/skills. `--scope` decides;
+# without it, USER.md's "Where AIOS runs" setting does, so /aios:update keeps the operator's choice.
+scope=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --scope) scope="$2"; shift 2 ;;
+    --scope=*) scope="${1#--scope=}"; shift ;;
+    *) echo "unknown argument: $1 (usage: setup.sh [--scope global|project])" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$scope" ]; then
+  scope=global
+  grep -iqE '^-[[:space:]]*\*\*Where AIOS runs:\*\*[[:space:]]*[`*]*[[:space:]]*AIOS folder only' "$ROOT/USER.md" 2>/dev/null && scope=project
+fi
+case "$scope" in
+  global) DEST="$HOME/.claude/skills" ;;
+  project) DEST="$ROOT/.claude/skills" ;;
+  *) echo "unknown scope: $scope (global or project)" >&2; exit 2 ;;
+esac
 mkdir -p "$DEST"
 echo "Registering AIOS skills into $DEST ..."
 echo ""
+
+# Project scope: a link in ~/.claude/skills that leads into THIS framework's skills/ still loads in
+# every session, so it is removed. Only such links; a plain folder or a link elsewhere is never touched.
+if [ "$scope" = project ] && [ -d "$HOME/.claude/skills" ]; then
+  here="$(cd "$SCRIPT_DIR" && pwd -P)"
+  for l in "$HOME/.claude/skills"/*; do
+    [ -L "$l" ] || continue
+    t="$(cd "$l" 2>/dev/null && pwd -P)" || continue
+    case "$t/" in
+      "$here"/*) rm "$l" && echo "  - removed from ~/.claude/skills (now in the AIOS folder only): $(basename "$l")" ;;
+    esac
+  done
+fi
 
 # Is a Superpowers plugin INSTALLED? Then it provides those skills, and linking the
 # bundled copy would double them. Read from Claude Code's own record of installed plugins
