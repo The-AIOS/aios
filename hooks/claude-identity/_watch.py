@@ -355,11 +355,12 @@ def _read_active_email() -> str:
     """Read the post-swap active Anthropic account email from .claude.json.
     Used to fill the swap-notification marker's `to` field — the cache still
     has the OLD email at this point (it was the trigger). Empty string on any
-    error so the marker write doesn't crash the watch tick."""
+    error so the marker write doesn't crash the watch tick. It is the account's
+    key: email#organizationUuid when two listed accounts share the email (#322)."""
     # The same beside-or-inside rule as every other component (_fs.claude_json_path).
     try:
         with open(claude_json_path(), encoding="utf-8") as f:
-            return json.load(f).get("oauthAccount", {}).get("emailAddress", "")
+            return _accounts.seat_key(json.load(f).get("oauthAccount", {}))
     except Exception:
         return ""
 
@@ -637,7 +638,7 @@ def availability(current: str) -> list:
     now = time.time()
     rows = []
     for a in _accounts.load()["accounts"]:
-        email = a["email"]
+        email = _accounts.account_key(a)   # the email, or email#org for two accounts with one email (#322)
         known = stored.get(email) or {}
         reading = _read_state(email) or {}
         if email == current:

@@ -135,7 +135,7 @@
 #   switch --order a,b,c   reorder, showing where you would fall before and after
 #   switch --enable X      put an account in rotation
 #   switch --disable X     keep an account, out of rotation
-#   switch --add {email}   add an account
+#   switch --add {email}   add an account (--org UUID when two share the email)
 #   switch --capture       save current identity to ~/.claude/identities/
 #   switch --list          alias for `list`
 #   switch --help          swap-specific usage
@@ -395,13 +395,12 @@ cred_write() {
 accounts_py() { $PY "$SELF_DIR/_accounts.py" "$@"; }
 parse_accounts() { accounts_py rotation; }
 
+# The seat's account KEY: its email, or email#organizationUuid when the list holds two
+# accounts with that email (#322). Every "email" below that names an account (identities/,
+# the rotation, the swap log) is this key, so a unique email reads exactly as before.
 current_email() {
   [ -f "$CLAUDE_JSON" ] || die "$CLAUDE_JSON not found"
-  $PY -c "
-import json
-d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
-print(d.get('oauthAccount', {}).get('emailAddress', ''))
-"
+  accounts_py seat "$CLAUDE_JSON"
 }
 
 capture_current() {
@@ -464,6 +463,37 @@ print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and ac
     local why="the credential in $(cred_source) is not $email's: its ${owner// / and } differ(s) from the oauthAccount in $CLAUDE_JSON. A Claude Code session still open on another account renews its token and writes it back there."
     [ "$guard" = guard ] && die "refusing to capture $email: $why
   Nothing was saved. Close the sessions on the other account (or give each account its own CLAUDE_CONFIG_DIR), log in as $email, then run: claude-switch --capture"
+    echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
+    return 0
+  fi
+  # One email can be two accounts, one per organization (#322). A login to the other
+  # organization must never replace the one saved here: it is checked against the saved
+  # oauthAccount, in this config dir and in the default one (an isolated capture is
+  # copied there). Both sides must name an organization for the check to apply.
+  local org_clash
+  org_clash=$($PY -c '
+import json, os, sys
+def org(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    d = d.get("oauthAccount", d) if isinstance(d, dict) else {}
+    return str((d if isinstance(d, dict) else {}).get("organizationUuid") or "").lower()
+live = org(sys.argv[1])
+for ids in dict.fromkeys(sys.argv[3:]):
+    saved = org(os.path.join(ids, sys.argv[2], "oauthAccount.json"))
+    if live and saved and saved != live:
+        print("%s %s %s" % (saved, live, os.path.join(ids, sys.argv[2])))
+        break
+' "$CLAUDE_JSON" "$email" "$IDENTITIES_DIR" "$HOME/.claude/identities")
+  if [ -n "$org_clash" ]; then
+    local saved_org live_org clash_dir
+    read -r saved_org live_org clash_dir <<< "$org_clash"
+    local why="$email is saved in $clash_dir for organization $saved_org, and this login is organization $live_org."
+    [ "$guard" = guard ] && die "refusing to capture $email: $why
+  Nothing was saved. Two accounts with one email each need \"org\" in the account list: see 'Two accounts with one email' in hooks/claude-identity/README.md."
     echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
     return 0
   fi
@@ -557,9 +587,12 @@ restore_identity() {
   $PY - "$dir" "$email" <<'PYEOF' || die "saved identity for $email is malformed or incomplete — capture it again ('claude-switch --capture' while logged in as $email). Nothing was changed."
 import json, os, sys
 d, email = sys.argv[1], sys.argv[2]
+email, _, org = email.partition("#")   # a key email#org names one organization's account (#322)
 json.load(open(os.path.join(d, "keychain.json"), encoding="utf-8"))
 acct = json.load(open(os.path.join(d, "oauthAccount.json"), encoding="utf-8"))
 if not isinstance(acct, dict) or str(acct.get("emailAddress", "")).lower() != email.lower():
+    sys.exit(1)
+if org and str(acct.get("organizationUuid", "")).lower() != org.lower():
     sys.exit(1)
 if not open(os.path.join(d, "userID.txt"), encoding="utf-8").read().strip():
     sys.exit(1)
@@ -737,6 +770,9 @@ cmd_whoami() {
   fi
 
   echo "${BOLD}Currently:${RESET} ${GREEN}$cur${RESET}"
+  # The organization tells apart two accounts with one email (#322); the list's `org` is it.
+  local org; org=$($PY -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("oauthAccount") or {}).get("organizationUuid") or "")' "$CLAUDE_JSON" 2>/dev/null) || org=""
+  [ -z "$org" ] || echo "${DIM}organization $org${RESET}"
   # "Currently" is the SEAT -- what this tool swaps. A session started with a
   # token runs on another account, and would otherwise read the seat as its own.
   if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
@@ -745,7 +781,9 @@ cmd_whoami() {
   if [ -n "$idx" ]; then
     echo "${DIM}($idx of $total in rotation)${RESET}"
   else
-    echo "${YELLOW}(not in rotation — 'claude-switch --capture' will save it anyway; add it with 'claude-switch --add $cur')${RESET}"
+    local add_args="$cur"
+    case "$cur" in *#*) add_args="${cur%%#*} --org ${cur#*#} --alias <name>" ;; esac
+    echo "${YELLOW}(not in rotation — 'claude-switch --capture' will save it anyway; add it with 'claude-switch --add $add_args')${RESET}"
   fi
   if [ -n "$next" ]; then
     echo "${BOLD}Next:${RESET}      ${BLUE}$next${RESET}   ${DIM}(claude-switch to rotate)${RESET}"
@@ -825,8 +863,11 @@ Usage:
   claude-switch --order "a,b,c"    reorder the rotation, showing where you would fall
   claude-switch --enable {account}   put an account in rotation
   claude-switch --disable {account} [--reason why]   keep it, out of rotation
-  claude-switch --add {email} [--alias a] [--plan p] [--disabled] [--reason why]
+  claude-switch --add {email} [--alias a] [--org uuid] [--plan p] [--disabled] [--reason why]
   claude-switch --help             this
+
+Two accounts with one email (a company seat and a personal plan) each need --org, the
+organizationUuid claude-whoami prints, and an alias: switch to them by alias.
 
 The list lives in ${AIOS_ACCOUNTS_FILE:-~/.aios/accounts.json}. Changes are logged beside it.
 
