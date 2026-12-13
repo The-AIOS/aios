@@ -1867,6 +1867,11 @@ jobs:
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
 
+      - name: connector readiness lists what can't fully run, from each command's declared connectors
+        # A fake `claude` on PATH and HOME inside the test's temp folder: only Connected counts, a
+        # missing required connector reads "can't run yet", ~/.claude.json is never written (#312).
+        run: bash tests/connector-readiness.test.sh
+
       - name: note-append --before reads a block path that contains backslashes
         # The block path used to reach awk through -v, which escape-processes it, so a
         # Windows temp path read as an empty block and the note was rewritten unchanged
