@@ -152,6 +152,13 @@ g fetch -q; g reset -q --hard origin/main
 mkdir -p ro; echo keep > ro/gone.md; echo x1 > s1.md; echo x2 > s2.md; g add -A; g commit -qm ro-setup; g push -q
 ( cd "$T/twin" && g pull -q && echo t1 > s1.md && echo t2 > s2.md && g rm -q ro/gone.md && g commit -qam twin-many && g push -q )
 chmod 555 ro
+# The fault is a folder this machine cannot write to. Windows (Git Bash) ignores a folder's write bit,
+# so there the removal succeeds and no failure can be injected this way: say so and skip, rather than
+# report a pass that tested nothing. Linux and macOS run it.
+if ( : > ro/.probe ) 2>/dev/null; then
+  rm -f ro/.probe; chmod 755 ro
+  echo "  skip #546: this filesystem lets a read-only folder's files be removed, so the failed write cannot be injected here"
+else
 echo mine14 > a.md
 before=$(git rev-parse HEAD)
 out=$(bash "$AC" -m "mine-a14" a.md 2>&1)
@@ -171,6 +178,7 @@ out=$(bash "$AC" -m "mine-a14b" a.md 2>&1)
 [ "$(cat s1.md)" = t1 ] && [ ! -e ro/gone.md ] && git merge-base --is-ancestor "$mine" origin/main 2>/dev/null \
   && ok "#546: the next run combines both and pushes" || no "#546: the retry did not combine — $out"
 [ -z "$(git status --porcelain)" ] && ok "#546: clean afterwards" || no "#546: dirty after retry: $(git status --porcelain | head -3)"
+fi
 
 # 6. removals never use a bare rm (it follows a symlinked directory out of the repo; `git rm`
 #    refuses any path "beyond a symbolic link"). A git tree cannot express the attack directly, so
