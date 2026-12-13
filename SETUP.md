@@ -600,17 +600,22 @@ Merge `PreToolUse` alongside your existing `UserPromptSubmit` array — don't re
       { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --prompt", "timeout": 10 } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/bus_log.py ] || python3 ~/aios/hooks/context/bus_log.py --hook", "timeout": 10 } ] }
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/bus_log.py ] || python3 ~/aios/hooks/context/bus_log.py --hook", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --gate", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       {
         "matcher": "mcp__.*|WebFetch|WebSearch",
         "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --tool", "timeout": 10 } ]
-      }
+      },
+      { "matcher": "Read", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --read", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --stamp", "timeout": 10 } ] }
     ]
   }
 }
 ```
+
+**The label outlives the session (#350).** Saved into the vault, outside words would otherwise lose their label. A session that has read outside content is noted (`~/.aios/run/provenance/<session>.json`, the kinds of source only, never the content); a `.md` note it writes under `vault/` gets `provenance: external` and `sources: [...]` in its frontmatter (`--stamp`, after the write; an edit never removes it, only you do, by hand); reading a stamped note labels it again (`--read`); the context floor marks a stamped `observed/` file; and a write into `context/observed/` by such a session asks you first (`--gate`) unless `INTENT.md`'s *Observed context writes* row says autonomous.
 
 Labels **inform** the model; they are not a lock. A send, create or share returns your own act and gets none; anything else from these services is labelled. Text pulled in by a shell command (`curl`) or a plain file read cannot be told apart by tool name and gets no label. Requests that a script writes straight into `~/.aios/spawn-inbox/` (not through a Claude session) are not fingerprinted, and a long request delivered as a pointer line is recognised by the pointer itself.
 
@@ -691,13 +696,16 @@ Write **absolute paths with forward slashes** (resolve them once with `cygpath -
         "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\" ] || python \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\"", "timeout": 10 } ]
       },
       { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/bus_log.py\" ] || python \"C:/Users/<you>/aios/hooks/context/bus_log.py\" --hook", "timeout": 10 } ] },
-      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\" --guard", "timeout": 10 } ] }
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\" --guard", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --gate", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       {
         "matcher": "mcp__.*|WebFetch|WebSearch",
         "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --tool", "timeout": 10 } ]
       },
+      { "matcher": "Read", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --read", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --stamp", "timeout": 10 } ] },
       { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\"", "timeout": 10 } ] }
     ],
     "SessionStart": [

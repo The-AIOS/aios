@@ -131,6 +131,7 @@ After confirmation:
 - Alternative: `00 - notes/ideas/{slug}.md` (for half-formed thoughts)
 - Alternative: directly into a project note's session notes (for project-specific sources)
 - Include frontmatter: `title`, `type: ingest`, `source`, `source-date`, `ingested-by`, `created`, `tags`
+- **Stamp outside material (#350).** Unless the source is the operator's own writing or recording, also include `provenance: external` and `sources: ["<kind>"]` (a JSON list: `"a web page"`, `"an email"`, `"a shared document"`, `"a PDF"`, `"a recording of other people"`). A later session reading the page is then told it holds outside content, and the context floor says so. Do this yourself even though the provenance hook also stamps notes written after outside content was read: a file you were handed, or a transcript you made, does not pass through a labelled connector. Never remove a stamp an existing page carries; only the operator does.
 - Include a `## Source` section with link/path to the raw source
 - End with a `## Couldn't confirm` section — each claim you could not verify and where you looked (the same list you showed in step 3). A source's own claims are not verified by being in the source; this is what separates what the vault now *knows* from what it was *told*.
 - Use `[[wiki-links]]` for all vault connections
@@ -192,6 +193,7 @@ Skip silently if the user declines, or if the source is too thin to merit either
 ## Rules
 
 - **Never modify raw sources.** The source is immutable. The vault pages are the LLM's layer.
+- **Outside words stay labelled.** A page saved from someone else's material carries `provenance: external` (step 4a); the stamp is sticky.
 - **Always discuss before filing.** Show the user what you extracted and where you'd put it. Don't silently update 15 files.
 - **Cross-reference aggressively.** Use `[[wiki-links]]` everywhere. The connections between pages are as valuable as the pages themselves.
 - **Flag contradictions, don't resolve them.** The user decides what's current.
