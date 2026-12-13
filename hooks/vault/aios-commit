@@ -136,6 +136,29 @@ settle_pending(){ # caller holds the lock
 # conflict, any local edit to one of those files, any doubt: nothing is done and the old message
 # stands. Echo of #201, which asked for a custom hook here; the need is
 # every multi-machine operator's, so it is built in rather than left to whoever can script it.
+# reconcile_write TREE CO RM: write the paths named in the arrays CO (from TREE) and RM (removed) to
+# disk and the index. Returns 1 if any write fails. Never a bare `rm`: it follows a symlinked
+# directory out of the repo; `git rm` refuses any path "beyond a symbolic link", and every path was
+# verified unmodified before this runs.
+reconcile_write(){
+  local tree=$1; local -a co rm
+  eval "co=(\${$2[@]+\"\${$2[@]}\"})"; eval "rm=(\${$3[@]+\"\${$3[@]}\"})"
+  if [ "${#co[@]}" -gt 0 ]; then git checkout -q "$tree" -- "${co[@]}" 2>/dev/null || return 1; fi
+  if [ "${#rm[@]}" -gt 0 ]; then git rm -q -f --ignore-unmatch -- "${rm[@]}" >/dev/null 2>&1 || return 1; fi
+  return 0
+}
+# reconcile_restore OLD: put every path in CH back as OLD has it (a path OLD lacks is removed again).
+reconcile_restore(){
+  local old=$1 p; local -a back gone
+  back=(); gone=()
+  for p in ${CH[@]+"${CH[@]}"}; do
+    if git cat-file -e "$old:$p" 2>/dev/null; then back+=("$p"); else gone+=("$p"); fi
+  done
+  if [ "${#back[@]}" -gt 0 ]; then git checkout -q "$old" -- "${back[@]}" 2>/dev/null; fi
+  if [ "${#gone[@]}" -gt 0 ]; then git rm -q -f --ignore-unmatch -- "${gone[@]}" >/dev/null 2>&1; fi
+  return 0
+}
+
 reconcile_diverged(){ # prints a reason and returns 1 when it will not act
   # File names here come from ANOTHER machine, so they are read NUL-separated (a newline in a name
   # must not split it into two "disjoint" names) and every path is a LITERAL pathspec (a remote file
@@ -200,14 +223,29 @@ reconcile_diverged(){ # prints a reason and returns 1 when it will not act
     MSG2="merge: reconcile with ${UPREF} (another machine pushed first; disjoint files)"
   fi
   NEW=$(git commit-tree "$TREE" -p "$OLD" -p "$UP" -m "$MSG2") || { echo "commit-tree failed"; return 1; }
-  git update-ref HEAD "$NEW" "$OLD" 2>/dev/null || { echo "HEAD moved meanwhile"; return 1; }
-  # Bring ONLY the files the merge changed onto disk and into the index; every other file is untouched.
+  # FILES FIRST, HEAD LAST (#546). Bring ONLY the files the merge changed onto disk and into the
+  # index, and move HEAD only once every one of them is there. HEAD used to move first and a
+  # failed write was ignored (checkout) or reported too late (rm): HEAD then held the other
+  # machine's commit while the disk kept the old files, `git pull` said "Already up to date", and
+  # the next sweep would have committed the old files back over the update. Now any failure puts
+  # every one of these paths back as it was and leaves HEAD alone.
+  local -a CO RM
+  CO=(); RM=()
   for p in ${CH[@]+"${CH[@]}"}; do
-    if git cat-file -e "HEAD:$p" 2>/dev/null; then git checkout -q HEAD -- "$p"
-    # Never a bare `rm`: it follows a symlinked directory out of the repo. `git rm` refuses any
-    # path "beyond a symbolic link", and the path was already verified unmodified above.
-    else git rm -q -f --ignore-unmatch -- "$p" >/dev/null 2>&1 || { echo "could not remove $p safely"; return 1; }; fi
+    if git cat-file -e "$TREE:$p" 2>/dev/null; then CO+=("$p"); else RM+=("$p"); fi
   done
+  if ! reconcile_write "$TREE" CO RM; then
+    reconcile_restore "$OLD"
+    echo "could not write the other machine's files here, so nothing was changed"; return 1
+  fi
+  if ! git update-ref HEAD "$NEW" "$OLD" 2>/dev/null; then
+    reconcile_restore "$OLD"
+    echo "HEAD moved meanwhile"; return 1
+  fi
+  # A last look: every path the merge changed now matches HEAD, on disk and in the index.
+  if ! { git diff --quiet HEAD -- ${CH[@]+"${CH[@]}"} && git diff --quiet --cached HEAD -- ${CH[@]+"${CH[@]}"}; } 2>/dev/null; then
+    echo "aios-commit: combined (${NEW:0:9}), but these files still differ from it on disk: $(git diff --name-only HEAD -- ${CH[@]+"${CH[@]}"} | head -5 | tr '\n' ' ')-- bring them to HEAD with: git checkout HEAD -- <path>" >&2
+  fi
   if [ -n "$BOTH" ]; then
     echo "aios-commit: the other machine pushed first; both changed $BOTH without conflicting, so they were combined (${NEW:0:9})."
   else
@@ -687,7 +725,10 @@ else
       echo "aios-commit: push deferred — offline (transient). Retries on the next aios-commit or a manual push." >&2
       ;;
     *"rejected"*|*"non-fast-forward"*|*"etch first"*)
-      echo "aios-commit: push rejected — the remote has diverged${RECONCILE_WHY:+, and could not be combined automatically ($RECONCILE_WHY)}. Pull/rebase, then push. Commit is safe locally." >&2
+      # Never "pull/rebase" (#546): in a vault other sessions write to, a rebase moves HEAD while
+      # their files, and the other machine's, stay behind on disk. aios-commit's own sweep combines
+      # the two once the named cause is cleared, and it never touches a file someone is editing.
+      echo "aios-commit: push rejected — the remote has diverged${RECONCILE_WHY:+, and could not be combined automatically ($RECONCILE_WHY)}. Your commit is safe locally. Clear that cause, then run aios-commit again: its pending-push sweep combines and pushes. Never git rebase or git pull --rebase in the vault." >&2
       ;;
     *"ermission denied"*|*"publickey"*|*"uthentication failed"*)
       echo "aios-commit: push failed — authentication (ssh key / agent / token). Commit is safe locally." >&2
