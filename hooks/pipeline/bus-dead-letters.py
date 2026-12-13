@@ -65,8 +65,9 @@ A FOURTH SHAPE: REPLACED BEFORE IT WAS READ (#266)
 ---------------------------------------------------
 A held `send` can be retired unread because a newer send from the same sender replaced
 it: `_archive/<name>.json.superseded`, carrying `_superseded {by, at, surface, reason}`.
-From App 0.20.0 and Glass 0.6.0 that happens only when the newer send says
-`"replaces": true`; before them it happened to every waiting send from that sender, which
+From App 0.20.0 and Glass 0.6.0 that happens only when the newer send names it in
+`"replaces": "<its file name>"`, from the same sender to the same session (the boolean `true`
+replaces nothing); before them it happened to every waiting send from that sender, which
 is how distinct messages were lost with nobody told. Either way the receiver never read
 it, so each one archived in the last SUPERSEDED_WINDOW_S (a day: the morning and evening
 checks each see it, and it does not come back for the week the archive keeps it) is
