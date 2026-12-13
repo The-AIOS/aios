@@ -21,8 +21,9 @@ claude.ai-hosted connector never counts for a bundled one: the names differ, and
 bundled over hosted. When that check cannot run (no `claude` on PATH, an error, a timeout), it falls
 back to reading the registrations in ~/.claude.json and says so: a registered server can still fail.
 
-READ-ONLY. It never registers, changes or starts anything itself. Always exits 0 (advice, never a
-gate), or 2 on a bad argument.
+READ-ONLY. It never registers or changes anything. The live check asks `claude mcp list`, which
+starts each registered server briefly to test it, as setup's own check does. Always exits 0 (advice,
+never a gate), or 2 on a bad argument.
 
 Usage:
   connector-readiness.py                  live check, then the list

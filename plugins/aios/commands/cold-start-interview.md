@@ -4,7 +4,7 @@ tags:
   - command
   - onboarding
 description: First-touch interview for a freshly-cloned AIOS vault. Walks the new operator through USER.md, declared context, bundle install choices, MCP setup, and optional Anthropic plugins. Run once, immediately after `git clone`.
-allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*)
+allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*), Bash(UV_CACHE_DIR=* uv run ~/aios/hooks/install/connector-readiness.py*)
 argument-hint: "(no arguments — fully interactive)"
 ---
 
@@ -731,6 +731,18 @@ of is not a gap in their setup.
 user interfaces. Otherwise it stays available via `/aios:mcps-setup` and is never mentioned — asking
 every operator *"do you build user interfaces?"* spends a question on a `no` roughly 95% of the time.
 
+**When the connectors are done, say what still can't fully run.** `/aios:mcps-setup` ends with the
+readiness check (its step 5). If the operator skipped every connector, or you left that flow early,
+run it yourself before the close:
+
+```bash
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py
+```
+
+Relay it in one or two plain lines, never as a list of errors: *"/today will plan without your
+calendar until Google Workspace is connected. Everything else is ready."* An operator who said no to
+a connector chose that; name what it costs once, and move on.
+
 **And close by re-opening the door to Depth:**
 
 ```
@@ -743,7 +755,8 @@ Two things still waiting whenever you want them, no rush:
     code editor, and a proper walk through the whole map.
     Say "show me the full tour" any time, today or next month.
   • More connectors — /aios:mcps-setup adds any of the others,
-    one at a time, same as we just did.
+    one at a time, same as we just did. To see what still
+    can't fully run, just ask "what can't run yet?"
 
 I'll check in with you in a week to see what's actually been useful.
 
