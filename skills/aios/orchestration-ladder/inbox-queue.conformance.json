@@ -826,6 +826,61 @@
     "text": "ring\u0007bell"
    },
    "expect": "payload"
+  },
+  {
+   "case": "batch retires (point 4): a carried part that replaces a held one retires it, so the replaced one is not delivered later",
+   "batchRetires": {
+    "carried": [
+     {
+      "key": "c.json.holding",
+      "target": "w",
+      "from": "s",
+      "queuedAt": 3000,
+      "batchable": true,
+      "replaces": "b.json"
+     }
+    ],
+    "held": [
+     {
+      "key": "b.json.holding",
+      "target": "w",
+      "from": "s",
+      "queuedAt": 2000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": [
+    [
+     "b.json.holding",
+     "c.json.holding"
+    ]
+   ]
+  },
+  {
+   "case": "batch retires (point 4): a carried part naming another sender's file retires nothing",
+   "batchRetires": {
+    "carried": [
+     {
+      "key": "c.json.holding",
+      "target": "w",
+      "from": "mallory",
+      "queuedAt": 3000,
+      "batchable": true,
+      "replaces": "b.json"
+     }
+    ],
+    "held": [
+     {
+      "key": "b.json.holding",
+      "target": "w",
+      "from": "alice",
+      "queuedAt": 2000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": []
   }
  ]
 }

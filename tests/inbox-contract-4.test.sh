@@ -80,6 +80,16 @@ def batch(c):
         if len(out) + 2 > BATCH_MAX_PARTS or size + h.get("bytes", 0) > BATCH_MAX_BYTES: break
         out.append(h["key"]); size += h.get("bytes", 0)
     return out
+def batch_retires(c):
+    """[old, by] for each carried part whose replaces names a held send from its sender to its target: the
+    carrier retires those, since a carried part never runs a turn of its own to do it."""
+    out = []
+    for p in c["carried"]:
+        for h in c["held"]:
+            if (isinstance(p.get("replaces"), str) and p["replaces"] == file_of(h["key"]) and p.get("from")
+                    and h.get("from") == p["from"] and h["target"] == p["target"]):
+                out.append([h["key"], p["key"]])
+    return out
 def age(w):
     if w < 60000: return "under 1 min"
     m = round(w / 60000)
@@ -106,14 +116,15 @@ bad = []
 for c in d["cases"]:
     got = (decide(c["decideSend"]) if "decideSend" in c else queue(c["queue"]) if "queue" in c
            else batch(c["batch"]) if "batch" in c else batch_text(c["batchText"]) if "batchText" in c
-           else deliver(c["deliver"]) if "deliver" in c else stamp(c["stamp"]))
+           else deliver(c["deliver"]) if "deliver" in c else batch_retires(c["batchRetires"]) if "batchRetires" in c
+           else stamp(c["stamp"]))
     if got != c["expect"] or not check_forgery(c, got): bad.append("%s: got %r" % (c["case"], got))
-kinds = {k for c in d["cases"] for k in ("decideSend", "queue", "batch", "batchText", "deliver", "stamp") if k in c}
+kinds = {k for c in d["cases"] for k in ("decideSend", "queue", "batch", "batchText", "deliver", "batchRetires", "stamp") if k in c}
 # Each of security's testable points has a case naming it, so dropping one fails here, not in review.
 named = {pt: any(("point %s" % pt) in c["case"] or ("points %s" % pt) in c["case"] or (", %s)" % pt) in c["case"] for c in d["cases"])
          for pt in ("1", "2", "4", "5", "6", "7")}
 missing = [pt for pt, ok in named.items() if not ok]
-print("QUEUE", "ok" if not bad and not missing and len(d["cases"]) >= 39 and kinds >= {"queue", "batch", "batchText", "deliver"}
+print("QUEUE", "ok" if not bad and not missing and len(d["cases"]) >= 41 and kinds >= {"queue", "batch", "batchText", "deliver", "batchRetires"}
       else "; ".join(bad) or "too few cases, a case kind missing (%s), or no case for point(s) %s" % (sorted(kinds), missing))
 PY
 line=$($PYBIN "$T/queue.py" "$D/inbox-queue.conformance.json"); v="${line#* }"

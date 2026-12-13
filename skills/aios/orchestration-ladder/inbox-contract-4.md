@@ -109,7 +109,8 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
   Anything else (another sender's file, a missing file, another target, the boolean `true`) replaces
   nothing; the send rides or waits as a plain one, and the refusal is logged. The replaced send is
   archived as `.superseded`, mode 0600, with `_superseded {by, replaced, at, surface, reason}`, and the
-  dead-letter check lists it with its sender for a day. Surfaces before App 0.20.0 and Glass 0.6.0
+  dead-letter check lists it with its sender for a day. A carried part never runs a turn of its own, so
+  when one replaces a held send, the carrier retires that send as superseded before it delivers the merge. Surfaces before App 0.20.0 and Glass 0.6.0
   replace an older send from the same `from` whether or not it names it; that listing is how such a
   loss is seen.
 - **Delivered with its age.** A send that waited more than **2 minutes** is typed as
@@ -119,7 +120,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
 - The 30-minute verification window after typing runs from the **first** type, so a send that
   queued for hours still gets all of it.
 
-Conformance: `inbox-queue.conformance.json` (39 cases: decide, queue, batch, batch text, deliver and stamp kinds, one or more for each testable point of #266's security review), run by both surfaces and by
+Conformance: `inbox-queue.conformance.json` (41 cases: decide, queue, batch, batch text, deliver, batch-retires and stamp kinds, one or more for each testable point of #266's security review), run by both surfaces and by
 `tests/inbox-contract-4.test.sh` against a reference implementation.
 
 ## Conformance
