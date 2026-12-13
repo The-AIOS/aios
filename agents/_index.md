@@ -88,10 +88,10 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[lead-generator]] | Find buyers for a named offering: ICP card, cited scores, ranked lead sheet, unsent drafts for the top few | lead, leads, prospect list, who should I pitch, outreach, qualify, ICP | on-demand |
-| [[proposal-writer]] | Draft proposals from project notes + the offerings and pricing the vault documents | proposal, quote, offer, pitch, scope, engagement letter | on-demand |
-| [[crm-updater]] | Sync deal updates into the pipeline USER.md names from meetings, notes, mail and chat | CRM, pipeline, deal update, pipeline sync, stale deals | on-demand |
-| [[brand-monitor]] | Track mentions, competitors, industry news | brand mentions, competitor check, industry news, market scan | weekly |
+| [[lead-generator]] | Find buyers for a named offering: ICP card, cited scores, ranked lead sheet, unsent drafts for the top few | lead, leads, prospect list, who should I pitch, outreach, qualify, ICP, clientes potenciales, prospección, clientes potenciais, prospecção | on-demand |
+| [[proposal-writer]] | Draft proposals from project notes + the offerings and pricing the vault documents | proposal, quote, offer, pitch, scope, engagement letter, propuesta comercial, cotización, propuesta, proposta comercial, orçamento, proposta | on-demand |
+| [[crm-updater]] | Sync deal updates into the pipeline USER.md names from meetings, notes, mail and chat | CRM, pipeline, deal update, pipeline sync, stale deals, embudo de ventas, seguimiento de clientes, funil de vendas | on-demand |
+| [[brand-monitor]] | Track mentions, competitors, industry news | brand mentions, competitor check, industry news, market scan, menciones de marca, competidores, monitoreo de marca, menções da marca, concorrentes | weekly |
 
 ### aios/strategy/ — Research, advisory, deep dives
 
@@ -107,11 +107,11 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement | on-demand |
-| [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark | on-demand |
-| [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro | on-demand |
-| [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory | on-demand |
-| [[financial-modeler]] | Co-build a founder's bottom-up five-year model from an interview, test-drive it, run the monthly update against actuals | financial model, projections, forecast, unit economics, LTV, CAC, runway, how much to raise, dilution, update the model | on-demand; monthly when the books close |
+| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement, contabilidad, estado de resultados, balance general, impuestos, contabilidade, demonstração de resultados, balanço patrimonial, impostos | on-demand |
+| [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark, contrato, acuerdo de confidencialidad, términos y condiciones, propiedad intelectual, no competencia, acordo de confidencialidade, termos de uso, propriedade intelectual | on-demand |
+| [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro, facturación, cuentas por cobrar, fatura, cobrança, pagamento pendente, contas a receber | on-demand |
+| [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory, cumplimiento normativo, privacidad de datos, auditoría, conformidade, privacidade de dados, auditoria | on-demand |
+| [[financial-modeler]] | Co-build a founder's bottom-up five-year model from an interview, test-drive it, run the monthly update against actuals | financial model, projections, forecast, unit economics, LTV, CAC, runway, how much to raise, dilution, update the model, modelo financiero, proyecciones financieras, flujo de caja, economía unitaria, dilución, modelo financeiro, projeções financeiras, fluxo de caixa, diluição | on-demand; monthly when the books close |
 
 ### aios/engineering/ — Code, build, ship
 
