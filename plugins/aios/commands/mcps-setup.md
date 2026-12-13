@@ -7,7 +7,9 @@ tags:
 description: Guided MCP setup — walks you through tokens + zshrc + register + verify for every bundled MCP.
 allowed-tools: >-
   Bash(bash mcps/setup.sh*), Bash(claude mcp*), Bash(source*), Bash(grep*),
-  Bash(open*), Bash(curl*), Bash(uvx*), Read, Edit, Write, Grep
+  Bash(open*), Bash(curl*), Bash(uvx*),
+  Bash(UV_CACHE_DIR=* uv run ~/aios/hooks/install/connector-readiness.py*),
+  Read, Edit, Write, Grep
 ---
 
 # /mcps-setup — Guided MCP Setup
@@ -102,6 +104,24 @@ Tell the user:
 - Which `mcp__claude_ai_*` still appear in their list — they should disable those at `claude.ai → Settings → Connectors`
 - Restart instruction: "open a new terminal (or `source ~/.zshrc`) so the env vars are live in every shell"
 - Offer: "want me to smoke-test each MCP with a real tool call?"
+
+### 5. Say what still can't fully run
+
+Last, run the readiness check and relay what it prints, in the operator's words:
+
+```bash
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py
+```
+
+Each command names the connectors it uses in its frontmatter (`connectors:` → `required` / `optional`).
+The check tests every connector with `claude mcp list` from the framework root, so a server that is
+registered but failing counts as not connected. It prints which commands **can't run yet** (a required
+connector is missing) and which **run, but without** something (an optional one is missing), then
+*"Everything else is ready."* Pass it on as is: *"/today will plan without your calendar until Google
+Workspace is connected."* Never present a missing optional connector as an error.
+
+If its first line says it could not test live, it fell back to reading registrations. Say so: a
+registered connector can still fail to start. The operator can run the same check any time.
 
 ---
 

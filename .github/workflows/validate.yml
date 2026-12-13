@@ -1764,6 +1764,9 @@ jobs:
       - name: a session's open threads are triaged by close-day, never carried by default (#337)
         run: bash tests/session-threads-not-carries.test.sh
 
+      - name: a deferred item stays silent until its date, then comes back once (#341)
+        run: bash tests/quiet-until.test.sh
+
       - name: the cookie import keeps only each site's own domains, owner-only
         run: bash tests/cookie-import-domain.test.sh
 
@@ -1868,6 +1871,11 @@ jobs:
         # the faster one's block. The control replays that pattern and requires it to lose
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
+
+      - name: connector readiness lists what can't fully run, from each command's declared connectors
+        # A fake `claude` on PATH and HOME inside the test's temp folder: only Connected counts, a
+        # missing required connector reads "can't run yet", ~/.claude.json is never written (#312).
+        run: bash tests/connector-readiness.test.sh
 
       - name: note-append --before reads a block path that contains backslashes
         # The block path used to reach awk through -v, which escape-processes it, so a
