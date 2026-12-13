@@ -170,7 +170,7 @@ grep -qF "**Left out of everything here**: \`### Carries forward\`, the verdict,
   && ok "C9. /close-day carries them silently: out of carries, verdict, triage and the Tasks preview" || no "C9. /close-day silence rule"
 grep -qF "never for a quiet-until item" $C/close-day.md && grep -qF "update its due date to the \`quiet-until\` date instead" $C/close-day.md \
   && ok "C10. /close-day creates no Google Task for a quiet item and moves a deferred task's due date" || no "C10. /close-day Google Tasks"
-grep -qF "dropped | quiet until {date} | undecided" $C/close-day.md && grep -qF "carried, routed, dropped or quiet is skipped" $C/today.md \
+grep -qF "dropped | quiet until {date} | undecided" $C/close-day.md && grep -qF "carried, routed or dropped is skipped, and so is one decided quiet" $C/today.md \
   && ok "C11. a session thread can be decided quiet, and /today skips it" || no "C11. session thread quiet decision"
 grep -qF "is not an open thread: it goes to the quiet-until store, \`$RUN add" $C/close-session.md \
   && ok "C12. /close-session records a deferral instead of leaving an open thread" || no "C12. /close-session"
