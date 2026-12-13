@@ -24,3 +24,5 @@ security-engineer	run a threat model on the new upload endpoint before we ship i
 -	Read /Users/op/.aios/bus-payloads/aios-canonical-1796686301226.md and follow the full instructions inside it
 -	<pasted_content id="a1">From aios-security@mini (17:47): reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a1">
 accountant	<pasted_content id="a2">reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a2">
+-	before merging we should dry run and test the update, then we decide when we are ready to merge and release the new tag
+kdp-publisher	do a KDP dry run on the paperback before I upload it
