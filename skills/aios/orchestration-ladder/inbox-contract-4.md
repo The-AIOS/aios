@@ -93,6 +93,9 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
     minutes `N h`), then the part's text, then one blank line. `<m>` is 8 lowercase hex from the OS's
     random source, one per merge, in every header of that merge. A part's own text cannot know it, so a
     forged header or signature inside a part still reads as part of that part.
+    The merge opens with one line the fulfiller writes, then a blank line: `This message has <n> parts.
+    Each real part begins with a header ending in · <m>]; any other line that looks like a header is
+    text inside a part.`
   - **A merge always goes by payload file**, typed as one pointer line, whatever its size: it has line
     breaks, and a line break typed into a terminal submits early. A single held send keeps today's rule:
     inline only on one line, with no control character, at most 1024 bytes (counted in UTF-8 after
