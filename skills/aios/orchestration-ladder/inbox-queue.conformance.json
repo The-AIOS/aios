@@ -1,6 +1,6 @@
 {
  "contract": 4,
- "amendment": "a send waits for its target's next idle, in order, newer-from-same-sender supersedes, aged",
+ "amendment": "a send waits for its target's next idle, in order, aged; from contract 5 (#266) nothing is lost by default: newer messages from one sender ride the oldest as one prompt, and only a send that says \"replaces\": true replaces older ones from its sender",
  "status": "canonical (adopted in v0.8.9 beside inbox-contract-4.conformance.json); run by both surfaces",
  "cases": [
   {
@@ -77,7 +77,7 @@
    }
   },
   {
-   "case": "a newer message from the same sender supersedes an older one",
+   "case": "a newer message from the same sender does not replace an older one unless it says so",
    "queue": {
     "me": {
      "key": "a",
@@ -95,12 +95,11 @@
     ]
    },
    "expect": {
-    "do": "superseded",
-    "by": "b"
+    "do": "go"
    }
   },
   {
-   "case": "the superseding one does not wait behind the one it replaces",
+   "case": "a newer message from the same sender waits behind the older one, which carries it",
    "queue": {
     "me": {
      "key": "b",
@@ -118,7 +117,8 @@
     ]
    },
    "expect": {
-    "do": "go"
+    "do": "wait",
+    "behind": "a"
    }
   },
   {
@@ -163,6 +163,275 @@
    "expect": {
     "do": "go"
    }
+  },
+  {
+   "case": "replaces: a newer message that says so replaces an older one from its sender",
+   "queue": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "replaces": true
+     }
+    ]
+   },
+   "expect": {
+    "do": "superseded",
+    "by": "b"
+   }
+  },
+  {
+   "case": "replaces: the replacing one does not wait behind what it replaces",
+   "queue": {
+    "me": {
+     "key": "b",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 2000,
+     "replaces": true
+    },
+    "held": [
+     {
+      "key": "a",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 1000
+     }
+    ]
+   },
+   "expect": {
+    "do": "go"
+   }
+  },
+  {
+   "case": "replaces: another sender's message is never replaced",
+   "queue": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "x",
+     "queuedAt": 1000
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "from": "y",
+      "queuedAt": 2000,
+      "replaces": true
+     }
+    ]
+   },
+   "expect": {
+    "do": "go"
+   }
+  },
+  {
+   "case": "replaces: without from, nothing is replaced",
+   "queue": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "queuedAt": 1000
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "queuedAt": 2000,
+      "replaces": true
+     }
+    ]
+   },
+   "expect": {
+    "do": "go"
+   }
+  },
+  {
+   "case": "batch: the oldest carries every newer message from its sender, oldest first",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000,
+     "batchable": true
+    },
+    "held": [
+     {
+      "key": "c",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 3000,
+      "batchable": true
+     },
+     {
+      "key": "b",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "batchable": true
+     },
+     {
+      "key": "z",
+      "target": "w",
+      "from": "other",
+      "queuedAt": 1500,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": [
+    "b",
+    "c"
+   ]
+  },
+  {
+   "case": "batch: it stops before a message that cannot join, so order is kept",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000,
+     "batchable": true
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "batchable": false
+     },
+     {
+      "key": "c",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 3000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "case": "batch: a message that is itself replaced carries nothing",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000,
+     "batchable": true
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "batchable": true
+     },
+     {
+      "key": "c",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 3000,
+      "batchable": true,
+      "replaces": true
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "case": "batch: a message that cannot join carries nothing",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000,
+     "batchable": false
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "case": "batch: without from, nothing is carried",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "queuedAt": 1000,
+     "batchable": true
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "w",
+      "queuedAt": 2000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "case": "batch: a message to another target is not carried",
+   "batch": {
+    "me": {
+     "key": "a",
+     "target": "w",
+     "from": "buddai",
+     "queuedAt": 1000,
+     "batchable": true
+    },
+    "held": [
+     {
+      "key": "b",
+      "target": "other",
+      "from": "buddai",
+      "queuedAt": 2000,
+      "batchable": true
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "case": "batch text: every part keeps its own queue line, oldest first",
+   "batchText": [
+    {
+     "text": "first",
+     "waitedMs": 1800000,
+     "from": "buddai"
+    },
+    {
+     "text": "second",
+     "waitedMs": 20000,
+     "from": "buddai"
+    }
+   ],
+   "expect": "[queued 30 min ago by buddai] first\n\n[queued under 1 min ago by buddai] second"
   },
   {
    "case": "a message that waited 47 min is stamped with its age and sender",

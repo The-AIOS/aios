@@ -46,14 +46,38 @@ def decide(c):
     t = c["target"]
     if t is None or c["heldMs"] > CEIL: return "undeliverable"
     return "hold" if t.get("status") == "busy" else "deliver"
+# #266: nothing is lost by default. A newer send replaces an older one from its sender only when it
+# says so ("replaces": true, the JSON boolean); otherwise it waits behind it and rides it (batch).
+newer = lambda a, b: a["queuedAt"] > b["queuedAt"]
+def replaced_by(h, pool):
+    """The newer send from h's sender that replaces it, or None. Without `from`, nothing is replaced."""
+    if not h.get("from"): return None
+    rs = sorted([o for o in pool if o is not h and o.get("from") == h["from"] and newer(o, h) and o.get("replaces") is True],
+                key=lambda o: o["queuedAt"])
+    return rs[-1] if rs else None
 def queue(c):
     me = c["me"]; same = [h for h in c["held"] if h["target"] == me["target"]]
-    newer = lambda a, b: a["queuedAt"] > b["queuedAt"]
-    for h in same:
-        if me.get("from") and h.get("from") == me["from"] and newer(h, me): return {"do": "superseded", "by": h["key"]}
-    live = [h for h in same if not (h.get("from") and any(o.get("from") == h["from"] and newer(o, h) for o in same + [me]))]
+    r = replaced_by(me, same)
+    if r: return {"do": "superseded", "by": r["key"]}
+    live = [h for h in same if not replaced_by(h, same + [me])]
     ahead = sorted([h for h in live if h["queuedAt"] < me["queuedAt"]], key=lambda h: h["queuedAt"])
     return {"do": "wait", "behind": ahead[0]["key"]} if ahead else {"do": "go"}
+def batch(c):
+    """The keys the oldest held send carries: newer plain sends from its sender to its target, oldest
+    first, stopping before one that cannot join. A send that is itself replaced carries nothing."""
+    me = c["me"]; same = [h for h in c["held"] if h["target"] == me["target"]]
+    if not me.get("from") or me.get("batchable") is not True or replaced_by(me, same): return []
+    out = []
+    for h in sorted([h for h in same if h.get("from") == me["from"] and newer(h, me)], key=lambda h: h["queuedAt"]):
+        if h.get("batchable") is not True: break
+        out.append(h["key"])
+    return out
+def batch_text(parts):
+    def age(w):
+        if w < 60000: return "under 1 min"
+        m = round(w / 60000)
+        return "%d h" % round(m / 60) if m >= 120 else "%d min" % m
+    return "\n\n".join("[queued %s ago by %s] %s" % (age(p["waitedMs"]), p["from"], p["text"]) for p in parts)
 def stamp(c):
     text, w, frm = c["text"], c["waitedMs"], c.get("from")
     if w < STAMP or re.match(r"^\s*/", text): return text
@@ -61,9 +85,11 @@ def stamp(c):
     return "[queued %s ago%s] %s" % (age, " by " + frm if frm else "", text)
 bad = []
 for c in d["cases"]:
-    got = decide(c["decideSend"]) if "decideSend" in c else queue(c["queue"]) if "queue" in c else stamp(c["stamp"])
+    got = (decide(c["decideSend"]) if "decideSend" in c else queue(c["queue"]) if "queue" in c
+           else batch(c["batch"]) if "batch" in c else batch_text(c["batchText"]) if "batchText" in c else stamp(c["stamp"]))
     if got != c["expect"]: bad.append("%s: got %r" % (c["case"], got))
-print("QUEUE", "ok" if not bad and len(d["cases"]) >= 13 else "; ".join(bad) or "too few cases")
+kinds = {k for c in d["cases"] for k in ("decideSend", "queue", "batch", "batchText", "stamp") if k in c}
+print("QUEUE", "ok" if not bad and len(d["cases"]) >= 24 and kinds >= {"queue", "batch", "batchText"} else "; ".join(bad) or "too few cases, or a case kind missing: %s" % sorted(kinds))
 PY
 line=$($PYBIN "$T/queue.py" "$D/inbox-queue.conformance.json"); v="${line#* }"
 [ "$v" = ok ] && ok "all queue cases pass the reference" || no "queue fixture" "$v"

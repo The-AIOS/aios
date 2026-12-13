@@ -83,9 +83,20 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
   undeliverable at once.
 - **Oldest first, per target.** Held sends to the same session are delivered in `queuedAt` order;
   sends to other sessions never block each other.
-- **Newer from the same sender supersedes.** When two held sends to one target carry the same
-  `from`, the older is retired quietly (not dead-lettered) and the newer does not wait behind it.
-  Different senders, or no `from`, keep their order and nothing is superseded.
+- **Nothing from one sender is lost (#266, App 0.20.0 · Glass 0.6.0).** When several held sends to
+  one target carry the same `from`, the oldest goes at the target's next idle and **carries every
+  newer one**, oldest first, as one prompt: each part keeps its own `[queued <age> ago by <from>]`
+  line (`under 1 min`, `N min`, from 120 minutes `N h`), parts separated by one blank line. The run
+  stops before a part that cannot join (a slash command, anything but a plain send), which keeps its
+  own turn, so order holds. A carried send is archived as `_archive/<name>.json.batched` with
+  `_batched {into, at, surface, reason}`: delivered, not a dead letter. A batch over the inline limit
+  is spilled to a payload file and typed as a pointer, like any long prompt.
+- **A send replaces only when it says so.** `"replaces": true` (the JSON boolean; `"true"` or `1`
+  count as absent; never on a `resume`) retires every older send from the same `from` to the same
+  target still waiting, archived as `.superseded` with `_superseded {by, at, surface, reason}`.
+  Without `from`, nothing is replaced or carried. Surfaces before App 0.20.0 and Glass 0.6.0 replace
+  an older send from the same `from` whether or not it says so; the dead-letter check lists every
+  `.superseded` request of the last day, with its sender, so such a loss is seen.
 - **Delivered with its age.** A send that waited more than **2 minutes** is typed as
   `[queued 47 min ago by <from>] <text>` (minutes under 2 hours, then hours: `[queued 3 h ago]`;
   ` by <from>` only when `from` is present). A slash command is never stamped — the prefix would turn
@@ -93,7 +104,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
 - The 30-minute verification window after typing runs from the **first** type, so a send that
   queued for hours still gets all of it.
 
-Conformance: `inbox-queue.conformance.json` (13 cases), run by both surfaces and by
+Conformance: `inbox-queue.conformance.json` (24 cases: queue, batch and batch-text kinds), run by both surfaces and by
 `tests/inbox-contract-4.test.sh` against a reference implementation.
 
 ## Conformance
