@@ -5,6 +5,10 @@ tags:
   - daily
 description: End-of-day review — capture what shipped, what grew, and what carries forward
 allowed-tools: mcp__obsidian__*, mcp__google-workspace__*, mcp__google-workspace-personal__*, Read, Bash(cd ~/aios && git:*), Bash(uv run ~/aios/hooks/pipeline/pipeline-executor.py:*)
+connectors:
+  optional:
+    google-workspace: your calendar, meeting notes, task updates and the sent-mail check
+    slack: your unread Slack messages and the daily recap
 ---
 
 # /close-day — End of Day Review

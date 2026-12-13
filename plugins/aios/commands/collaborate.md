@@ -6,6 +6,9 @@ tags:
 description: Scaffold a shared Collaboration Space (collab folder + first project) and create a router project note in the personal vault. Substrate-pluggable — any substrate with an active adapter and MCP/CLI on the machine can host a space. Subcommands for add-project, status, dry-run.
 allowed-tools: mcp__google-workspace__*, mcp__obsidian__*, Read, Write, WebFetch, Bash(mkdir *), Bash(git *), Bash(gh *)
 argument-hint: "optional: --add-project | --status | --dry-run | space name"
+connectors:
+  optional:
+    google-workspace: spaces kept in Google Drive
 ---
 
 # /collaborate — Scaffold a Collaboration Space
