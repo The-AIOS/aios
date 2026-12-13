@@ -2185,6 +2185,10 @@ jobs:
         # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
         run: bash tests/install-scope.test.sh
 
+      - name: secret-shaped values in tool output are replaced before the session sees them
+        # Fake values built at run time: connector, Read and Bash shapes keep their keys; every secret-scan.sh pattern is redacted; never breaks a tool call (#356).
+        run: bash tests/redact-output.test.sh
+
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 

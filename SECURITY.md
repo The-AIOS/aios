@@ -46,7 +46,7 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 
 ## What leaves your machine
 
-- **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included. That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
+- **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included (a value shaped like a known token is replaced first, see § What is already in place). That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
 - **Each connector talks to its own provider, as you.** Google, Slack, GitHub and the rest receive what a session asks them for, under your account.
 - **Your vault's history goes to the git host you chose** (a private repository you own, which is still a copy on that host's servers).
 - **Web searches and page fetches** go to the search and web services a session calls. **Optional other models** (the text bridge in `hooks/pipeline/openrouter.py`) receive only the text sent to them, and only if you set them up.
@@ -71,6 +71,8 @@ Setup wires a few hooks, a status line and the bundled skills into Claude Code. 
 | F · `model-switch-log.py` | Notes when a session's model is changed under it | Every session | The switch event | `~/.aios/model-switch.jsonl` |
 | G · `suggest-agent-hint.py` | Points a session at the agent a request fits | **AIOS folder only** | Your prompt and the agents' names and keywords | Nothing |
 | C · `guard-venture-mount.py` (once a company is mounted) | Stops edits to a company folder that is a synced copy | Every session (it acts only on paths inside your vault's `ventures/`) | The path being edited | Nothing |
+| S · `redact-output.py --guard` | Refuses a write whose new content holds the redaction placeholder, so a redacted value is never written back over the real one | Every session | The text about to be written | Nothing |
+| S · `redact-output.py` | Replaces a value shaped like a token or key in a tool's output before the session sees it, so it stays out of the conversation and its transcript | Every session | That tool output | Nothing (it never prints or keeps a value) |
 | B · the status line, `context-monitor.py` | Shows context and quota at the bottom of the terminal | Every session | The status data Claude Code passes it | Usage and cost caches in your Claude config folder |
 | The skills | Lets a session load the AIOS skills by name | Every session (a skill loads only when a session uses it) | Nothing until used | Nothing |
 
@@ -230,6 +232,7 @@ Two of the original six were invisible to that lint until this section was first
 
 These are the controls you inherit without configuring anything — worth knowing, because most of them are invisible when they work.
 
+- **Secret-shaped values in tool output are replaced before a session sees them** (`hooks/security/redact-output.py`, #356): a key or token a session reads by accident, in a file or a command's output, reaches neither the model nor the transcript; the session sees `[REDACTED: looks like …]`. It is a heuristic, not a boundary: it knows the shapes in the commit scanner's pattern list, and a secret in any other shape, or one a tool splits or encodes, passes.
 - **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
 - **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
