@@ -570,6 +570,14 @@ def get_account_display():
             with open(claude_json_path(), encoding="utf-8") as f:
                 d = json.load(f)
             email = d.get("oauthAccount", {}).get("emailAddress", "")
+            # Two accounts with one email are told apart by their key (#322), which is
+            # what the aliases are filed under.
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+                import _accounts
+                email = _accounts.seat_key(d.get("oauthAccount", {})) or email
+            except Exception:
+                pass
         if not email:
             return ""
         label = _account_label(email)

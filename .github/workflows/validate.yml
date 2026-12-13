@@ -1168,6 +1168,11 @@ jobs:
         # Uses a fake `security`, so it never touches a real Keychain.
         run: bash tests/claude-identity-isolated-capture.test.sh
 
+      - name: two accounts with one email are told apart by organization
+        # A fabricated HOME and a stand-in `security`: a pair keyed email#organizationUuid captures,
+        # switches and restores without one overwriting the other; unique emails are unchanged (#322).
+        run: bash tests/identity-same-email-orgs.test.sh
+
       - name: a rotation the live session never adopted is detected
         # The autopilot leans on Claude Code re-reading the credential store on
         # its next API request. That was measured, not promised — if an update
