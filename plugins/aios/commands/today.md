@@ -5,6 +5,10 @@ tags:
   - daily
 description: Generate a grounded daily plan from recent notes, open threads, and priorities
 allowed-tools: mcp__obsidian__*, mcp__google-workspace__*, mcp__google-workspace-personal__*, Read, Bash(cd ~/aios && git:*), Bash(gh:*), Bash(date:*), Bash(uv run ~/aios/hooks/pipeline/pipeline-executor.py:*)
+connectors:
+  optional:
+    google-workspace: your calendar and tasks
+    slack: your unread Slack messages
 ---
 
 # /today — Daily Plan

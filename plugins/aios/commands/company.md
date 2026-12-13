@@ -7,6 +7,10 @@ tags:
 description: Mount one or more companies into your vault. Multi-substrate (GitHub repo, Google Drive folder, future adapters), multi-company. Subcommands for create, mount, sync, status, invite, dry-run.
 allowed-tools: mcp__obsidian__*, mcp__google-workspace__*, Bash(git:*), Bash(gh:*), Bash(rm:*), Bash(cat:*), Bash(mkdir:*), Bash(cp:*), Bash(file:*), Read, Write, Edit, WebFetch
 argument-hint: "optional: --create | --mount {url} | --sync {name} | --sync-all | --status | --invite {name} | --dry-run"
+connectors:
+  optional:
+    google-workspace: companies kept in a Google Drive folder
+    slack: a Slack message with the invite
 ---
 
 # /company — Mount Your Company in Your Vault

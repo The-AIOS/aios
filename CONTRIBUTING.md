@@ -216,6 +216,7 @@ The mechanical "how" for a technical contribution. Each layer has a personal hom
 ### A command (`/aios:<name>`)
 1. **Personal:** `plugins/custom/<your-plugin>/commands/<name>.md` + a `.claude-plugin/plugin.json`, registered in `.claude-plugin/marketplace.json`. Never add operator commands inside `aios/`.
 2. **Canonical (PR):** `plugins/aios/commands/<name>.md`. A bundled command must be synced across its **3 runtime locations** (source → marketplace cache → plugin cache); document the change in `CHANGELOG.md` and bump the count everywhere it's stated (CLAUDE.md, README, SETUP, `commands/_index.md`).
+3. **Uses a connector?** Name it in the command's frontmatter, under `connectors:` → `required:` (it can't do its job without it) or `optional:` (it runs, but without something), one `<connector-id>: what it is for` line each. The id is the `id` in `mcps/<id>-mcp/connector.json`. `hooks/install/connector-readiness.py` reads it to tell an operator what can't fully run yet.
 
 ### An agent
 1. Copy `templates/agent-template.md`.

@@ -5,6 +5,9 @@ tags:
   - weekly
 description: Weekly strategic plan across all ventures based on what's most alive right now
 allowed-tools: mcp__obsidian__*, mcp__google-workspace__*, mcp__google-workspace-personal__*, Read, Bash(cd ~/aios && git:*)
+connectors:
+  optional:
+    google-workspace: the week's calendar and tasks
 ---
 
 # /7plan — Weekly Strategic Plan
