@@ -144,6 +144,42 @@ for kind in untracked ignored; do
   [ "$(cat "dd-$kind/draft.md" 2>/dev/null)" = draft ] && ok "dir→file ($kind): the local draft inside it survives" || no "dir→file ($kind) removed the draft — $out"
 done
 
+# 14. #546: files first, HEAD last. The other machine changes two files and removes one from a folder
+#     this machine cannot write to, so the removal fails part way. HEAD must not move past files left
+#     behind on disk: everything goes back as it was, HEAD keeps this machine's commit, and the
+#     message says why and never says rebase.
+g fetch -q; g reset -q --hard origin/main
+mkdir -p ro; echo keep > ro/gone.md; echo x1 > s1.md; echo x2 > s2.md; g add -A; g commit -qm ro-setup; g push -q
+( cd "$T/twin" && g pull -q && echo t1 > s1.md && echo t2 > s2.md && g rm -q ro/gone.md && g commit -qam twin-many && g push -q )
+chmod 555 ro
+# The fault is a folder this machine cannot write to. Windows (Git Bash) ignores a folder's write bit,
+# so there the removal succeeds and no failure can be injected this way: say so and skip, rather than
+# report a pass that tested nothing. Linux and macOS run it.
+if ( : > ro/.probe ) 2>/dev/null; then
+  rm -f ro/.probe; chmod 755 ro
+  echo "  skip #546: this filesystem lets a read-only folder's files be removed, so the failed write cannot be injected here"
+else
+echo mine14 > a.md
+before=$(git rev-parse HEAD)
+out=$(bash "$AC" -m "mine-a14" a.md 2>&1)
+chmod 755 ro
+mine=$(git rev-parse HEAD)
+[ "$(git rev-parse HEAD^)" = "$before" ] && [ "$(git log -1 --format=%s)" = mine-a14 ] \
+  && ok "#546: a failed write leaves HEAD at this machine's own commit (not past the other machine's)" \
+  || no "#546: HEAD moved: $(git log --oneline -3 | tr '\n' ' ') — $out"
+[ "$(cat s1.md)" = x1 ] && [ "$(cat s2.md)" = x2 ] && [ "$(cat ro/gone.md)" = keep ] \
+  && ok "#546: every file the merge touched is back as it was" || no "#546: files left half-written: s1=$(cat s1.md) s2=$(cat s2.md)"
+[ -z "$(git status --porcelain)" ] && ok "#546: the working tree matches HEAD" || no "#546: dirty: $(git status --porcelain | head -5 | tr '\n' ' ')"
+case "$out" in *"could not write the other machine's files here, so nothing was changed"*) ok "#546: the message says nothing was changed" ;; *) no "#546: message — $out" ;; esac
+case "$out" in *"Never git rebase"*) ok "#546: and says never to rebase in the vault" ;; *) no "#546: rebase advice — $out" ;; esac
+case "$out" in *"Pull/rebase"*) no "#546: still advises pull/rebase" ;; *) ok "#546: no pull/rebase advice" ;; esac
+# …and once the folder is writable, the next run's sweep combines and pushes: nothing was lost.
+out=$(bash "$AC" -m "mine-a14b" a.md 2>&1)
+[ "$(cat s1.md)" = t1 ] && [ ! -e ro/gone.md ] && git merge-base --is-ancestor "$mine" origin/main 2>/dev/null \
+  && ok "#546: the next run combines both and pushes" || no "#546: the retry did not combine — $out"
+[ -z "$(git status --porcelain)" ] && ok "#546: clean afterwards" || no "#546: dirty after retry: $(git status --porcelain | head -3)"
+fi
+
 # 6. removals never use a bare rm (it follows a symlinked directory out of the repo; `git rm`
 #    refuses any path "beyond a symbolic link"). A git tree cannot express the attack directly, so
 #    this is a static guard on the function rather than a runtime case that would pass either way.
