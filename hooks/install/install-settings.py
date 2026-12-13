@@ -59,6 +59,9 @@ ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # 
 # a write, so the hook has to run for all of them. A list here meant a new connector's text was never
 # even seen by the hook.
 PROVENANCE_MATCHER = "mcp__.*|WebFetch|WebSearch"
+# #350: a note written by a session that read outside content is stamped (PostToolUse) and a write into
+# context/observed/ by such a session asks first (PreToolUse); a stamped note is labelled when read.
+STAMP_MATCHER = "Write|Edit|MultiEdit"
 # The matchers AIOS itself wrote before that, and only those, are widened in place (`~ widen D`).
 # Any other value is the operator's own choice and is left as it is, with a note.
 OLD_PROVENANCE_MATCHERS = {
@@ -233,6 +236,9 @@ def plan(platform, root, venture_guard):
             ("D", "UserPromptSubmit", None, h("context/provenance.py") + " --prompt", 10),
             ("D", "PreToolUse", "Write|Edit", h("context/bus_log.py") + " --hook", 10),
             ("D", "PostToolUse", PROVENANCE_MATCHER, h("context/provenance.py") + " --tool", 10),
+            ("D", "PostToolUse", "Read", h("context/provenance.py") + " --read", 10),
+            ("D", "PostToolUse", STAMP_MATCHER, h("context/provenance.py") + " --stamp", 10),
+            ("D", "PreToolUse", STAMP_MATCHER, h("context/provenance.py") + " --gate", 10),
             ("E", "SessionStart", None, h("context/floor-at-start.py"), 60),
             ("F", "PostModelSwitch", None, h("pipeline/model-switch-log.py"), 10),
             ("G", "UserPromptSubmit", None, h("agents/suggest-agent-hint.py"), 5),
@@ -248,6 +254,9 @@ def plan(platform, root, venture_guard):
             ("D", "UserPromptSubmit", None, "python3 ~/aios/hooks/context/provenance.py --prompt", 10),
             ("D", "PreToolUse", "Write|Edit", "python3 ~/aios/hooks/context/bus_log.py --hook", 10),
             ("D", "PostToolUse", PROVENANCE_MATCHER, "python3 ~/aios/hooks/context/provenance.py --tool", 10),
+            ("D", "PostToolUse", "Read", "python3 ~/aios/hooks/context/provenance.py --read", 10),
+            ("D", "PostToolUse", STAMP_MATCHER, "python3 ~/aios/hooks/context/provenance.py --stamp", 10),
+            ("D", "PreToolUse", STAMP_MATCHER, "python3 ~/aios/hooks/context/provenance.py --gate", 10),
             ("E", "SessionStart", None, "python3 ~/aios/hooks/context/floor-at-start.py", 60),
             ("F", "PostModelSwitch", None, "python3 ~/aios/hooks/pipeline/model-switch-log.py", 10),
             ("G", "UserPromptSubmit", None, "python3 ~/aios/hooks/agents/suggest-agent-hint.py", 5),
@@ -265,7 +274,8 @@ WHAT = {
     "A": "the clock: every message you send carries the real date and time",
     "B": "the status line: context and quota at the bottom of the terminal; feeds the quota autopilot",
     "C": "the venture guard: stops edits to a company folder that is a synced copy",
-    "D": "provenance: marks text you did not write (email, chat, docs, the web, inbox prompts)",
+    "D": ("provenance: marks text you did not write (email, chat, docs, the web, inbox prompts), and keeps "
+          "that mark on notes saved from it"),
     "E": "the floor at start: each new session starts with your trust contract and recent learnings",
     "F": "the model-switch log: records when a session is moved to another model",
     "G": "agent hints: when a request clearly fits one of your agents, the session is pointed at it",
@@ -319,7 +329,10 @@ def signature(cmd):
                 "bus_log.py", "provenance.py", "suggest-agent-hint.py", "redact-output.py"):
         if key in cmd:
             if key == "provenance.py":
-                return key + (" --prompt" if "--prompt" in cmd else " --tool" if "--tool" in cmd else "")
+                for flag in ("--prompt", "--tool", "--read", "--stamp", "--gate"):
+                    if flag in cmd:
+                        return key + " " + flag
+                return key
             return key
     return cmd
 
@@ -457,7 +470,8 @@ def main():
                 if signature(cmd) in wanted and moved(cmd):
                     moves.append((wanted[signature(cmd)], hk))
     # The provenance matcher: widen one AIOS wrote; leave the operator's own, and say so.
-    prov = {signature(cmd) for key, ev, _, cmd, _ in plan(platform, ROOT, True)[0] if key == "D" and ev == "PostToolUse"}
+    prov = {signature(cmd) for key, ev, _, cmd, _ in plan(platform, ROOT, True)[0]
+            if key == "D" and ev == "PostToolUse" and "--tool" in cmd}
     widens, prov_note = [], None
     for group in (settings.get("hooks") or {}).get("PostToolUse", []) or []:
         if not isinstance(group, dict):

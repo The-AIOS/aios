@@ -217,8 +217,9 @@ def titles_of(root):
         es, is_lib, _ = cf.recent_slice(lines, cf.DEFAULT_RECENT)
         if is_lib:
             continue
+        mark = " [outside content]" if cf.outside_mark(lines) else ""   # #350: saved from outside content
         for block in cf.newest(es, cf.DEFAULT_RECENT):
-            titles.append("  %s: %s" % (fn, block[0].lstrip("#").strip()))
+            titles.append("  %s%s: %s" % (fn, mark, block[0].lstrip("#").strip()))
     return titles
 
 
