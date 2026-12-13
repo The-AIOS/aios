@@ -2,7 +2,9 @@ name: checks — the run summary says what to fix
 
 on:
   pull_request:
-    branches: [main]
+    # A shipment's PRs go into its release branch, then the release branch into main: both are
+    # checked. With [main] alone, a PR opened into release/<version> got no run at all.
+    branches: [main, 'release/**']
   push:
     branches: [main]
   workflow_dispatch:
