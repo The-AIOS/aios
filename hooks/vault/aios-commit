@@ -608,11 +608,42 @@ fi
 # and an operator who learns that `git status` cries wolf stops reading it. So: say it, don't fix
 # it silently. Repairing the real index beyond the committed paths is exactly the shared-state
 # overreach this tool exists to avoid.
+#
+# ONE repair IS in scope: a path THIS commit wrote whose index entry another git process undid.
+# `git status` (run constantly by editors and surfaces) reads the index before it takes the lock
+# and writes its refreshed copy back afterwards, so every per-path `git add` above that lands in
+# between is lost: the path shows `AD`/`M` against a HEAD that already holds it. Measured: 200
+# paths synced while `git status` looped beside them left 5 and 8 lagging; with the status run
+# under GIT_OPTIONAL_LOCKS=0 (no refresh write), 0. The race belongs to the other process and
+# cannot be prevented from here, only repaired: `git reset -- <path>` sets the entry to HEAD,
+# which is the command the NOTE below gives the operator, and not a re-add from disk, which would
+# pick up edits made after the commit and never converge. Only paths the commit changed, at most
+# 3 passes, and whatever still lags falls through to the NOTE: never a silent loop. With the
+# repair, the same 200-path race left 0 lagging in 3 runs.
 if [ ${#PATHS[@]} -gt 0 ]; then
-  STALE=$(git diff --cached --name-only HEAD -- "${PATHS[@]}" 2>/dev/null)
-  if [ -n "$STALE" ]; then
+  _resynced=0; _passes=0
+  while :; do
+    STALE=(); while IFS= read -r -d '' _p; do STALE+=("$_p"); done \
+      < <(git diff --cached -z --name-only HEAD -- "${PATHS[@]}" 2>/dev/null)
+    [ ${#STALE[@]} -gt 0 ] && [ "$_passes" -lt 3 ] || break
+    OURS=()
+    for _p in "${STALE[@]}"; do
+      if [ -n "$OLDHEAD" ]; then git diff --quiet "$OLDHEAD" "$COMMIT" -- "$_p" 2>/dev/null && continue
+      else git cat-file -e "$COMMIT:$_p" 2>/dev/null || continue; fi
+      OURS+=("$_p")
+    done
+    [ ${#OURS[@]} -gt 0 ] || break
+    _passes=$((_passes+1))
+    [ "$_resynced" -gt 0 ] || _resynced=${#OURS[@]}
+    # The same process may hold index.lock right now: a failed reset spends its pass, then waits.
+    git reset -q -- "${OURS[@]}" >/dev/null 2>&1 || sleep 1
+  done
+  if [ "$_resynced" -gt 0 ] && [ ${#STALE[@]} -eq 0 ]; then
+    echo "aios-commit: another git process overwrote the index during the sync; re-synced $_resynced committed path(s) to HEAD." >&2
+  fi
+  if [ ${#STALE[@]} -gt 0 ]; then
     echo "aios-commit: NOTE — the commit is correct and complete, but your git index still lags HEAD for:" >&2
-    printf '  %s\n' $STALE >&2
+    printf '  %s\n' "${STALE[@]}" >&2
     echo "aios-commit: \`git status\` will show these as staged changes. Clear it with:  git reset -- <those paths>" >&2
     lock_hint "git reset -- <those paths>"
   fi
