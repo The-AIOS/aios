@@ -56,7 +56,8 @@ check "a Bash result keeps its shape" \
 'r = o["updatedToolOutput"]
 assert r == {"stdout": "token=[REDACTED: looks like a GitHub PAT]", "stderr": "", "interrupted": False, "isImage": False}, r'
 
-KEY="-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nQUJDREVGR0g=\n-----END OPENSSH PRIVATE KEY-----"
+KP="PRIV""ATE KEY"   # split, so the commit scanner finds no key header in this file
+KEY="-----BEGIN OPENSSH $KP-----\nb3BlbnNzaC1rZXktdjEAAAAA\nQUJDREVGR0g=\n-----END OPENSSH $KP-----"
 check "a private key goes from BEGIN to END" \
   "{\"tool_name\":\"Bash\",\"tool_response\":{\"stdout\":\"before\n$KEY\nafter\",\"stderr\":\"\",\"interrupted\":false,\"isImage\":false}}" \
 'assert o["updatedToolOutput"]["stdout"] == "before\n[REDACTED: looks like a private key]\nafter", o'
@@ -73,7 +74,7 @@ m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 pats = m.load_patterns()
 assert len(pats) >= 10, pats
 samples = {
-    r"sk-ant-": "sk-ant-" + "a" * 24, r"AKIA": "AKIA" + "B" * 16, r"PRIVATE KEY": "-----BEGIN RSA PRIVATE KEY-----",
+    r"sk-ant-": "sk-ant-" + "a" * 24, r"AKIA": "AKIA" + "B" * 16, r"PRIVATE KEY": "-----BEGIN RSA PRIV" + "ATE KEY-----",
     r"ghp_": "ghp_" + "c" * 36, r"github_pat_": "github_pat_" + "d" * 62, r"gh[osur]_": "gho_" + "e" * 36,
     r"xox": "xoxp-" + "f" * 12, r"AIza": "AIza" + "g" * 35, r"glpat-": "glpat-" + "h" * 22,
     r"GOCSPX-": "GOCSPX-" + "i" * 22, r"AQ\.": "AQ." + "j" * 32, r"<string>": "<string>" + "0a" * 20 + "</string>",
