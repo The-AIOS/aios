@@ -24,7 +24,7 @@ A guided conversation — ~5 minutes to working, deeper setup on request — tha
 
 ## When to use
 
-Immediately after the first clone of an AIOS vault — turns the freshly-cloned template into the operator's personalized vault. A guided conversation, not a form. Opens by offering a **~5-minute Core** (identity, declared context, a light INTENT.md, then the operator's first `/today`) or the **full tour** (Core plus a walk through the agents that already shipped, companies and shared workspaces, the AIOS Glass panel for a code editor, and a guided orientation). Core runs Steps 0-3, 3.5 (one yes/no about the global instructions file), **8 silently**, 10, 11 — Step 10 fires the first `/today`, Step 11 then offers connectors one service at a time. Depth Steps 4, 5, 8.5, 9 are offered on request, at any point, including weeks later. Nothing is removed; the timing moved. Run once; re-runnable to revisit any section.
+Immediately after the first clone of an AIOS vault — turns the freshly-cloned template into the operator's personalized vault. A guided conversation, not a form. Opens by offering a **~5-minute Core** (identity, declared context, a light INTENT.md, then the operator's first `/today`) or the **full tour** (Core plus a walk through the agents that already shipped, companies and shared workspaces, the AIOS Glass panel for a code editor, and a guided orientation). Core runs Steps 0-3, 3.5 (one yes/no about the global instructions file), 3.6 (where AIOS runs: everywhere or its folder only), **8 silently**, 10, 11 — Step 10 fires the first `/today`, Step 11 then offers connectors one service at a time. Depth Steps 4, 5, 8.5, 9 are offered on request, at any point, including weeks later. Nothing is removed; the timing moved. Run once; re-runnable to revisit any section.
 
 
 ## Detection
@@ -279,7 +279,7 @@ WAIT for their answer.
 
 | Tier | Steps | Feels like |
 |---|---|---|
-| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **8 (silent; one question if role plugins fit)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
+| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **3.6 (one question)** → **8 (silent; one question if role plugins fit)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
 | **Depth** (on request, any time) | Core **plus** 4 · 5 · 8.5 · 9 | The full orientation walk |
 
 > **Why Step 8 is in Core and Steps 8.5 / 9 are not — the line is "do the operator's hands have to move?", not importance.** Step 8 declares in its own text that *"plugins are NOT optional in cold-start"* and installs a recommended set **without asking**, so parking it behind an opt-in tier did not defer it — it **deleted it** for every operator who chose the quick start, which is the exact failure this whole change exists to avoid. It needs nothing from the operator, so it belongs in Core, silently, like the vault-bridge registration in the Pre-step.
@@ -461,7 +461,33 @@ changes. Add them?
 
 Recommend yes. On yes, act exactly as the template says (create the file when there is none; otherwise
 insert the block under its first heading and change nothing else; write with the Edit or Write tool). On
-no, move on and do not ask again during setup. Then go to the next step of your tier (Core: Step 8; Depth: Step 4).
+no, move on and do not ask again during setup. Then go to Step 3.6.
+
+### Step 3.6 — Where AIOS runs (one question, both tiers)
+
+Setup wired AIOS's hooks, status line and skills into Claude Code's **global** settings, so they are
+present in every Claude session on this machine, not only in the vault. Skip this step when `USER.md`
+§ Settings already has a `Where AIOS runs` value other than the template's. Otherwise ask once, in plain
+words:
+
+```
+One more choice about the rest of your computer. Right now AIOS's
+safety labels (which mark text from email or the web as not yours),
+the date stamp and its skills help in every Claude session, in any
+folder. I can keep them inside your vault instead, so other projects
+never see them. The trade: sessions outside the vault then lose the
+labels and the date stamp. Keep them everywhere, or keep AIOS inside
+its own folder?
+```
+
+Recommend **everywhere**, and say why in one line: the labels protect every session. Record the answer
+as the `Where AIOS runs` line in `USER.md` § Settings (`everywhere` or `AIOS folder only`). On **AIOS
+folder only**, run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter SETUP
+§ 10's probe picks), show the operator its lines (`+ add` into the AIOS folder's settings, `- remove`
+from the global file), then run it again with `--apply`; then `bash ~/aios/skills/setup.sh` (Windows:
+`powershell -NoProfile -ExecutionPolicy Bypass -File ~/aios/skills/setup.ps1`). Both read the setting
+you just recorded. `SECURITY.md` § What runs outside the AIOS folder has the full table if they ask.
+Then go to the next step of your tier (Core: Step 8; Depth: Step 4).
 
 ### Step 4 — Agent bundles (informational — all 6 ship by default)
 
