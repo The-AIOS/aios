@@ -876,8 +876,37 @@ def _render_calendar(order, email, timezone_name, detailed=False, dated=False, w
     return "\n".join(lines) if lines else "No events."
 
 
-def google_tasks_list(creds_path, task_list_id):
-    """Fetch open Google Tasks."""
+QUIET_STORE = AIOS_ROOT / "vault" / "00 - notes" / "quiet-until.md"
+
+
+def _quiet_module():
+    import importlib.util
+    path = Path(__file__).resolve().parent.parent / "vault" / "quiet-until.py"
+    spec = importlib.util.spec_from_file_location("quiet_until", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def quiet_hidden(today_str, store=None):
+    """Titles the operator deferred with quiet-until (#341), as keys, plus the key function.
+
+    A deferred item must not reach the plan before its date, and a Google Task with its
+    title would bring it back through Horizon or the due-today check. Returns (keys, key_fn,
+    error). A store that cannot be read hides nothing and says so: showing a deferred task
+    is recoverable, hiding a live one is not."""
+    from datetime import date as _date
+    try:
+        mod = _quiet_module()
+        return mod.hidden_keys(str(store or QUIET_STORE), _date.fromisoformat(today_str)), mod.key, None
+    except Exception as e:  # never let the store break the morning pipeline
+        log(f"quiet-until store unreadable: {e}")
+        return set(), None, str(e)
+
+
+def google_tasks_list(creds_path, task_list_id, quiet=None):
+    """Fetch open Google Tasks. `quiet` is quiet_hidden()'s result: tasks whose title is
+    deferred until a later date are left out (#341)."""
     from googleapiclient.discovery import build
 
     creds = _load_google_creds(creds_path)
@@ -888,7 +917,16 @@ def google_tasks_list(creds_path, task_list_id):
         maxResults=100,
     ).execute()
 
-    tasks = result.get("items", [])
+    return _render_tasks(result.get("items", []), quiet)
+
+
+def _render_tasks(tasks, quiet=None):
+    keys, key_fn, quiet_error = quiet if quiet else (set(), None, None)
+    hidden = 0
+    if keys and key_fn:
+        shown = [t for t in tasks if key_fn(t.get("title", "")) not in keys]
+        hidden = len(tasks) - len(shown)
+        tasks = shown
     lines = []
     for t in tasks:
         title = t.get("title", "(no title)")
@@ -897,7 +935,14 @@ def google_tasks_list(creds_path, task_list_id):
         suffix = "..." if len(notes) > 80 else ""
         note_preview = f" — {notes[:80]}{suffix}" if notes else ""
         lines.append(f"- {title} (due: {due}){note_preview}")
-    return f"{len(tasks)} open tasks:\n" + "\n".join(lines) if tasks else "No open tasks."
+    out = f"{len(tasks)} open tasks:\n" + "\n".join(lines) if tasks else "No open tasks."
+    if hidden:
+        out += (f"\n({hidden} more deferred with quiet-until; left out until their date. "
+                "Do not mention or count them.)")
+    if quiet_error:
+        out += (f"\n⚠️ The quiet-until store could not be read ({quiet_error}); "
+                "a deferred task may show above.")
+    return out
 
 
 SLACK_LIST_MAX_PAGES = 20  # conversations.list pages; a user token pages at ~100, far below `limit`
@@ -1364,7 +1409,7 @@ def run_pipeline(command_name):
         if "tasks" in sources["configured"] and sources["google_tasks_list"] and creds_primary and creds_primary.exists():
             futures["tasks"] = pool.submit(
                 google_tasks_list, creds_primary,
-                sources["google_tasks_list"]
+                sources["google_tasks_list"], quiet_hidden(today_str)
             )
         # Credential guard, matching calendar/tasks above. Without it Slack was the one
         # source that attempted a fetch with no tokens on disk, turning a missing optional
