@@ -357,10 +357,10 @@ for stale in 'permits outbound DNS, HTTP, and HTTPS' 'outbound web ports'; do
   printf '%s' "$net" | grep -F -- "$stale" >/dev/null && no "four properties, network row still says '$stale'" "Layer 1 changed in #515" || ok "four properties, network row: no '$stale'"
 done
 
-echo "── a send to a busy session is held; newer ones from its sender ride it, and only replaces: true replaces (#466, #266) ──"
+echo "── a send to a busy session is held; newer ones from its sender ride it, and one replaces only by naming the file (#466, #266) ──"
 CL="$(dirname "$0")/../CLAUDE.md"
 for f in "$CL" "$SK"; do
-  for pat in 'is held (`.holding`' 'only `"replaces": true` replaces' 'own file name (`<from>-<name>-<stamp>.json`)' 'make it cumulative' "grep -lE '\"name\": ?\"<name>\"' ~/.aios/spawn-inbox/*.holding" 'what is held for you before judging a sender'; do
+  for pat in 'is held (`.holding`' 'only by naming' 'own file name (`<from>-<name>-<stamp>.json`)' 'make it cumulative' "grep -lE '\"name\": ?\"<name>\"' ~/.aios/spawn-inbox/*.holding" 'what is held for you before judging a sender'; do
     grep -F -- "$pat" "$f" >/dev/null && ok "held sends, ${f#*/../}: $pat" || no "held sends: ${f#*/../} is missing '$pat'"
   done
 done

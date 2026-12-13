@@ -84,19 +84,34 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
 - **Oldest first, per target.** Held sends to the same session are delivered in `queuedAt` order;
   sends to other sessions never block each other.
 - **Nothing from one sender is lost (#266, App 0.20.0 · Glass 0.6.0).** When several held sends to
-  one target carry the same `from`, the oldest goes at the target's next idle and **carries every
-  newer one**, oldest first, as one prompt: each part keeps its own `[queued <age> ago by <from>]`
-  line (`under 1 min`, `N min`, from 120 minutes `N h`), parts separated by one blank line. The run
-  stops before a part that cannot join (a slash command, anything but a plain send), which keeps its
-  own turn, so order holds. A carried send is archived as `_archive/<name>.json.batched` with
-  `_batched {into, at, surface, reason}`: delivered, not a dead letter. A batch over the inline limit
-  is spilled to a payload file and typed as a pointer, like any long prompt.
-- **A send replaces only when it says so.** `"replaces": true` (the JSON boolean; `"true"` or `1`
-  count as absent; never on a `resume`) retires every older send from the same `from` to the same
-  target still waiting, archived as `.superseded` with `_superseded {by, at, surface, reason}`.
-  Without `from`, nothing is replaced or carried. Surfaces before App 0.20.0 and Glass 0.6.0 replace
-  an older send from the same `from` whether or not it says so; the dead-letter check lists every
-  `.superseded` request of the last day, with its sender, so such a loss is seen.
+  one target carry the same `from` (never across senders, never across targets), the oldest goes at
+  the target's next idle and **carries the newer ones**, oldest first, as one prompt.
+  - **Order** is `_queuedAt`, the fulfiller's own first-seen time, never the file's mtime, which the
+    writer sets.
+  - **Each part sits under a header the fulfiller writes**, on its own line:
+    `[part <i> of <n> · from <from> · queued <age> ago · <m>]` (`under 1 min`, `N min`, from 120
+    minutes `N h`), then the part's text, then one blank line. `<m>` is 8 lowercase hex from the OS's
+    random source, one per merge, in every header of that merge. A part's own text cannot know it, so a
+    forged header or signature inside a part still reads as part of that part.
+  - **A merge always goes by payload file**, typed as one pointer line, whatever its size: it has line
+    breaks, and a line break typed into a terminal submits early. A single held send keeps today's rule:
+    inline only on one line, with no control character, at most 1024 bytes (counted in UTF-8 after
+    the age stamp); otherwise by payload file. No part is ever cut.
+  - **A bound:** at most 10 parts per merge, the carrier included, and 65536 bytes of part text. The
+    merge stops before the part that would pass either, a part that cannot join (a slash command,
+    anything but a plain send) keeps its own turn, and the rest stay held for the next idle.
+  - A carried send is archived as `_archive/<name>.json.batched`, `_batched {into, at, surface, reason}`,
+    mode 0600: delivered, not a dead letter.
+- **A send replaces another only by naming it.** `"replaces": "<file name>"` is the held request's file
+  name as its sender wrote it (`w-1.json`, matched with `.holding` taken off). It is honoured only when
+  that held file is a send **to the same target from the same `from`**: `from` is a claim anyone can
+  write, so a send cannot drop another sender's message by claiming its `from` and naming its file.
+  Anything else (another sender's file, a missing file, another target, the boolean `true`) replaces
+  nothing; the send rides or waits as a plain one, and the refusal is logged. The replaced send is
+  archived as `.superseded`, mode 0600, with `_superseded {by, replaced, at, surface, reason}`, and the
+  dead-letter check lists it with its sender for a day. Surfaces before App 0.20.0 and Glass 0.6.0
+  replace an older send from the same `from` whether or not it names it; that listing is how such a
+  loss is seen.
 - **Delivered with its age.** A send that waited more than **2 minutes** is typed as
   `[queued 47 min ago by <from>] <text>` (minutes under 2 hours, then hours: `[queued 3 h ago]`;
   ` by <from>` only when `from` is present). A slash command is never stamped — the prefix would turn
@@ -104,7 +119,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
 - The 30-minute verification window after typing runs from the **first** type, so a send that
   queued for hours still gets all of it.
 
-Conformance: `inbox-queue.conformance.json` (24 cases: queue, batch and batch-text kinds), run by both surfaces and by
+Conformance: `inbox-queue.conformance.json` (39 cases: decide, queue, batch, batch text, deliver and stamp kinds, one or more for each testable point of #266's security review), run by both surfaces and by
 `tests/inbox-contract-4.test.sh` against a reference implementation.
 
 ## Conformance
