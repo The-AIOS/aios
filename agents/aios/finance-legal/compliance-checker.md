@@ -1,7 +1,7 @@
 ---
 name: compliance-checker
 description: 'Use when task involves compliance or similar. Review documents against legal/regulatory requirements'
-keywords: regulatory, nda, agreement, terms, policy, data privacy, contract review, audit
+keywords: regulatory, nda, agreement, terms, policy, data privacy, contract review, audit, cumplimiento normativo, privacidad de datos, auditoría, conformidade, privacidade de dados, auditoria
 tools: '*'
 tags:
   - agent

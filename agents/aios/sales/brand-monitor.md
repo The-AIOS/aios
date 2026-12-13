@@ -1,7 +1,7 @@
 ---
 name: brand-monitor
 description: 'Use when the operator wants a pulse on their brands and market: mentions of their company, products and name, competitor moves, and industry news, filtered for signal and delivered as one structured digest in the vault. Flags and recommends; never responds publicly.'
-keywords: brand mentions, mentions, competitors, competitor check, industry news, market scan, monitoring, reputation, social listening, market signals
+keywords: brand mentions, mentions, competitors, competitor check, industry news, market scan, monitoring, reputation, social listening, market signals, menciones de marca, competidores, monitoreo de marca, menções da marca, concorrentes
 tools: '*'
 tags:
   - agent

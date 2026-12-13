@@ -1,7 +1,7 @@
 ---
 name: financial-modeler
 description: 'Use when a founder needs a financial model built, test-driven, or updated with last month''s actuals. Co-builds a bottom-up five-year model (monthly, three statements, unit economics per channel, funding and founders'' value, waterfalls) from an interview about how the business works; delivers a Google Sheet when a Google Workspace connector is present, else an Excel file; runs the monthly update.'
-keywords: financial model, projections, forecast, revenue model, unit economics, LTV, CAC, payback, runway, burn, cash flow forecast, how much to raise, dilution, founders value, model update, waterfall, sensitivity, test drive
+keywords: financial model, projections, forecast, revenue model, unit economics, LTV, CAC, payback, runway, burn, cash flow forecast, how much to raise, dilution, founders value, model update, waterfall, sensitivity, test drive, modelo financiero, proyecciones financieras, flujo de caja, economía unitaria, dilución, modelo financeiro, projeções financeiras, fluxo de caixa, diluição
 tools: '*'
 tags:
   - agent
