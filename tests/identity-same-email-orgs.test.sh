@@ -68,7 +68,9 @@ seat() {
   printf '{"claudeAiOauth":{"accessToken":"at-%s","refreshToken":"rt-%s","refreshTokenExpiresAt":4102444800000}}' "$3" "$3" > "$H/live.json"
   cp "$H/live.json" "$H/.claude/.credentials.json"
 }
-live() { cat "$H/live.json"; }
+# The live credential as the tool reads it: the Keychain stand-in on macOS, Claude Code's own
+# .credentials.json everywhere else (claude-identity.sh picks its backend by `uname -s`).
+live() { case "$(uname -s)" in Darwin) cat "$H/live.json" ;; *) cat "$H/.claude/.credentials.json" ;; esac; }
 saved() { cat "$H/.claude/identities/$1/keychain.json" 2>/dev/null; }
 list_file() { printf '%s' "$1" > "$H/.aios/accounts.json"; }
 pair() { list_file "{\"version\":1,\"accounts\":[{\"email\":\"$E\",\"org\":\"$W\",\"alias\":\"work\"},{\"email\":\"$E\",\"org\":\"$P\",\"alias\":\"personal\"},{\"email\":\"$B\"}]}"; }
