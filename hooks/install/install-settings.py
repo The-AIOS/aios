@@ -59,6 +59,8 @@ ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # 
 # a write, so the hook has to run for all of them. A list here meant a new connector's text was never
 # even seen by the hook.
 PROVENANCE_MATCHER = "mcp__.*|WebFetch|WebSearch"
+# Hook S's guard (#356): a write that would put a redaction placeholder back on disk is refused.
+GUARD_MATCHER = "Write|Edit|MultiEdit|NotebookEdit"
 # The matchers AIOS itself wrote before that, and only those, are widened in place (`~ widen D`).
 # Any other value is the operator's own choice and is left as it is, with a note.
 OLD_PROVENANCE_MATCHERS = {
@@ -237,6 +239,7 @@ def plan(platform, root, venture_guard):
             ("F", "PostModelSwitch", None, h("pipeline/model-switch-log.py"), 10),
             ("G", "UserPromptSubmit", None, h("agents/suggest-agent-hint.py"), 5),
             ("S", "PostToolUse", None, h("security/redact-output.py"), 10),
+            ("S", "PreToolUse", GUARD_MATCHER, h("security/redact-output.py") + " --guard", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", h("context/guard-venture-mount.py"), 10))
@@ -252,6 +255,7 @@ def plan(platform, root, venture_guard):
             ("F", "PostModelSwitch", None, "python3 ~/aios/hooks/pipeline/model-switch-log.py", 10),
             ("G", "UserPromptSubmit", None, "python3 ~/aios/hooks/agents/suggest-agent-hint.py", 5),
             ("S", "PostToolUse", None, "python3 ~/aios/hooks/security/redact-output.py", 10),
+            ("S", "PreToolUse", GUARD_MATCHER, "python3 ~/aios/hooks/security/redact-output.py --guard", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit",
@@ -320,6 +324,8 @@ def signature(cmd):
         if key in cmd:
             if key == "provenance.py":
                 return key + (" --prompt" if "--prompt" in cmd else " --tool" if "--tool" in cmd else "")
+            if key == "redact-output.py" and "--guard" in cmd:
+                return key + " --guard"
             return key
     return cmd
 

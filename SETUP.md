@@ -650,13 +650,16 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
-**Hook S — secret redaction.** Anything a session reads goes to the model and into its transcript, which AIOS asks Claude Code to keep for years, so a token read by accident (a config file, a `.env`, command output) stays there. `hooks/security/redact-output.py` replaces any string in a tool's output that is shaped like a known secret with `[REDACTED: looks like a GitHub PAT]` before the session sees it, through Claude Code's `updatedToolOutput`, for built-in tools and connectors alike; the transcript then holds the placeholder, not the value. It uses the same pattern list as the commit scanner (`hooks/git/secret-scan.sh`) and the transcript scanner. It is a heuristic: a secret in any other shape passes. It never blocks, never prints a value, and `AIOS_REDACT_OUTPUT=0` turns it off for a session.
+**Hook S — secret redaction.** Anything a session reads goes to the model and into its transcript, which AIOS asks Claude Code to keep for years, so a token read by accident (a config file, a `.env`, command output) stays there. `hooks/security/redact-output.py` replaces any string in a tool's output that is shaped like a known secret with `[REDACTED: looks like a GitHub PAT]` before the session sees it, through Claude Code's `updatedToolOutput`, for built-in tools and connectors alike; the transcript then holds the placeholder, not the value. It uses the same pattern list as the commit scanner (`hooks/git/secret-scan.sh`) and the transcript scanner. Its second entry (`--guard`, before a write) refuses new content that holds the placeholder, so a session that read a redacted file cannot write the placeholder back over the real value. It is a heuristic: a secret in any other shape passes. It never prints a value, and `AIOS_REDACT_OUTPUT=0` turns it off for a session.
 
 ```json
 {
   "hooks": {
     "PostToolUse": [
       { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/security/redact-output.py ] || python3 ~/aios/hooks/security/redact-output.py", "timeout": 10 } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/security/redact-output.py ] || python3 ~/aios/hooks/security/redact-output.py --guard", "timeout": 10 } ] }
     ]
   }
 }
@@ -687,7 +690,8 @@ Write **absolute paths with forward slashes** (resolve them once with `cygpath -
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\" ] || python \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\"", "timeout": 10 } ]
       },
-      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/bus_log.py\" ] || python \"C:/Users/<you>/aios/hooks/context/bus_log.py\" --hook", "timeout": 10 } ] }
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/bus_log.py\" ] || python \"C:/Users/<you>/aios/hooks/context/bus_log.py\" --hook", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\" --guard", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       {
