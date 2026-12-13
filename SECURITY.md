@@ -57,6 +57,29 @@ To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your
 
 ---
 
+## What runs outside the AIOS folder
+
+Setup wires a few hooks, a status line and the bundled skills into Claude Code. By default they go into your **global** settings (`~/.claude/settings.json` and `~/.claude/skills/`), so they are present in **every** Claude session on this machine, including ones in projects that have nothing to do with AIOS, and scheduled ones. None of them sends anything anywhere. The two that carry your private context check where the session started and do nothing outside the AIOS folder.
+
+| Piece | What it does | Where it runs | What it reads | What it writes |
+|---|---|---|---|---|
+| A · `inject-datetime.sh` (Windows: `inject-datetime.ps1`) | Adds the date and time to each message | Every session | The system clock | Nothing |
+| D · `provenance.py --prompt` | Labels a prompt another session or a routine typed in, so it is not read as yours | Every session | Your prompt, and the list of prompts the bus sent | Nothing |
+| D · `provenance.py --tool` | Labels text a connector or the web returned (mail, chat, documents, pages) as outside content | Every session | That tool result | Nothing |
+| D · `bus_log.py` | Records a fingerprint of each request written to the spawn inbox, so `provenance.py` can recognise it | Every session (it acts only on writes into `~/.aios/spawn-inbox/`) | The file being written | `~/.aios/bus-sent.jsonl` |
+| E · `floor-at-start.py` | Gives a new session your trust contract and recent learnings | **AIOS folder only** | Your vault's `context/` and `INTENT.md` | The floor file in the vault's `.aios-run/floor/` |
+| F · `model-switch-log.py` | Notes when a session's model is changed under it | Every session | The switch event | `~/.aios/model-switch.jsonl` |
+| G · `suggest-agent-hint.py` | Points a session at the agent a request fits | **AIOS folder only** | Your prompt and the agents' names and keywords | Nothing |
+| C · `guard-venture-mount.py` (once a company is mounted) | Stops edits to a company folder that is a synced copy | Every session (it acts only on paths inside your vault's `ventures/`) | The path being edited | Nothing |
+| B · the status line, `context-monitor.py` | Shows context and quota at the bottom of the terminal | Every session | The status data Claude Code passes it | Usage and cost caches in your Claude config folder |
+| The skills | Lets a session load the AIOS skills by name | Every session (a skill loads only when a session uses it) | Nothing until used | Nothing |
+
+The global default is deliberate: the date stamp and the outside-content labels protect every session, not only the ones in your vault. **To keep AIOS inside its own folder**, set `- **Where AIOS runs:** AIOS folder only` in `USER.md` § Settings, then run `python3 ~/aios/hooks/install/install-settings.py --apply` and `bash ~/aios/skills/setup.sh` (Windows: `skills/setup.ps1`). The hooks and the status line then go into the AIOS folder's own `.claude/settings.json` and the skills into its `.claude/skills/`, and the AIOS entries are removed from the global ones (the settings file is backed up first). Sessions started anywhere else get none of them. `/aios:update` reads the same setting, so it never puts them back globally. Transcript retention (`cleanupPeriodDays`) is a machine-wide setting and stays in the global file either way.
+
+What changes then: a session started anywhere else (a scheduled `claude -p` job, a session in another project, a session the App or Glass opens in another folder) runs without the date stamp and the outside-content labels. Workers started with `spawn` or through the spawn inbox start in the AIOS folder, so they keep them.
+
+---
+
 ## The one thing to understand first
 
 AIOS gives an AI session three things at once: **a large persistent memory of you**, **credentials that act as you**, and **the ability to run commands on your machine**. Each is ordinary on its own. Together they make something unusual, and the honest way to say it is:
@@ -229,9 +252,9 @@ How to remove what AIOS adds. Do it in this order, and do the last step even if 
 
 1. **Quit the AIOS App** and remove it (macOS: drag `AIOS.app` to the Trash; its settings live in `~/Library/Application Support/AIOS`; on Windows and Linux, the App's own uninstaller and its settings folder). Remove the **AIOS Glass** extension from your editor if you installed it.
 2. **Remove the Claude Code wiring.**
-   - In `~/.claude/settings.json`: the hooks whose commands name `aios/hooks/`, the `statusLine` if it runs `context-monitor.py`, and `cleanupPeriodDays` if AIOS set it. Every installer run that wrote the file left a backup beside it (`settings.json.bak-aios-<time>`); the oldest is your file from before AIOS, if the installer made the first change.
+   - In `~/.claude/settings.json`, and in the AIOS folder's own `.claude/settings.json` if you kept AIOS inside its folder: the hooks whose commands name `aios/hooks/`, the `statusLine` if it runs `context-monitor.py`, and `cleanupPeriodDays` if AIOS set it. Every installer run that wrote the file left a backup beside it (`settings.json.bak-aios-<time>`); the oldest is your file from before AIOS, if the installer made the first change.
    - The plugin: `claude plugin uninstall aios@the-aios`, then `claude plugin marketplace remove the-aios`.
-   - The skills AIOS linked into `~/.claude/skills/`: the links that point into your AIOS checkout's `skills/` folder.
+   - The skills AIOS linked into `~/.claude/skills/` (or the AIOS folder's `.claude/skills/`): the links that point into your AIOS checkout's `skills/` folder.
    - The MCP servers AIOS registered in `~/.claude.json` (`claude mcp list` shows them; `claude mcp remove <name>` removes one), and the folder trust for `~/.aios/run` in the same file.
    - **Your session transcripts** in `~/.claude/projects/` hold everything your sessions read, mail included, and AIOS asked Claude Code to keep them for years. Delete the ones you no longer want, and remove `cleanupPeriodDays` so the default applies again.
 3. **Remove the shell wiring.** In `~/.zshrc` or `~/.bashrc` (Windows: your PowerShell `$PROFILE`), delete the blocks between `# ==== claude-spawn-wrappers` and `# ==== END claude-spawn-wrappers ====`, and between `# ==== claude-primary-session` and its `END` line, **and any API keys you exported there**. Remove `~/.local/bin/aios-commit` (Windows: `~/bin/aios-commit.cmd`) and the `~/aios` link if you made one.

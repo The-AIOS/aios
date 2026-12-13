@@ -2179,6 +2179,10 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
+        # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
+        run: bash tests/install-scope.test.sh
+
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 
