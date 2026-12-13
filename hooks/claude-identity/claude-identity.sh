@@ -471,7 +471,7 @@ print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and ac
   # oauthAccount, in this config dir and in the default one (an isolated capture is
   # copied there). Both sides must name an organization for the check to apply.
   local org_clash
-  org_clash=$($PY -c '
+  org_clash=$($PY -I -c '
 import json, os, sys
 def org(path):
     try:
@@ -771,7 +771,7 @@ cmd_whoami() {
 
   echo "${BOLD}Currently:${RESET} ${GREEN}$cur${RESET}"
   # The organization tells apart two accounts with one email (#322); the list's `org` is it.
-  local org; org=$($PY -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("oauthAccount") or {}).get("organizationUuid") or "")' "$CLAUDE_JSON" 2>/dev/null) || org=""
+  local org; org=$($PY -I -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("oauthAccount") or {}).get("organizationUuid") or "")' "$CLAUDE_JSON" 2>/dev/null) || org=""
   [ -z "$org" ] || echo "${DIM}organization $org${RESET}"
   # "Currently" is the SEAT -- what this tool swaps. A session started with a
   # token runs on another account, and would otherwise read the seat as its own.
