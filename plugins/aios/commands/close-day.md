@@ -268,7 +268,7 @@ Wait for the response. Then write `### Carries forward` with the updated tags ap
 
 ## quiet-until items
 
-An item the operator deferred with *"table it"*, *"later"* or *"not until {date}"* lives in one store, `vault/00 - notes/quiet-until.md`, written only through `hooks/vault/quiet-until.py` (#341). Until its date it is **carried forward silently**: the store holds it, so close-day does nothing for it and shows it nowhere.
+An item the operator deferred with *"table it"*, *"later"* or *"not until {date}"* lives in one store, `vault/01 - calendar/quiet-until.md`, written only through `hooks/vault/quiet-until.py` (#341). Until its date it is **carried forward silently**: the store holds it, so close-day does nothing for it and shows it nowhere.
 
 - **Left out of everything here**: `### Carries forward`, the verdict, the session threads triage, the done-outside-a-session check, the carry-reason triage, the Cascade ledger and the Google Tasks preview. An item with the identity of a `quiet` line from step 1 is not counted and not asked about.
 - **Deferred today, in a session or during close-day** (including a `quiet-until {date}` pick above) → `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/vault/quiet-until.py add YYYY-MM-DD "{task}" --from "{origin}"`, and leave it out of `### Carries forward`. If an open Google Task matches it, add `--google-task "{exact title}"` and set that task's due date to the same date (Google Tasks sync below), so the Tasks app agrees. No date given → ask for one; a deferral without a date is `park` or `strategic-deferral`.

@@ -10,7 +10,7 @@ WHY THIS EXISTS (#341)
     A deferred item lives in ONE file, outside the daily notes, so it does not
     depend on which commands ran on which day:
 
-        vault/00 - notes/quiet-until.md
+        vault/01 - calendar/quiet-until.md
 
     Before its date nothing shows it: /today, /close-day and /close-session
     leave it out, and the pipeline executor hides a Google Task with the same
@@ -42,7 +42,7 @@ USAGE
     quiet-until.py list       # items still quiet, one `quiet` line each
     quiet-until.py release    # items whose date has come: moved and printed
     quiet-until.py remove "task"
-    Global: --store PATH (default ~/aios/vault/00 - notes/quiet-until.md)
+    Global: --store PATH (default ~/aios/vault/01 - calendar/quiet-until.md)
             --today YYYY-MM-DD (default: the local date)
     Every run prints one `quiet-until:` summary line, so empty output never
     reads as "nothing deferred".
@@ -61,7 +61,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-DEFAULT_STORE = os.path.expanduser("~/aios/vault/00 - notes/quiet-until.md")
+DEFAULT_STORE = os.path.expanduser("~/aios/vault/01 - calendar/quiet-until.md")
 SURFACED_KEEP_DAYS = 30
 FIELDS = ("quiet-until", "surfaced", "from", "google-task")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

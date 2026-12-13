@@ -32,7 +32,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/quiet.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 Q="$ROOT/hooks/vault/quiet-until.py"
-S="$TMP/vault/00 - notes/quiet-until.md"
+S="$TMP/vault/01 - calendar/quiet-until.md"
 
 # Run the script against a store that must sit inside $TMP; refuse anything else.
 q(){

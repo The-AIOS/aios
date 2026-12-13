@@ -876,7 +876,7 @@ def _render_calendar(order, email, timezone_name, detailed=False, dated=False, w
     return "\n".join(lines) if lines else "No events."
 
 
-QUIET_STORE = AIOS_ROOT / "vault" / "00 - notes" / "quiet-until.md"
+QUIET_STORE = AIOS_ROOT / "vault" / "01 - calendar" / "quiet-until.md"
 
 
 def _quiet_module():
