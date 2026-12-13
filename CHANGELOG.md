@@ -59,6 +59,18 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-10 — A rotation inside one organization no longer stops a session on "This session belongs to another account"
+
+`hash: `
+
+> **What you can now do.** Leave sessions and their subagents running overnight across a rotation between accounts of one organization, with nobody there to answer a dialog.
+
+**A swap could stop a session until morning.** Claude Code records the account each session started on and, when the seat moves to an account pair not listed in `approvedAccountMoves` in `~/.claude.json`, stops the session on "This session belongs to another account" until someone answers. Every background subagent's request fails with the same sentence meanwhile, so its work is lost. A rotation runs exactly when nobody is there, so with three or more accounts most pairs were never approved and the first swap of the night parked every long-running session. `hooks/claude-identity/claude-identity.sh` now approves, in the same atomic write that installs the new account, every pair between captured accounts of the same organization. It writes only pairs that are absent (an explicit `false` stays), never approves a move across organizations, and `AIOS_APPROVE_SAME_ORG_MOVES=0` turns it off. `test-identity-cycle.sh` section 13 covers all four. The README's lesson 10 has the mechanism.
+
+**Action required** — check each first; do only what applies:
+1. **A script that runs by itself changed** (`hooks/claude-identity/claude-identity.sh`, run by the quota watcher and by `claude-switch`). Show its diff and ask once before applying it, as Step 2.4 says. It takes effect on the next switch, and writes one more key, `approvedAccountMoves`, into `~/.claude.json`, which it already writes.
+2. **A dialog already open** in a running session stays open until answered: pick **Continue, and don't ask again**.
+
 ## 2026-12-08 — An update asks before replacing what your scheduled jobs run, a company's agents are suggested by meaning, and a financial modeler builds your model with you
 
 `hash: db36b0a · eda058d` · [#330](https://github.com/The-AIOS/aios/issues/330) · [#502](https://github.com/The-AIOS/aios/issues/502) · [#483](https://github.com/The-AIOS/aios/issues/483) · [#485](https://github.com/The-AIOS/aios/issues/485) · [#513](https://github.com/The-AIOS/aios/issues/513) · [#494](https://github.com/The-AIOS/aios/issues/494) · [#512](https://github.com/The-AIOS/aios/issues/512) · [#332](https://github.com/The-AIOS/aios/issues/332) · [#516](https://github.com/The-AIOS/aios/issues/516) · [#533](https://github.com/The-AIOS/aios/issues/533) · [#466](https://github.com/The-AIOS/aios/issues/466) · [#492](https://github.com/The-AIOS/aios/issues/492) · [#311](https://github.com/The-AIOS/aios/issues/311) · [aios-app#212](https://github.com/The-AIOS/aios-app/issues/212)

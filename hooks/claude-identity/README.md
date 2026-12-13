@@ -391,6 +391,9 @@ None of these should ever be committed — `~/.claude/` and `~/.aios/` are outsi
 **Swap ran but my running Claude Code session seems stuck on the old account**
 → Claude Code caches the OAuth token in memory at session start. The Keychain swap affects NEW spawns. Restart your session (or wait for the token to refresh naturally).
 
+**A session stops on "This session belongs to another account" after a swap**
+→ The seat moved to an account pair Claude Code has not approved (lesson 10). Every `switch` now approves the pairs between your captured accounts of one organization, so this does not recur inside one organization. A dialog that is already open stays open until answered: pick **Continue, and don't ask again**. A move across organizations still asks, on purpose.
+
 **Keychain prompts every run, even after "Always Allow"**
 → Keychain Access > `Claude Code-credentials` > right-click > Access Control. Ensure the `security` binary is listed, or loosen to "Allow all applications".
 
@@ -454,4 +457,14 @@ For a few minutes after a rotation, a live session can report the OLD account's 
 ### 9. The destination depends on where you are standing
 
 "The first account in the list is where you fall" is only true until you are on it. The target is the first account that is not the active one and can take you, so a reorder has to be read from the seat you are on, and an order that is right only because some account is capped until a known hour stops being right at that hour, silently. That is why `--order` prints the fallback before and after instead of leaving it to be worked out.
+
+### 10. A session belongs to the account it started on
+
+Measured on Claude Code 2.1.339: each session records the account it began on (a `session-owner` line in its transcript). When the seat moves to another account, the session's next request checks the pair against `approvedAccountMoves` in `~/.claude.json`, keyed `login:<accountUuid>:<orgUuid>>login:<accountUuid>:<orgUuid>`. A pair that is not there opens "This session belongs to another account" (Exit, Change login, Copy to the new account, or Continue and don't ask again), and nothing is sent until someone answers. The dialog stays open even after the seat moves back. Meanwhile every background subagent's request fails with `invalid_request` and the same sentence, so its work is lost, not paused.
+
+That defeats rotation, whose whole point is that nobody is there to answer. So `switch` approves the pairs itself, in the same write that installs the new account, under three limits:
+
+- **One organization only.** Within an organization the history stays with the same owner, so the answer is always "continue". A move across organizations is a data decision, and it still asks.
+- **Captured accounts only.** The pairs come from `identities/*/oauthAccount.json`, which you made with `--capture`.
+- **Absent pairs only.** A pair set to `false` stays `false`. `AIOS_APPROVE_SAME_ORG_MOVES=0` in the environment turns the approvals off.
 
