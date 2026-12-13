@@ -92,6 +92,21 @@ if missing:
 PY
 grep -qE "^\s*PATTERNS=\(|'ghp_" "$H" && no "the hook carries its own copy of the patterns" || ok "the hook holds no pattern list of its own"
 
+echo "── --guard: the placeholder never goes back onto disk ──"
+PH='[REDACTED: looks like an AWS access key id]'
+deny(){ # name, stdin json
+  local out; out=$(printf '%s' "$2" | $PYBIN "$H" --guard); local rc=$?
+  case "$out" in *'"permissionDecision": "deny"'*"placeholder"*) [ "$rc" = 0 ] && ok "$1" || no "$1: exit $rc" ;; *) no "$1" "$out" ;; esac
+}
+deny "a whole-file Write holding the placeholder is refused" "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/x/.env\",\"content\":\"A=1\\nAWS=$PH\\n\"}}"
+deny "an Edit whose new text holds it is refused" "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/x/.env\",\"old_string\":\"A=1\",\"new_string\":\"AWS=$PH\"}}"
+deny "a MultiEdit with it in any edit is refused" "{\"tool_name\":\"MultiEdit\",\"tool_input\":{\"file_path\":\"/x/.env\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"},{\"old_string\":\"c\",\"new_string\":\"$PH\"}]}}"
+deny "a NotebookEdit with it is refused" "{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"notebook_path\":\"/x/n.ipynb\",\"new_source\":\"k = '$PH'\"}}"
+out=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"/x/a.md","content":"plain text, REDACTED alone is fine"}}' | $PYBIN "$H" --guard); rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "a write without the placeholder passes silently" || no "a clean write was touched" "$out"
+out=$(printf 'garbage' | $PYBIN "$H" --guard); rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "--guard on garbage: exit 0, silent" || no "--guard garbage: exit $rc" "$out"
+
 echo "── never breaks a tool call ──"
 out=$(printf 'not json' | $PYBIN "$H"); rc=$?
 [ "$rc" = 0 ] && [ -z "$out" ] && ok "garbage input: exit 0, no output" || no "garbage input exit $rc" "$out"

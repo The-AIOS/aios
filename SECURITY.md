@@ -74,6 +74,7 @@ Setup wires a few hooks, a status line and the bundled skills into Claude Code. 
 | F · `model-switch-log.py` | Notes when a session's model is changed under it | Every session | The switch event | `~/.aios/model-switch.jsonl` |
 | G · `suggest-agent-hint.py` | Points a session at the agent a request fits | **AIOS folder only** | Your prompt and the agents' names and keywords | Nothing |
 | C · `guard-venture-mount.py` (once a company is mounted) | Stops edits to a company folder that is a synced copy | Every session (it acts only on paths inside your vault's `ventures/`) | The path being edited | Nothing |
+| S · `redact-output.py --guard` | Refuses a write whose new content holds the redaction placeholder, so a redacted value is never written back over the real one | Every session | The text about to be written | Nothing |
 | S · `redact-output.py` | Replaces a value shaped like a token or key in a tool's output before the session sees it, so it stays out of the conversation and its transcript | Every session | That tool output | Nothing (it never prints or keeps a value) |
 | B · the status line, `context-monitor.py` | Shows context and quota at the bottom of the terminal | Every session | The status data Claude Code passes it | Usage and cost caches in your Claude config folder |
 | The skills | Lets a session load the AIOS skills by name | Every session (a skill loads only when a session uses it) | Nothing until used | Nothing |

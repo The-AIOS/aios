@@ -21,6 +21,13 @@ drift apart. A private key is redacted from its BEGIN line through its END line.
 A HEURISTIC, NOT A BOUNDARY. It stops accidents: a value shaped like a known token. A secret in any
 other shape passes, and so does one a tool splits or encodes. SECURITY.md says so.
 
+THE PLACEHOLDER NEVER GOES BACK ONTO DISK (--guard, PreToolUse on Write|Edit|MultiEdit|NotebookEdit).
+A session that read a `.env` saw `[REDACTED: looks like an AWS access key id]` where the key was. If it
+then writes the whole file back, the placeholder replaces the real value on disk and the secret is
+gone, with nothing said. So a write whose new content holds the placeholder is refused, with a reason
+telling the session to change only the lines around the value. A refusal is the right default here:
+the only way that text reaches new content is by copying what this hook put there.
+
 RULES. Exit 0 always, whatever goes wrong: a broken redactor must never break a tool call. Never print,
 log or store a matched value. AIOS_REDACT_OUTPUT=0 turns it off for a session.
 """
@@ -86,10 +93,38 @@ def redact(obj, pats):
     return obj, 0
 
 
+PLACEHOLDER = "[REDACTED: looks like"
+
+
+def new_content(data):
+    """Every piece of text a Write, Edit, MultiEdit or NotebookEdit would put on disk."""
+    ti = data.get("tool_input") or {}
+    parts = [ti.get(k) for k in ("content", "new_string", "new_source")]
+    for e in ti.get("edits") or []:
+        if isinstance(e, dict):
+            parts.append(e.get("new_string"))
+    return [p for p in parts if isinstance(p, str)]
+
+
+def guard(data):
+    if any(PLACEHOLDER in p for p in new_content(data)):
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": (
+                "Refused: this write contains a redaction placeholder ('[REDACTED: looks like ...]'). The "
+                "file's real value was hidden from you when you read it; writing the placeholder would "
+                "replace that value on disk and lose it. Change only the lines you mean to change, with "
+                "Edit, and leave the hidden value's line untouched.")}}))
+
+
 def main():
     if os.environ.get("AIOS_REDACT_OUTPUT") == "0":
         return
     data = json.load(sys.stdin)
+    if "--guard" in sys.argv:
+        if isinstance(data, dict):
+            guard(data)
+        return
     if not isinstance(data, dict) or "tool_response" not in data:
         return
     new, count = redact(data["tool_response"], patterns())
