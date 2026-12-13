@@ -30,7 +30,7 @@ missing(){
 }
 
 echo "── the rule fires on a throwaway repo ──"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 g(){ git -C "$T" "$@" >/dev/null 2>&1; }
 g init -q; g config user.email t@t; g config user.name t
 mkdir -p "$T/plugins/aios/commands"
@@ -47,7 +47,7 @@ out=$(missing "$T"); [ -z "$out" ] && ok "naming ### /{cmd} in the newest entry 
 printf 'edit\n' >> "$T/plugins/aios/commands/old.md"; printf 'x\n' > "$T/plugins/aios/commands/_index.md"
 g add -A; g commit -qm four
 out=$(missing "$T"); [ -z "$out" ] && ok "an edited command and an _index file are not new commands" || no "a non-new file was required" "$out"
-T2="$(mktemp -d)"; git -C "$T2" init -q
+T2="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$T2" init -q
 missing "$T2" >/dev/null; [ $? = 2 ] && ok "no tag: the check says it measured nothing (exit 2), never passes silently" || no "a tagless repo read as passing"
 rm -rf "$T2"
 

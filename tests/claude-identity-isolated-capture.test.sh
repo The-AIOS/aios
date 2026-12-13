@@ -25,7 +25,7 @@ I="$(pwd)/hooks/claude-identity/claude-identity.sh"
 FS="$(pwd)/hooks/claude-identity"
 [ -f "$I" ] || { echo "::error::$I missing"; exit 1; }
 
-S=$(mktemp -d)
+S=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$S"' EXIT
 A=a@example.com; B=b@example.com
 ISO="$S/acct-2"
@@ -64,7 +64,7 @@ run() {  # run <env...> -- <args...>
   local envs=()
   while [ "$1" != "--" ]; do envs+=("$1"); shift; done; shift
   env -u CLAUDE_CONFIG_DIR -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u AIOS_KEYCHAIN_SERVICE \
-    PATH="$S/bin:$PATH" HOME="$S/home" KC="$S/kc" USER_MD_PATH="$S/USER.md" "${envs[@]}" \
+    PATH="$S/bin:$PATH" HOME="$S/home" KC="$S/kc" USER_MD_PATH="$S/USER.md" ${envs[@]+"${envs[@]}"} \
     bash "$I" "$@"
 }
 saved() { cat "$1/identities/$2/keychain.json" 2>/dev/null; }

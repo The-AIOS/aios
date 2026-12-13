@@ -20,7 +20,7 @@ no(){ FAIL=$((FAIL+1)); printf '  ✗ %s\n      %s\n' "$1" "${2:-}"; }
 PY=""; for _c in python3 python "py -3"; do if $_c -c 'import sys' >/dev/null 2>&1; then PY="$_c"; break; fi; done
 [ -n "$PY" ] || { echo "SKIP: no working Python" >&2; exit 0; }
 S="${SETUP_SH:-mcps/setup.sh}"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "-- 1. no Python MCP is guarded by install-once any more --"
 left=$(grep -cE '\[ ! -d "\$SCRIPT_DIR/[a-z-]+/\.venv" \]' "$S")

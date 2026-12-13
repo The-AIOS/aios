@@ -27,7 +27,7 @@ json.dump({"version": 1, "accounts": [{"email": e} for e in sys.argv[2:]]}, open
 PY
 }
 
-H1=$(mktemp -d "${TMPDIR:-/tmp}/sl1.XXXXXX"); mkdir -p "$H1/.claude"
+H1=$(mktemp -d "${TMPDIR:-/tmp}/sl1.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H1/.claude"
 accounts "$H1" one@example.com
 render "$H1"
 C="$H1/.claude/rate-limit-cache.json"
@@ -36,7 +36,7 @@ C="$H1/.claude/rate-limit-cache.json"
   && ok "the cache carries the payload's 5-hour and weekly numbers" || no "cache numbers wrong"
 [ -f "$H1/.claude/watch-tick" ] && ok "one account: the watcher still starts (Remote Control reconnect, lost-list warning)" || no "one account: the watcher was not started"
 
-H2=$(mktemp -d "${TMPDIR:-/tmp}/sl2.XXXXXX"); mkdir -p "$H2/.claude"
+H2=$(mktemp -d "${TMPDIR:-/tmp}/sl2.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H2/.claude"
 accounts "$H2" one@example.com two@example.com
 render "$H2"
 [ -f "$H2/.claude/watch-tick" ] && ok "two accounts: the watcher is started" || no "two accounts did not kick the watcher"
@@ -50,7 +50,7 @@ PY
 # The exact command install-settings.py writes, run through a shell as Claude Code runs it
 # (sh on macOS/Linux, Git Bash on Windows): the guard, $HOME and the quoting must all survive.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) PLAT=windows; SH=bash ;; *) PLAT=posix; SH=sh ;; esac
-H3=$(mktemp -d "${TMPDIR:-/tmp}/sl3.XXXXXX"); mkdir -p "$H3/.claude"; ln -s "$ROOT" "$H3/aios" 2>/dev/null || cp -R "$ROOT" "$H3/aios"
+H3=$(mktemp -d "${TMPDIR:-/tmp}/sl3.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H3/.claude"; ln -s "$ROOT" "$H3/aios" 2>/dev/null || cp -R "$ROOT" "$H3/aios"
 CMD=$(AIOS_ROOT="$ROOT" AIOS_WIN_PYTHON=python python3 -c 'import importlib.util,sys
 s=importlib.util.spec_from_file_location("m","hooks/install/install-settings.py"); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print(m.plan(sys.argv[1], sys.argv[2], False)[1])' "$PLAT" "$ROOT")

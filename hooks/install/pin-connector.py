@@ -230,7 +230,8 @@ def redact(text, limit=200):
 
 # cmd.exe reads these in the arguments of a .cmd launcher, so a value holding one may not reach `claude mcp add`
 # as written; and the add runs after the remove (#490).
-CMD_META = re.compile(r'[%!^&|<>"]')
+# A carriage return or line feed ends the command line cmd.exe reads, so what follows never reaches it (#513).
+CMD_META = re.compile(r'[%!^&|<>"\r\n]')
 
 
 def claude_program():
@@ -298,7 +299,7 @@ def main(argv):
         new_args = pinned_args(tool, old_args, i, pkg, pin)
         if batch and any(CMD_META.search(x) for x in add_args(a.id, scope, entry, new_args) + add_args(a.id, scope, entry, old_args)):
             print("! could not pin %s: claude is a .cmd launcher, which hands its arguments to cmd.exe, and this registration "
-                  "holds one of %% ! ^ & | < > \"; nothing changed" % where(scope, proj))
+                  "holds one of %% ! ^ & | < > \" or a line break; nothing changed" % where(scope, proj))
             bad += 1
             continue
         ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd, exe)

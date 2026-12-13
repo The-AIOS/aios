@@ -38,7 +38,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 
 H="hooks/context/context-load-audit.py"
 [ -f "$H" ] || { printf '  FAIL  %s missing\n' "$H"; exit 1; }
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 HOME_FAKE="$TMP/home"; mkdir -p "$HOME_FAKE/.claude/projects/proj"
 # A fixture VAULT, so the DERIVED filename list has a source. The detector no longer
 # ships a hand-written list (the first one named four files from a single operator's

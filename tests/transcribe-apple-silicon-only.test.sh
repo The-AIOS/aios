@@ -30,7 +30,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 
 PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/transcribe.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/transcribe.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # Run _check_deps() as if on <os> <machine>, with the hooks venv at [venv] (default: a path
 # that does not exist); ffmpeg is reported present so the only thing that can stop the run

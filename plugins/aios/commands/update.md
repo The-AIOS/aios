@@ -91,7 +91,7 @@ The right comparison: **local vs operator's last-synced BASELINE** (the version 
 #
 # Do NOT "simplify" these back to `diff <(…) <(…)`.
 
-CLONE="/tmp/aios-update-check"
+CLONE="$HOME/aios/.aios-run/update-check"
 
 # `LC_ALL=C` on every `tr`: in a UTF-8 locale macOS's tr stops at the first byte that is not valid
 # UTF-8 and prints NOTHING, so every such binary (a PNG, a PDF) hashed as the empty stream and any
@@ -151,7 +151,7 @@ After Tier 1 replace lands, execute any updated script that **produces operator-
 | **Installer / state-producer** | Idempotent scripts that write to `~/.zshrc`, `~/.claude/`, `~/Library/LaunchAgents/`, etc. — running them is the whole point | **Auto-run** |
 | **Plugin sync target** | Markdown command files that need to land in `~/.claude/plugins/{marketplaces,cache}/...` to be active | **Auto-sync** (cp to both locations) |
 | **Dep-installer** | Scripts that install system packages or write to shared paths (e.g. `mcps/setup.sh` installs venvs + Node deps) | **Flag as manual step** — operator decides which MCPs need refresh; running blindly is expensive |
-| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`), the vault's git hooks (`core.hooksPath`), the MCP servers registered by a path in the vault, this spec and the classifier itself, plus the `hooks/` files those load. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before anything is applied** (Step 2.4, decided by the installed classifier). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
+| **Runs by itself** | Every script the operator's **live** settings run (each hook and the status line, in `~/.claude/settings.json` and the vault's `.claude/settings*.json`), the vault's git hooks (`core.hooksPath`), the MCP servers registered by a path in the vault, the AIOS's own installed scheduled jobs (the quota watcher's launchd agent, systemd user unit or Windows task), this spec and the classifier itself, plus the files those load, a sibling script started by a path built in code included. Listed at run time by `hooks/install/self-running.py`, never by a hand-kept list: a hook wired next month is covered the day it is wired | **Shown and asked, as one unit, before anything is applied** (Step 2.4, decided by the installed classifier). Its next caller is Claude Code itself, on the next message, so applying it silently would be running code nobody was shown. Nobody present: **held** at its current version |
 | **Library code** | Scripts invoked by other commands and NOT in the class above (e.g. `hooks/pipeline/pipeline-executor.py` — called by `/today` and `/close-day`) | **No action needed** — the next caller picks up the new code automatically |
 
 Concrete rules for what's currently in the framework (the operator-environment-state class):
@@ -242,7 +242,7 @@ For each layer in `agents`, `skills`, `plugins`, `mcps`, `templates`, `hooks`:
 2. Scan `{layer}/custom/*` for any file whose basename appears in the bundled set AND is not `_index.md`. **For each match: apply the stale-vs-personalized test, then remove.**
    - **Content-compare** the local file (`{layer}/custom/{name}.md`) against the CURRENT bundled file (`{layer}/{bundled-subfolder}/{name}.md`). **Normalize line endings first** (`LC_ALL=C tr -d '\r'` both sides — see CRLF note in § Backup-on-divergence) so Windows CRLF checkouts don't read as differences.
    - **If byte-identical to current bundled** (after CRLF-normalization — true duplicate, no operator value): remove silently, no backup needed.
-   - **If different from current bundled → check if it's a stale-bundled version** (not a personalization): scan recent upstream history for any past version of the bundled file matching this content. Use `git -C /tmp/aios-update-check log --all -p -- {bundled-path}` and compare against the past few revisions of the file. If a match is found in upstream history → the file is just a stale bundled copy (migration leftover) → remove silently, no backup.
+   - **If different from current bundled → check if it's a stale-bundled version** (not a personalization): scan recent upstream history for any past version of the bundled file matching this content. Use `git -C "$HOME/aios/.aios-run/update-check" log --all -p -- {bundled-path}` and compare against the past few revisions of the file. If a match is found in upstream history → the file is just a stale bundled copy (migration leftover) → remove silently, no backup.
    - **Else** (different from current AND no match in upstream history): treat as real personalization → backup-on-divergence: copy operator's version to `vault/04 - backups/aios-update-{YYYY-MM-DD}/duplicates/{layer}-custom-{name}.md` FIRST, then remove.
    - Log either way: *"Removed `agents/custom/lawyer.md` — duplicate of bundled `agents/aios/finance-legal/lawyer.md`. [Backed up to vault/04 - backups/aios-update-2026-05-25/duplicates/agents-custom-lawyer.md — your version didn't match current or any past bundled; restore manually if you had intentional edits.]"* (bracketed clause only when backed up).
 3. Scan `{layer}/*.md` at the top level (outside any subfolder). Skip `_index.md` (layer-root index is intentional, not an orphan). If a remaining top-level file's basename matches a bundled file → **same stale-vs-personalized test as step 2.** If byte-identical or matches a past bundled version → silent remove. Else → backup to `vault/04 - backups/aios-update-{YYYY-MM-DD}/duplicates/{layer}-root-{name}.md` then remove. Log: *"Removed `templates/project-template.md` — duplicate of bundled `templates/aios/project-template.md`."*
@@ -293,7 +293,10 @@ esac
 # file) + degraded changelog detection. A full clone is text-only, lands in
 # /tmp, and is deleted at the end — the depth optimization traded correctness
 # for a clone-time saving that doesn't matter for an occasional command.
-# ONE UPDATE AT A TIME. The clone path is fixed and shared, so a second /aios:update — two
+# THE CLONE LIVES UNDER THE OPERATOR'S OWN ~/aios/.aios-run/ (gitignored), a folder only they can
+# write, and every later step reads it from there. The path is fixed, so a session finds it again in
+# any later tool call, sandboxed or not.
+# ONE UPDATE AT A TIME. The clone path is fixed, so a second /aios:update — two
 # `/today` runs, an operator beside a routine — would `rm -rf` the tree the first one is still
 # comparing, and the first would then report "0 drift" over a directory that no longer exists.
 # The lock is a directory: `mkdir` is atomic and its own mtime IS the start time, so there is
@@ -306,11 +309,12 @@ esac
 # judge the lock stale exactly one rename succeeds and the other refuses — one owner, never two.
 # The claim is mkdir PLUS a noclobber `owner` file: uutils mkdir 0.10 (Ubuntu 26.04) can report
 # success to several racers at once, while `set -C` makes bash itself create the file O_EXCL.
-LOCK=/tmp/aios-update-check.lock
+CLONE="$HOME/aios/.aios-run/update-check"; LOCK="$CLONE.lock"
+mkdir -p "$HOME/aios/.aios-run" || { echo "FATAL: cannot create $HOME/aios/.aios-run" >&2; exit 1; }
 if ! { mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/owner" ) 2>/dev/null; }; then
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null)" ] \
      && mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null; then
-    rm -rf /tmp/aios-update-check "$LOCK.stale.$$"
+    rm -rf "$CLONE" "$LOCK.stale.$$"
     { mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/owner" ) 2>/dev/null; } || { echo "FATAL: reclaimed a stale $LOCK but another run took it first — rerun when it finishes; do NOT run Step 7's cleanup." >&2; exit 1; }
     echo "note: reclaimed a stale $LOCK (older than 30 min — a previous /aios:update most likely crashed)." >&2
   else
@@ -318,14 +322,50 @@ if ! { mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/owner" ) 2>/dev/null; }
     exit 1
   fi
 fi
-rm -rf /tmp/aios-update-check && git clone --single-branch "$clone_url" /tmp/aios-update-check 2>&1
+# Every step of the clone must succeed, and the clone must be canonical's, before anything reads it:
+# a step that failed and went on would leave whatever was at $CLONE to be read as canonical.
+( set -e
+  rm -rf "$CLONE"
+  git clone --single-branch "$clone_url" "$CLONE" 2>&1
+  # The URL as stored, not `remote get-url`: that expands url.*.insteadOf, so an operator who forces
+  # SSH for https://github.com/ would read back git@github.com:… and fail this check on every run.
+  origin=$(git -C "$CLONE" config --get remote.origin.url)
+  [ "$origin" = "$clone_url" ] || { echo "FATAL: the clone's origin is $origin, not $clone_url" >&2; exit 1; }
+) || { echo "FATAL: the clone into $CLONE did not complete; nothing was read from it. Fix the cause, then rerun. Run Step 7's cleanup (this run holds the lock)." >&2; exit 1; }
 # A list left by an earlier run must never stand in for this run's (Step 2 writes a fresh one).
 rm -f "$HOME/aios/.aios-run/update-files"
 ```
 
-If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git@github.com:org/repo` → `https://github.com/org/repo`). Get current HEAD: `git -C /tmp/aios-update-check rev-parse HEAD`. If HEAD matches stored hash → run the **completeness reconcile** (§ Step 6.5 — catches drift even when the tracker says "current") → if also clean, **stamp `synced={today}` (leave `hash=` alone — it is already correct), delete any `ref=` line, and commit just the tracker**, then report "Your vault infrastructure is current (synced {date})." → clean up → done. **Write the tracker only if the date is not already today or a `ref=` line is present**, so repeated runs in one day produce one commit, not one per run, while a stale test marker is still cleared. If the reconcile finds drift, this path does not apply: recover it per § Step 6.5 and advance nothing until it is clean.
+If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git@github.com:org/repo` → `https://github.com/org/repo`). Get current HEAD: `git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD`. If HEAD matches stored hash → run the **completeness reconcile** (§ Step 6.5 — catches drift even when the tracker says "current") → if also clean, **stamp `synced={today}` (leave `hash=` alone — it is already correct), delete any `ref=` line, and commit just the tracker**, then report "Your vault infrastructure is current (synced {date})." → clean up → done. **Write the tracker only if the date is not already today or a `ref=` line is present**, so repeated runs in one day produce one commit, not one per run, while a stale test marker is still cleared. If the reconcile finds drift, this path does not apply: recover it per § Step 6.5 and advance nothing until it is clean.
 
 ### 1.5. Show changelog context
+
+**First, a run that switched to this spec at Step 2.5 from an older one.** A spec older than this one cloned into a folder under `/tmp` and took its lock there; this spec reads only `~/aios/.aios-run/update-check`. Run this block on every run; it does nothing unless that is the case:
+
+```bash
+# SWITCHED FROM AN OLDER SPEC (#527). The older steps' clone and lock are this run's own; Step 7 removes them.
+CLONE="$HOME/aios/.aios-run/update-check"; OLD_CLONE="/tmp/aios-update-check"
+P="$HOME/aios/.aios-run/update-switched-from"
+if [ ! -d "$CLONE/.git" ] && [ -d "$OLD_CLONE/.git" ]; then
+  mkdir -p "$HOME/aios/.aios-run" && git -C "$OLD_CLONE" rev-parse --verify -q 'HEAD^{commit}' > "$P" \
+    || { echo "FATAL: cannot read the commit this run began from; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
+  echo "SWITCHED: run Step 1's block as written, then the pin block below, then this step"
+else
+  echo "clone in place"
+fi
+```
+
+On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about. That commit must be in the origin-checked clone and must not be older than what this vault already has (when the stored hash is a commit there, it is an ancestor):
+
+```bash
+CLONE="$HOME/aios/.aios-run/update-check"; P="$HOME/aios/.aios-run/update-switched-from"; S="{stored_hash}"
+want=$(cat "$P") && [ -n "$want" ] && git -C "$CLONE" cat-file -e "$want^{commit}" 2>/dev/null \
+  && { ! git -C "$CLONE" cat-file -e "$S^{commit}" 2>/dev/null || git -C "$CLONE" merge-base --is-ancestor "$S" "$want"; } \
+  && git -C "$CLONE" checkout -q --detach "$want" && echo "clone held at $want" \
+  || { echo "FATAL: the new clone does not hold the commit this run began from (${want:-none}), or it is older than this vault's; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
+```
+
+Then go on with this step.
 
 **Do NOT `Read` the whole `CHANGELOG.md` — stream it and stop.** The file is large and grows monotonically (measured 2026-09-08: **74,627 words / 2,977 lines / 68 entries**), while a sync typically needs **one** entry. Entries are newest-first, so reading the head and stopping at the first fully-synced entry costs a fraction and loses nothing — the tail is, by construction, already synced.
 
@@ -333,7 +373,7 @@ If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git
 # Newest-first slice: everything ABOVE the first fully-synced entry.
 # Print entry-by-entry and stop; never load the tail. Evaluate the hash line with the
 # ANY-hash rule below -- this is a cheaper READ of the same decision, never a different one.
-CLONE="/tmp/aios-update-check"   # each tool call is a fresh shell: set it here, as Steps 2-3.4 do
+CLONE="$HOME/aios/.aios-run/update-check"   # each tool call is a fresh shell: set it here, as Steps 2-3.4 do
 # STOP_HEADER: the "## YYYY-MM-DD" header of the first entry whose hashes are ALL ancestors of
 # the stored hash. An entry with no resolvable hash never stops the scan. Empty -> nothing is
 # fully synced, and § "A tracker with no usable baseline" applies. Pipes, never `for x in $LIST`:
@@ -372,7 +412,7 @@ Read the streamed slice. If `CHANGELOG.md` is absent, skip silently. Otherwise:
 
    ```bash
    # Per hash: exit 0 = ancestor (synced) · exit 1 = new · 128 = unreachable in the clone.
-   git -C /tmp/aios-update-check merge-base --is-ancestor {hash} {stored_hash}
+   git -C "$HOME/aios/.aios-run/update-check" merge-base --is-ancestor {hash} {stored_hash}
    ```
 
    - **any hash → exit 1** → the entry is **NEW**: collect it and keep scanning older entries.
@@ -391,7 +431,7 @@ Read the streamed slice. If `CHANGELOG.md` is absent, skip silently. Otherwise:
 **The layer list is DERIVED from the clone, minus an explicit Tier-0 denylist — never hardcoded.** A hardcoded list can only ever describe the layers that existed when someone last edited it, so a newly-added infra layer is missed silently and forever. That is not hypothetical: the root-docs list shipped `AGENTS.md`, `EXTENSION-MAP.md` and `LICENSE-AUDIT.md` to canonical while no vault received them, because the enumeration and its own backstop shared one blind spot. This is the same fix, one level up — and the denylist below is what keeps the Tier-0 footgun closed while doing it.
 
 ```bash
-CLONE="/tmp/aios-update-check"
+CLONE="$HOME/aios/.aios-run/update-check"
 
 # ── Tier-0 denylist — canonical-only, MUST stay explicit ─────────────────────
 # tests/ and .github/ are CI + contributor infrastructure; an operator vault has
@@ -506,8 +546,9 @@ git -C "$CLONE" diff --no-renames {stored_hash}..HEAD --name-only -- \
   ':(exclude)*/custom/**' ':(exclude)*/custom' | tee "$HOME/aios/.aios-run/update-files"
 # The list is SAVED, not only printed: every tool call is a fresh shell, so a variable set here
 # is gone by Step 3. Steps 3 and 3.4 read this file. It lives in the vault's .aios-run/ (gitignored,
-# never committed), NOT in the /tmp clone: a sandboxed Bash tool may write the vault and $TMPDIR
-# only, so a write into /tmp stopped every run here (#316). Step 1 deletes it, Step 7 removes it.
+# never committed), beside the clone and never in it: Step 1 replaces the clone whole. A sandboxed
+# Bash tool may write the vault and $TMPDIR only, so a write into /tmp stopped every run (#316).
+# Step 1 deletes it, Step 7 removes it.
 ```
 
 > ⚠️ **The `custom/` exclusion is not tidiness — without it this step hands you Tier-2 paths to overwrite.** Every `{layer}/custom/` is on the hard denylist at the top of this file, and Step 6.5's reconcile already filters `/custom(/|: )`. This diff was the one place that did **not**, so it listed operator-owned files as "changed Tier-1" and the apply loop dutifully overwrote them. **Measured on a live vault, 2026-08-27:** canonical edited its seed `mcps/custom/_index.md`; the operator's copy of that file carried the registry row and notes for a **real custom MCP they had built**; the three-way compare correctly classified it *"both sides moved"*, backed it up, and overwrote — and the operator's row was gone from the live file. The backup did its job and nothing was destroyed, but backups are **not auto-restored**, so the default outcome was silent loss of their own content.
@@ -534,9 +575,19 @@ fallback(){ grep -E '^(hooks/.*\.(py|sh|ps1)|hooks/[^.]*|mcps/[^/]+/.*\.(py|js|m
 if [ ! -f "$INSTALLED" ]; then
   WHY="this is the first update that ships the classifier, so no installed copy can be trusted yet"
   fallback > "$SR"
-elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root /tmp/aios-update-check > "$SR" 2> "$SR.err"; then
+elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root "$HOME/aios/.aios-run/update-check" > "$SR" 2> "$SR.err"; then
   WHY="the classifier could not answer: $(tail -1 "$SR.err")"
   fallback > "$SR"
+fi
+# A spec this run already switched to is not held (#483): when the previous spec, which had no
+# Step 2.4, ran Step 2.5 first, the vault's update.md is already the clone's, so nothing is left to
+# hold and a hold record naming it would say this machine still runs the old one. Compared with
+# line endings stripped; a copy that cannot be read stays held.
+SPEC_F="plugins/aios/commands/update.md"; P="$HOME/aios/.aios-run"
+if grep -xF "$SPEC_F" "$SR" >/dev/null && [ -f "$HOME/aios/$SPEC_F" ] && [ -f "$HOME/aios/.aios-run/update-check/$SPEC_F" ]; then
+  LC_ALL=C tr -d '\r' < "$HOME/aios/$SPEC_F" > "$P/.u-vault" && LC_ALL=C tr -d '\r' < "$HOME/aios/.aios-run/update-check/$SPEC_F" > "$P/.u-clone" \
+    && cmp -s "$P/.u-vault" "$P/.u-clone" && { grep -vxF "$SPEC_F" "$SR" > "$SR.tmp"; mv "$SR.tmp" "$SR"; echo "update.md: already this update's (Step 2.5 applied it), so not held"; }
+  rm -f "$P/.u-vault" "$P/.u-clone"
 fi
 [ -n "$WHY" ] && echo "held by the fixed list: $WHY"
 cat "$SR"
@@ -545,7 +596,7 @@ cat "$SR"
 (On Windows, the interpreter SETUP §10's probe picks, as everywhere in this command.)
 
 - **`$SR` is empty**: nothing that runs by itself changed. The update applies exactly as before, attended or not. If an earlier hold is recorded, **release it** (§ *Releasing a hold* below): what it held no longer differs.
-- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "/tmp/aios-update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything; once Step 3 and Step 6.5 have applied it, **release any earlier hold** (§ *Releasing a hold*), before Step 7 checks for one. Without that release, a whole hold recorded by an unattended run outlives the Yes that decided it: Step 7 keeps `hash=` where it was, so the next run asks about the same files again and `/today` shows the 🔒 line for good. **No**: hold the set (below) and apply the rest under the spec already installed.
+- **Someone is present**: **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. If `plugins/aios/commands/update.md` is in it, show **its** diff first and say that a yes switches this run to the new spec (Step 2.5). Then name each other file and when it runs (every message, session start, the status line, every commit, every session for an MCP server) with its diff (`diff -u "$HOME/aios/$f" "$HOME/aios/.aios-run/update-check/$f"`), and recommend on what declining costs. **Yes**: go on to Step 2.5 and apply everything; once Step 3 and Step 6.5 have applied it, **release any earlier hold** (§ *Releasing a hold*), before Step 7 checks for one. Without that release, a whole hold recorded by an unattended run outlives the Yes that decided it: Step 7 keeps `hash=` where it was, so the next run asks about the same files again and `/today` shows the 🔒 line for good. **No**: hold the set (below) and apply the rest under the spec already installed.
 - **Nobody present** (auto-fired by `/today` or `/close-day`, a routine, cron or a bridge; the same test as Step 6.9): silence is not consent. **Hold the whole update**: apply nothing, leave `hash=` where it is, record it with `WHOLE=1` (§ *Recording a hold*), skip to the report, and say: *"An update is waiting: it changes scripts that run by themselves, so it waits for you. Run `/aios:update` with you here."* The next `/today` shows the same line until it is decided.
   **The bootstrap, said plainly:** on the one run with no installed classifier (`WHY` names it), the governing spec is the one installed before this feature, which already switched to this one in Step 2.5. Then hold only the fallback set, as for a **No**, and apply the rest, so the `/today` and `/close-day` that show a hold arrive. From the next update on, the installed classifier decides, and an unattended run holds the whole update.
 - **Holding a set** (a **No**, or the bootstrap): skip each path in `$SR` in Step 3 and in Step 6.5, record them (§ *Recording a hold*, `WHOLE=0`), and report *"Held N scripts that run by themselves; `/today` will ask you about them."* The set is held whole: a held hook keeps the files it loads at the version it was written against.
@@ -554,7 +605,7 @@ cat "$SR"
 **Recording a hold.** The record is `~/aios/.aios-run/update-held.json`, the file `self-running.py held` reads. This spec writes it, never the script: on the bootstrap run the script is one of the held files, so no installed copy exists to write or read it (#452). It holds the paths in `$SR`; `WHOLE=1` marks an unattended run that applied nothing.
 
 ```bash
-WHOLE="${WHOLE:-0}" UP="$(git -C /tmp/aios-update-check rev-parse HEAD 2>/dev/null)" python3 - "$HOME/aios/.aios-run/update-self-running" "$HOME/aios/.aios-run/update-held.json" <<'PY'
+WHOLE="${WHOLE:-0}" UP="$(git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD 2>/dev/null)" python3 - "$HOME/aios/.aios-run/update-self-running" "$HOME/aios/.aios-run/update-held.json" <<'PY'
 import json, os, sys, time
 src, rec = sys.argv[1], sys.argv[2]
 with open(src, encoding="utf-8") as fh:
@@ -582,7 +633,7 @@ rm -f "$HOME/aios/.aios-run/update-held.json"
 # Streaming-hash compare — same primitives + same reasoning as § Backup-on-divergence.
 # NEVER `diff <(…) <(…)` here: a compare that merely FAILED would read as "different"
 # and spuriously re-invoke the whole command.
-CLONE="/tmp/aios-update-check"
+CLONE="$HOME/aios/.aios-run/update-check"
 LOCAL_MD="$HOME/aios/plugins/aios/commands/update.md"
 # Same helper as § Backup-on-divergence — probe the tool, refuse an empty hash.
 _sha(){ if command -v shasum >/dev/null 2>&1; then shasum -a 256; elif command -v sha256sum >/dev/null 2>&1; then sha256sum; else return 1; fi; }
@@ -610,11 +661,11 @@ a=$(h_file "$LOCAL_MD") && b=$(h_file "$CLONE/plugins/aios/commands/update.md") 
    # cache path VERSION-AGNOSTIC — glob the installed version dir (was hard-pinned 0.1.0)
    find "$HOME/.claude/plugins/cache/the-aios/aios" -mindepth 2 -maxdepth 2 -type d -name commands 2>/dev/null | while IFS= read -r d; do cp "$HOME"/aios/plugins/aios/commands/update.md "$d/"; done
    ```
-3. **KEEP the temp clone. Do NOT delete it here.** This step used to end with `rm -rf /tmp/aios-update-check`, justified as *"the re-invoke will re-clone fresh"* — and that justification died when items 4–5 replaced re-invocation with read-the-file-and-continue. There is no inner run to re-clone: **this** run continues, and Step 6.5's precondition asserts the clone exists and **exits FATAL without advancing the tracker** when it doesn't. So obeying the old line aborts the sync at the reconcile, on the one run where `update.md` itself changed — which is precisely the run that can least afford to stop half-applied. The clone is deleted once, at the end of Step 7, as on every other run.
+3. **KEEP the temp clone. Do NOT delete it here.** This step used to end with `rm -rf` of the clone, justified as *"the re-invoke will re-clone fresh"* — and that justification died when items 4–5 replaced re-invocation with read-the-file-and-continue. There is no inner run to re-clone: **this** run continues, and Step 6.5's precondition asserts the clone exists and **exits FATAL without advancing the tracker** when it doesn't. So obeying the old line aborts the sync at the reconcile, on the one run where `update.md` itself changed — which is precisely the run that can least afford to stop half-applied. The clone is deleted once, at the end of Step 7, as on every other run.
 4. **Load the new spec by READING IT, not by re-invoking the skill.** `Read` the just-applied `$HOME/aios/plugins/aios/commands/update.md` and follow *that* for the rest of this run, treating `AIOS_UPDATE_REINVOKED=1` as set.
 
    > **Why not `Skill(aios:update)`:** a skill already loaded in the current session is **not re-read from disk** — the harness answers *"already loaded above; instructions unchanged"* and the run silently continues on the OLD spec, which is the precise failure this step exists to prevent. Verified 2026-07-27. `Skill()` re-invocation only picks up a new spec in a *fresh* session, so it cannot be the mechanism. Reading the file is unconditional and works in-session.
-5. **Continue this run under the new spec** (do not exit expecting an inner run to do the work), **starting again at Step 1.5 under it, then Step 2's block run again**: an older spec's changelog step may have shown only part of the new entries (one could not run as written), so they are read again with the fixed one; and it may not have saved the file list Steps 3 and 3.4 read, which they refuse to run without. If for any reason the new spec cannot be read, finish the sync under the current spec and tell the operator to re-run `/aios:update` in a **fresh session** — **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working — to pick up the new logic — the update still lands either way.
+5. **Continue this run under the new spec** (do not exit expecting an inner run to do the work), **starting again at Step 1.5 under it, then Step 2's block run again** (Step 1.5's first block finds the clone this spec reads): an older spec's changelog step may have shown only part of the new entries (one could not run as written), so they are read again with the fixed one; and it may not have saved the file list Steps 3 and 3.4 read, which they refuse to run without. If for any reason the new spec cannot be read, finish the sync under the current spec and tell the operator to re-run `/aios:update` in a **fresh session** — **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working — to pick up the new logic — the update still lands either way.
 
 Report to operator at the end: *"`/aios:update` self-updated and continued under the new spec — {summary of what this run then processed}."* No operator action required. **Do not describe an "inner run" or a hand-off** — there is neither; one run applied the new spec and kept going. Wording that implies a second run makes a stalled sync look like a completed one, since the reader assumes something else finished the job.
 
@@ -650,7 +701,7 @@ For each changed Tier 1 file (skipping held ones):
 1. **Diff local vs upstream HEAD.** If byte-identical, skip (no work needed — operator already has this version somehow).
 2. **Three-way compare to decide on backup** (see § Backup-on-divergence above):
    - **`CHANGELOG.md` → skip this compare entirely: overwrite silently, never back up** (append-only canonical history — never a personalization).
-   - Get baseline via `git -C /tmp/aios-update-check show {stored_hash}:{path}`.
+   - Get baseline via `git -C "$HOME/aios/.aios-run/update-check" show {stored_hash}:{path}`.
    - If `local == baseline` → operator never touched it → overwrite silently, **no backup**.
    - If `local != baseline` → the operator changed it, and **now ask the second question, because "changed" is two different situations:**
      - **`upstream == baseline`** (canonical never touched this file) → the local copy is **AHEAD**. **KEEP IT. Skip the overwrite entirely.** Report *"kept your newer version"*. This branch can only ever PREVENT a write, so it cannot introduce a new failure mode — and without it the command silently downgrades the file, reports success, and the operator must re-apply the same improvement on every sync forever.
@@ -671,7 +722,7 @@ For each changed Tier 1 file (skipping held ones):
 2.7. **Dual-owned files MERGE, never overwrite** — `.gitignore` and `.claude-plugin/marketplace.json` (see their Tier-1 entries). **Skip the three-way backup for these** (the merge itself preserves operator content). For **`.gitignore`**: keep upstream's file (framework rules + the `AIOS-OPERATOR-IGNORES` marker) and append the operator's below-marker lines —
    ```bash
    SENT='AIOS-OPERATOR-IGNORES'
-   CLONE="/tmp/aios-update-check"; T="$HOME/aios/.aios-run"; mkdir -p "$T"   # never /tmp: the sandbox blocks it (#316)
+   CLONE="$HOME/aios/.aios-run/update-check"; T="$HOME/aios/.aios-run"; mkdir -p "$T"   # never /tmp: the sandbox blocks it (#316)
    # A group's status is its LAST command's, so `{ cat canonical; awk operator; }` succeeds
    # when `cat` fails — and `mv` then installs a .gitignore holding ONLY the operator's lines.
    # Refuse up front, and chain `cat` with `&&` so a late failure cannot reach the `mv` either.
@@ -715,14 +766,14 @@ For each changed Tier 1 file (skipping held ones):
    fi
    ```
    For `marketplace.json`: apply the JSON union (its Tier-1 entry).
-   For **`mcps/_index.md`** the rule is **KEEP LOCAL AND REPORT, never merge and never overwrite.** A section-scoped splice was built and tested first and is deliberately *not* shipped: operators write wherever the point belongs — measured on a live vault, one addition sat in `## Bundling candidates` (which a splice carries) and another under `## Adding a new MCP` (which it silently dropped). Arbitrary prose in arbitrary sections has no mechanical merge, so the honest move is to protect the data and hand the human the delta:
+   For **`mcps/_index.md`** the rule is **KEEP LOCAL AND REPORT, never merge and never overwrite** — once the operator has written in it. A copy still equal to canonical's at the stored hash holds nothing of theirs, so it takes canonical's copy like any Tier-1 file (#485). A section-scoped splice was built and tested first and is deliberately *not* shipped: operators write wherever the point belongs — measured on a live vault, one addition sat in `## Bundling candidates` (which a splice carries) and another under `## Adding a new MCP` (which it silently dropped). Arbitrary prose in arbitrary sections has no mechanical merge, so the honest move is to protect the data and hand the human the delta:
 
    ```bash
-   CLONE="/tmp/aios-update-check"; V="$HOME/aios"; F="mcps/_index.md"
+   CLONE="$HOME/aios/.aios-run/update-check"; V="$HOME/aios"; F="mcps/_index.md"
    # CRLF-normalize, or a Windows checkout reports "diverged" on a file the
    # operator never touched — and the branch below then tells them to fold in a
    # diff that is entirely line endings. Probe the flag, never the platform (#143).
-   # Probe files go in the vault's .aios-run/, never the /tmp clone: the sandbox blocks writes there (#316).
+   # Probe files go in the vault's .aios-run/, beside the clone, never in it (#316).
    P="$HOME/aios/.aios-run"; mkdir -p "$P"
    SCR=(); printf 'x\r\n' > "$P/.scr-a"; printf 'x\n' > "$P/.scr-b"
    diff -q --strip-trailing-cr "$P/.scr-a" "$P/.scr-b" >/dev/null 2>&1 && SCR=(--strip-trailing-cr)
@@ -730,10 +781,23 @@ For each changed Tier 1 file (skipping held ones):
    if [ ! -f "$V/$F" ]; then cp "$CLONE/$F" "$V/$F"                      # first sync — just take it
    elif diff -q "${SCR[@]}" "$V/$F" "$CLONE/$F" >/dev/null 2>&1; then :  # identical — nothing to do
    else
-     # DIVERGED. Never overwrite: this file is where CLAUDE.md § MCP Policy tells sessions to
-     # record bundling candidates, so the local copy holds operator content by design.
-     echo "mcps/_index.md diverged — KEPT YOUR VERSION. Canonical's changes, for you to fold in by hand:"
-     diff "${SCR[@]}" "$V/$F" "$CLONE/$F" | sed 's/^/    /'
+     # Untouched since the last sync: the local copy equals canonical's at {stored_hash} (line
+     # endings aside), so nothing of the operator's is in it and canonical's copy replaces it, as
+     # any Tier-1 file's would (#485). An unreachable baseline, or a compare that did not finish
+     # (diff exit 2), is not "untouched": it falls through to keep-and-report.
+     : > "$P/.idx-base"
+     git -C "$CLONE" cat-file -e "{stored_hash}:$F" 2>/dev/null \
+       && git -C "$CLONE" show "{stored_hash}:$F" 2>/dev/null > "$P/.idx-base"
+     if [ -s "$P/.idx-base" ] && diff -q "${SCR[@]}" "$V/$F" "$P/.idx-base" >/dev/null 2>&1; then
+       cp "$CLONE/$F" "$V/$F"
+       echo "mcps/_index.md: untouched since your last sync — took canonical's copy"
+     else
+       # DIVERGED. Never overwrite: this file is where CLAUDE.md § MCP Policy tells sessions to
+       # record bundling candidates, so the local copy holds operator content by design.
+       echo "mcps/_index.md diverged — KEPT YOUR VERSION. Canonical's changes, for you to fold in by hand:"
+       diff "${SCR[@]}" "$V/$F" "$CLONE/$F" | sed 's/^/    /'
+     fi
+     rm -f "$P/.idx-base"
    fi
    ```
 
@@ -748,9 +812,27 @@ For each changed Tier 1 file (skipping held ones):
    - New files in `agents/aios/{bundle}/` or other bundled subfolders → `cp` to the matching local path
 4. **Files deleted upstream — remove what the operator never touched; ask, once, only about what they edited.** A path in Step 2's list that no longer exists in the clone was deleted by canonical. The old rule asked about each one with a default of *keep*, and keeping an untouched framework file is not neutral: when upstream **reorganises** a folder (a single `go/claude-api.md` split into a `go/claude-api/` directory, say), the kept file is the *stale* version sitting beside its replacement, where a session reading "look in `go/`" can pick up either — and Step 6.5 deliberately ignores vault-only files, so nothing ever cleans it up. Measured 2026-09-23: one refresh deleted five such files, so every operator was asked five questions whose default answer left outdated guidance in their skill. So the same three-way test as everywhere else decides:
 
+   **First, a deleted `hooks/` file that something still runs (#330).** v0.8.24 removes the forwarding files v0.8.19 left at the old top-level `hooks/` paths. A scheduled job or a script of the operator's that still calls one would stop working with nothing to report it, so before the block below, name each caller and repoint or ask:
+
+   ```bash
+   CLONE="$HOME/aios/.aios-run/update-check"; V="$HOME/aios"; L="$HOME/aios/.aios-run/update-files"
+   G="$HOME/aios/.aios-run/update-gone-hooks"; K="$HOME/aios/.aios-run/update-keep"; : > "$K"
+   grep -E '^hooks/[^/]+$' "$L" | while IFS= read -r f; do [ -e "$CLONE/$f" ] || { [ -e "$V/$f" ] && printf '%s\n' "$f"; }; done > "$G"
+   if [ -s "$G" ]; then
+     python3 "$V/hooks/install/self-running.py" callers --vault "$V" --changed "$G" > "$G.callers" 2> "$G.err" \
+       || { cp "$G" "$K"; echo "could not read every job and settings file ($(tail -1 "$G.err")): keeping them all"; }
+     cat "$G.callers"
+   fi
+   ```
+
+   Item 3 has already applied this update's `self-running.py`, which has `callers`; an older copy without it exits 2, and every file is kept.
+   - **`called` lines** (`called<TAB>old path<TAB>new path<TAB>where`; `where` is a settings file, a launchd plist, a systemd unit, `crontab`, a Windows task, or a script followed by what runs it) → with the operator present, ask **once**, listing each: *"This update removes old hook paths that these still run: {where → old path}. Point each at its new path ({new path})? [yes/keep]"* **Recommended: yes**: a job left on the old path stops working when the file goes, and nothing reports it. On yes, change only each path, with the Edit tool (the crontab: `crontab -l > f` and stop if that fails, so an empty `f` is never installed; edit `f`; `crontab f`), then reload only a job file you changed: a launchd plist with `launchctl bootout gui/$(id -u) <plist>` and `launchctl bootstrap gui/$(id -u) <plist>`, a systemd unit with `systemctl --user daemon-reload`, a Windows task with `schtasks /Change /TN <task> /TR "<command>"`. A script a job runs is read again on its next run, so editing one needs no reload. Run the `callers` line again; a path still listed, or any **keep**, goes in `$K` (`printf '%s\n' <path> >> "$K"`).
+   - **Nobody present**: repoint nothing. Every path with a `called` line goes in `$K`, and the report says *"Kept {N} old hook paths that {where} still runs; they keep working through their forwarding file. Run `/aios:update` with you here to point them at the new folders."*
+   - A path in `$K` is skipped by the block below (`kept` lines), so its forwarding file stays.
+
    ```bash
    # Portable across bash and zsh. Paths come from Step 2's list (Tier-1 only, custom/ excluded).
-   CLONE="/tmp/aios-update-check"; V="$HOME/aios"; S="{stored_hash}"
+   CLONE="$HOME/aios/.aios-run/update-check"; V="$HOME/aios"; S="{stored_hash}"
    _sha(){ if command -v shasum >/dev/null 2>&1; then shasum -a 256; elif command -v sha256sum >/dev/null 2>&1; then sha256sum; else return 1; fi; }
    _have_sha(){ command -v shasum >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; }
    h_file(){ [ -f "$1" ] || return 1; _have_sha || return 1
@@ -763,6 +845,7 @@ For each changed Tier 1 file (skipping held ones):
      [ -n "$f" ] || continue
      [ -e "$CLONE/$f" ] && continue            # still in canonical — not a deletion
      [ -e "$V/$f" ] || continue                # already gone locally
+     grep -qxF "$f" "$HOME/aios/.aios-run/update-keep" 2>/dev/null && { echo "kept	$f"; continue; }   # still run by a job (above)
      LOCAL=$(h_file "$V/$f") || LOCAL=""; BASE=$(h_git "$S:$f") || BASE=""
      if [ -n "$BASE" ] && [ "$LOCAL" = "$BASE" ]; then
        rm -f "$V/$f" && echo "removed	$f"      # canonical's own file, never edited — take the deletion
@@ -773,6 +856,7 @@ For each changed Tier 1 file (skipping held ones):
    ```
 
    - **`removed`** lines → report them in one line (*"Removed {N} files canonical deleted — you had never edited them"*), and add each to the commit's path list in Step 7 (`aios-commit` records a deletion when given the path).
+   - **`kept`** lines → already reported above; nothing to do.
    - **`yours`** lines → keep every one, and ask **once**, listing them: *"Canonical removed these, but your copy differs from the last version you synced (or there is no baseline to compare): {list}. Delete them too? [yes/keep]"* Default keep — this is the case the old rule was right about.
    - Do not remove directories, only files; an emptied directory is harmless and `git` does not track it.
 
@@ -855,7 +939,7 @@ The tracker-diff (`stored..HEAD`, Step 2) is an optimization that assumes the st
 # Git for Windows, which ships GNU diffutils. Two `grep -vF` passes cover both
 # forms; fixed-string, because `$VAULT` is an interpolated path and a `-E` pattern
 # would read any `.` in a username as a wildcard. Reported with #141.
-VAULT="$HOME/aios"; CLONE="/tmp/aios-update-check"
+VAULT="$HOME/aios"; CLONE="$HOME/aios/.aios-run/update-check"
 
 # ── CRLF: probe the flag, never assume the platform ──────────────────────────
 # `diff -rq` returns a CONTENT verdict, and § Backup-on-divergence already
@@ -876,7 +960,7 @@ VAULT="$HOME/aios"; CLONE="/tmp/aios-update-check"
 # actually equate them — rather than test the platform. An ARRAY, because an
 # unquoted `$SCR` is the word-splitting shape Step 3 warns about.
 SCR=()
-# Probe files go in the vault's .aios-run/, never the /tmp clone: the sandbox blocks writes there (#316).
+# Probe files go in the vault's .aios-run/, beside the clone, never in it (#316).
 P="$HOME/aios/.aios-run"; mkdir -p "$P"
 printf 'x\r\n' > "$P/.scr-crlf"; printf 'x\n' > "$P/.scr-lf"
 diff -q --strip-trailing-cr "$P/.scr-crlf" "$P/.scr-lf" >/dev/null 2>&1 \
@@ -899,15 +983,13 @@ esac
 # Not hypothetical — it happened. A failed clone, a partial clone, or a cleanup that
 # ran too early all present identically to a clean vault. Assert, then compare.
 #
-# ⚠️ Do NOT "modernize" the literal `/tmp` above into `${TMPDIR:-/tmp}`. That looks
-# more correct and is strictly worse here: `$TMPDIR` is **not stable across tool
-# calls** in a sandboxed harness (a sandboxed call resolves a different $TMPDIR than
-# an un-sandboxed one), so the clone written in Step 1 becomes invisible in this step
-# while the path expression still reads fine — which is exactly how this reconcile
-# once reported "0 drift" having compared nothing. `/tmp` is the right choice
-# precisely because it is boring and fixed: writable when Step 1 clones (that call is
-# un-sandboxed anyway, since cloning needs network) and readable from any later call,
-# sandboxed or not.
+# ⚠️ Do NOT "modernize" the literal clone path into `${TMPDIR:-/tmp}`. That looks more
+# portable and is strictly worse here: `$TMPDIR` is **not stable across tool calls** in a
+# sandboxed harness (a sandboxed call resolves a different $TMPDIR than an un-sandboxed one),
+# so the clone written in Step 1 becomes invisible in this step while the path expression
+# still reads fine — which is exactly how this reconcile once reported "0 drift" having
+# compared nothing. `~/aios/.aios-run/update-check` is the same path in every call, sandboxed
+# or not, and only the operator can write there.
 if [ ! -d "$CLONE/plugins" ] || [ ! -d "$CLONE/agents" ]; then
   echo "FATAL: clone not found at $CLONE — the reconcile cannot run." >&2
   echo "Re-clone (Step 1), then re-run the reconcile." >&2
@@ -1050,7 +1132,7 @@ done
 
 **A file held in Step 3 is not drift to recover.** Skip every path in the hold record (`~/aios/.aios-run/update-held.json`, its `held` list; Step 2.4) and report it as held, never as recovered: recovering it here would apply, unasked, exactly what Step 3 held back.
 
-For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a bundled file/dir present in the clone but **missing** from the vault — i.e. a `Files … differ` line or a clone-side `Only in /tmp/aios-update-check/…` line):
+For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a bundled file/dir present in the clone but **missing** from the vault — i.e. a `Files … differ` line or a clone-side `Only in …/.aios-run/update-check/…` line):
 - Apply it exactly like a Step-3 Tier-1 file (three-way backup decision, then overwrite/add; CRLF-normalize the compare).
 - Sync any recovered command file to the plugin pipeline (marketplace + cache).
 - **Report it loudly** — this drift means the tracker was lying; name the files recovered so the operator knows a gap self-healed.
@@ -1197,15 +1279,17 @@ if [ "$(git -C ~/aios config --bool core.fileMode)" = false ]; then
     # canonical (line endings aside) may ride along. One the operator kept AHEAD stays out: its
     # mode is fixed the day it is synced, never by committing their edits under a framework label.
     [ "$(LC_ALL=C tr -d '\r' < "$HOME/aios/$p" | shasum -a 256)" = \
-      "$(LC_ALL=C tr -d '\r' < "/tmp/aios-update-check/$p" | shasum -a 256)" ] || continue
+      "$(LC_ALL=C tr -d '\r' < "$HOME/aios/.aios-run/update-check/$p" | shasum -a 256)" ] || continue
     EXEC+=(--exec "$p")
-  done < <(git -C /tmp/aios-update-check ls-files -s | awk -F'\t' '$1 ~ /^100755 / {print $2}')
+  done < <(git -C "$HOME/aios/.aios-run/update-check" ls-files -s | awk -F'\t' '$1 ~ /^100755 / {print $2}')
 fi
 cd ~/aios && ~/aios/hooks/vault/aios-commit -m "sync: framework → {short-HEAD} (via /aios:update)" "${EXEC[@]}" -- {the Tier-1 paths applied this run} .aios-update
 ```
 `EXEC` also repairs scripts an earlier sync already committed as 100644 — a mode-only change, carried in this same framework-sync commit. On macOS/Linux it stays empty: `cp` preserved the mode and git saw it.
 
-If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update`. **Framework-sync commits stay DISTINCT from operator session-work commits** (clean attribution), and a session's own commit (its named paths) or `/close-day`'s `--vault` sweep stays scoped to vault *content* — never framework infra, which is THIS command's domain. Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock` — list, then clone, lock last — unless Step 1's lock refused this run (then neither is this run's to remove).
+If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update`. **Framework-sync commits stay DISTINCT from operator session-work commits** (clean attribution), and a session's own commit (its named paths) or `/close-day`'s `--vault` sweep stays scoped to vault *content* — never framework infra, which is THIS command's domain. Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"` — list, then clone, lock last — unless Step 1's lock refused this run (then neither is this run's to remove).
+
+**A run that switched from an older spec** (Step 1.5's first block wrote `update-switched-from`) also owns the older steps' clone and lock, so the same cleanup removes them: `[ -f "$HOME/aios/.aios-run/update-switched-from" ] && rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock "$HOME/aios/.aios-run/update-switched-from"`.
 
 > **`hash=` is written ONLY by this command, after a clean fully-applied run. NEVER hand-edit it** — hand-bumping it past un-pulled commits is exactly what creates permanent orphans (see `antifragile.md` #65). The rule is about *that field*, and saying so precisely matters now that the file is no longer single-writer: `hooks/pipeline/aios-star-check --decline` appends `star-ask=` to the same file, deliberately, because a decline must be per-operator rather than per-machine and `.aios-update` is what travels with the vault. It touches nothing else and never reads `hash=`. A rule stated as *"never write this file"* would have been read as forbidding that, or quietly ignored — neither of which protects `hash=`.
 
@@ -1255,13 +1339,13 @@ If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update
 - **The star ask is opt-in by silence and terminal either way.** Step 6.9 runs only on an applied sync with a human present, shows one prompt naming every repo, and then never asks again — `yes` stars via the API (which is thereafter authoritative, so no state is stored), `no` records a decline that travels with the vault. `starred`, `declined` and `unknown` all produce **no output whatsoever**, and `unknown` is deliberately behaviourally identical to `starred`: an inconclusive check must never produce a prompt. Nothing is ever starred without an explicit yes.
 - **Completeness reconcile is the source of truth, not the tracker.** Step 6.5 always runs (even on the "current" path) — it compares the vault against canonical HEAD directly, so a desynced tracker self-heals instead of orphaning content. The tracker advances only on a clean, fully-applied run; it is NEVER hand-edited.
 - **An empty drift list only counts if the reconcile actually ran.** "0 drift" and "the clone wasn't there" are the same output, because `diff`'s errors go to `/dev/null` — so Step 6.5 asserts the clone exists *before* comparing and refuses to continue if it doesn't. **Never advance the tracker on an empty result you did not first prove was a real measurement.**
-- **The temp clone path is a literal `/tmp/aios-update-check`, deliberately.** Do not "improve" it to `${TMPDIR:-/tmp}`: `$TMPDIR` resolves *differently* in a sandboxed vs un-sandboxed tool call, so a clone written in Step 1 goes missing in Step 6.5 while the path expression still looks right — that substitution is what once made this reconcile report "0 drift" having compared nothing. A fixed `/tmp` is writable when Step 1 clones (that call is un-sandboxed regardless, because cloning needs network) and readable from any later call in either context. Boring and stable beats portable-looking and context-dependent.
+- **The clone path is a literal `~/aios/.aios-run/update-check`, deliberately.** Do not "improve" it to `${TMPDIR:-/tmp}`: `$TMPDIR` resolves *differently* in a sandboxed vs un-sandboxed tool call, so a clone written in Step 1 goes missing in Step 6.5 while the path expression still looks right — that substitution is what once made this reconcile report "0 drift" having compared nothing. `~/aios/.aios-run/` is the operator's own folder, gitignored and writable from the sandbox, so the path is the same in every call, sandboxed or not, and only the operator can write there. Step 1 clones with every step required to succeed and checks the clone's `origin` is `clone_url` before anything reads it. Boring and stable beats portable-looking and context-dependent.
 - **This command owns the framework-sync commit (atomic apply→advance→commit).** After a clean apply it commits exactly the Tier-1 files it applied + the tracker, via `aios-commit` (scoped). So the vault is always committed + pushable after an update — never applied-but-uncommitted — and a session-end / `/close-day` `aios-commit --vault` stays scoped to vault *content*, never framework infra. Framework-sync and session-work commits are separate concerns with separate owners.
 - **Duplicate cleanup is opt-in (`--cleanup`) + report-first.** Post-migration scaffolding, off the default path. The bundled folder structure (`agents/aios/{bundle}/`, `skills/superpowers/`, etc.) is canonical; `custom/` is for genuinely operator-unique extensions only.
 - **Tier 2 (operator content) is sacred.** Never touched. Includes everything under the denylist.
 - **Self-update is bootstrap-safe by READING the new spec, not by re-invoking the skill.** When `update.md` itself is in the diff, apply + sync to the plugin pipeline FIRST, then `Read` the applied file and continue this run under it (treat `AIOS_UPDATE_REINVOKED=1` as set). A `Skill(aios:update)` re-invocation does **not** reload an already-loaded skill in the same session — it returns *"instructions unchanged"* and the run continues on the OLD spec, silently defeating the guard. **Recursion is bounded structurally by that env flag, not by the compare succeeding** — the content-compare still short-circuits the normal path (after self-apply local matches upstream → Case A → no re-invoke), but an *indeterminate* compare would otherwise keep answering "not identical" forever. The flag makes at-most-once independent of the measurement. Operator sees one report from the outer run; no manual re-invocation needed. See Step 2.5.
 - **Cross-repo cascades.** When CHANGELOG hashes don't exist in the cloned repo (common for operators syncing from a fork or downstream mirror), fall back to content-comparison via date header + title (see Step 1.5).
-- **Clean up temp clone — and release the lock.** Always `rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock` at end, even on error — **except when Step 1's lock refused this run**: a refused run never owned the clone or the lock, and cleaning up would destroy the other run's tree, which is the one thing the lock exists to prevent. The order matters: the clone goes first and the lock last, so nothing can acquire the lock while the clone is still being deleted under it. A lock left behind blocks every later update **until someone clears it** — the 30-minute mark only changes the diagnosis from "another run" to "a crashed run" — while a clone left behind is only disk.
+- **Clean up temp clone — and release the lock.** Always `rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"` at end, even on error — **except when Step 1's lock refused this run**: a refused run never owned the clone or the lock, and cleaning up would destroy the other run's tree, which is the one thing the lock exists to prevent. The order matters: the clone goes first and the lock last, so nothing can acquire the lock while the clone is still being deleted under it. A lock left behind blocks every later update **until someone clears it** — the 30-minute mark only changes the diagnosis from "another run" to "a crashed run" — while a clone left behind is only disk.
 - Use `[[wiki-links]]` for project names, context files, ventures mentioned in the report.
 
 ## Relationship to /company

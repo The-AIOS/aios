@@ -27,7 +27,7 @@ ok(){ PASS=$((PASS+1)); printf '  ✓ %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  ✗ %s\n      %s\n' "$1" "${2:-}"; }
 PY="${PYBIN:-python3}"
 H=hooks/media/page-fit.py
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "-- verdict logic (no browser) --"
 OUT="$("$PY" - "$H" 2>/dev/null <<'PYEOF'

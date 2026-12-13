@@ -21,7 +21,7 @@ PASS=0; FAIL=0; SKIP=0
 ok(){ echo "  ✓ $1"; PASS=$((PASS+1)); }
 no(){ echo "  ✗ $1"; [ -n "${2:-}" ] && echo "      $2"; FAIL=$((FAIL+1)); }
 skip(){ echo "  - SKIP $1"; SKIP=$((SKIP+1)); }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 
 echo "── contract (stdlib) ──"
 $PYBIN "$C" contract "$EX" > "$T/c.out" 2>&1 && ok "the example loop passes every contract rule" || no "example fails its own contract" "$(cat "$T/c.out")"

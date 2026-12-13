@@ -22,7 +22,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "SKIP: launchd/POSIX PATH case"
 HAVE=""; for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$HOME/.local/bin/python3"; do
   if "$p" -c 'import sys' >/dev/null 2>&1; then HAVE="$p"; break; fi; done
 [ -n "$HAVE" ] || { echo "SKIP: no interpreter at a fallback location on this machine" >&2; exit 0; }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 for n in python3 python; do printf '#!/bin/sh\necho stub >&2\nexit 1\n' > "$T/$n"; chmod +x "$T/$n"; done
 S=hooks/claude-identity/claude-identity.sh
 
