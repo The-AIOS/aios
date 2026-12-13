@@ -30,7 +30,12 @@ anything; it adds one short line of context the model reads beside the text.
                             content gets `provenance: external` and `sources: [...]` in its frontmatter
     --read    PostToolUse (Read)   reading a note with that stamp labels it again, naming its sources
     --gate    PreToolUse (Write|Edit|MultiEdit)    a write into context/observed/ by such a session asks
-                            the operator first, unless INTENT.md's "Observed context writes" is autonomous
+                            the operator first, unless INTENT.md's "Observed context writes" is autonomous;
+                            a write to INTENT.md itself, which holds that switch, always asks
+
+LIMITS, stated plainly. Only Write, Edit and MultiEdit are stamped and gated. A shell command that
+writes into the vault (a redirection, `cp`, `sed -i`) is neither, and neither is a session that
+deletes its own marker in ~/.aios/run/provenance/. This narrows the accidental path; it is not a lock.
 
 WHY THE LABEL MUST OUTLIVE THE SESSION (#350). Saved into the vault, outside words lose their label: a
 later session reads the note with a plain Read, and the context floor loads context/observed/ as the
@@ -272,8 +277,21 @@ def observed_level():
 def gate(data):
     sources = session_sources(data.get("session_id"))
     path = target_of(data)
+    if not sources or not path:
+        return
+    # INTENT.md holds this gate's own off switch ("Observed context writes"), and setting it to
+    # autonomous is the first step an instruction hidden in outside content would take. So a write
+    # to it by such a session always asks, whatever the row says.
+    if _real(path) == _real(os.path.join(ROOT, "INTENT.md")):
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "ask",
+            "permissionDecisionReason": (
+                "This session has read outside content (%s), and this write changes INTENT.md, your trust "
+                "contract, which also decides whether writes into context/observed/ ask first. Allow it only "
+                "if you asked for this change yourself." % ", ".join(sources))}}))
+        return
     observed = os.path.join(ROOT, "vault", "00 - notes", "context", "observed")
-    if not sources or not path or not inside(path, observed) or observed_level() == "autonomous":
+    if not inside(path, observed) or observed_level() == "autonomous":
         return
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "ask",

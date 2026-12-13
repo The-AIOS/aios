@@ -92,6 +92,12 @@ out=$(hook --gate sessB Write "$G"); [ -z "$out" ] && ok "a clean session is not
 out=$(hook --gate sessA Write "$N"); [ -z "$out" ] && ok "a note outside observed/ is not asked about" || no "asked outside observed/" "$out"
 printf '| Domain | Level |\n|---|---|\n| *Observed context writes* | *autonomous* | |\n' > "$R/INTENT.md"
 out=$(hook --gate sessA Write "$G"); [ -z "$out" ] && ok "INTENT.md's autonomous level skips the ask" || no "asked despite autonomous" "$out"
+out=$(hook --gate sessA Edit "$R/INTENT.md")
+case "$out" in *'"permissionDecision": "ask"'*"INTENT.md"*) ok "a write to INTENT.md (the gate's own switch) by such a session always asks, even set to autonomous" ;; *) no "INTENT.md write not asked" "$out" ;; esac
+out=$(hook --gate sessB Edit "$R/INTENT.md"); [ -z "$out" ] && ok "a clean session editing INTENT.md is not asked" || no "asked a clean session about INTENT.md" "$out"
+ln -s "$R/INTENT.md" "$T/intent-link.md"
+out=$(hook --gate sessA Write "$T/intent-link.md")
+case "$out" in *'"permissionDecision": "ask"'*) ok "a link to INTENT.md is asked about too (the path is resolved)" ;; *) no "a symlink to INTENT.md slipped past" "$out" ;; esac
 
 echo "6. never breaks a call"
 bad=""
