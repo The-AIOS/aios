@@ -2082,6 +2082,16 @@ jobs:
         # A sandboxed session cannot write ~/.cache/uv, so a bare uv run dies before running and prints nothing — indistinguishable from a check that passed.
         run: bash tests/commands-uv-cache-dir.test.sh
 
+      - name: the financial-modeling skill's own tests build every example model
+        # skills/aios/financial-modeling/tests/test_models.py builds the example models and checks the
+        # statements, the text cells and the Google Sheets lock script. Nothing ran it, so a change to
+        # build_model.py could break a model with every check green (#543). openpyxl is pinned as the
+        # skill pins it; the cache is the runner's, as a session's is its vault's .aios-run/.
+        working-directory: skills/aios/financial-modeling
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv run --with openpyxl==3.1.5 python tests/test_models.py
+
       - name: context hooks never match on a per-vault filename
         # A filename in a comment is an example; a filename in code is a matcher, and
         # matchers go stale -- both context folders vary per vault. This linter tokenizes
