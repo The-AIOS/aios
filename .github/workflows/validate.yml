@@ -1203,6 +1203,10 @@ jobs:
         # Tool results from email, chat, docs, web and Forum, and prompts the spawn inbox typed,
         # each get one line of context saying they are not the operator's words. Never blocks.
         run: bash tests/provenance.test.sh
+
+      - name: notes saved from outside content keep their label
+        # Scratch root and marker folder: stamp, merge and stickiness, the read-back label, the floor mark and the observed/ gate (#350).
+        run: bash tests/provenance-persists.test.sh
       - name: /close-session asks before it writes the block, and says None for empty fields
         # Questions gathered before the committed block, step 8 verify-only, the --auto exception covering every observed write, one rule for empty fields — with mutated copies proving each check can fail.
         run: bash tests/close-session-order-and-fields.test.sh
