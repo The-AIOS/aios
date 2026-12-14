@@ -16,8 +16,9 @@ export HOME="$T/home"; unset CLAUDE_CONFIG_DIR; mkdir -p "$HOME/aios" "$T/bin" "
 # Claude Code keys a local registration by the PHYSICAL working directory (macOS: /var is /private/var).
 PROJ=$(cd -P "$T/proj" && pwd)
 PIN=$(python3 -c 'import json,sys; print([a for a in json.load(open(sys.argv[1]))["register"]["args"] if "@" in a[1:]][0])' "$ROOT/mcps/obsidian-mcp/connector.json")
-case "$PIN" in @mauricio.wolff/mcp-obsidian@0.8.2) ok "connector.json pins $PIN" ;; *) no "connector.json pin is '$PIN'" ;; esac
-PKG=@mauricio.wolff/mcp-obsidian
+case "$PIN" in @bitbonsai/mcpvault@0.19.0) ok "connector.json pins $PIN" ;; *) no "connector.json pin is '$PIN'" ;; esac
+PKG=@bitbonsai/mcpvault
+OLD=@mauricio.wolff/mcp-obsidian   # connector.json `replaces`: the package before the rename, last pinned at 0.8.2
 
 # The stand-in claude: `mcp remove NAME -s SCOPE` and `mcp add -s SCOPE NAME [-e K=V].. -- CMD ARGS..`.
 cat > "$T/bin/claude" <<'PY'
@@ -48,7 +49,7 @@ elif a[:2] == ["mcp", "add"]:
         if k and rest[k - 1] == "-e": kk, vv = x.split("=", 1); env[kk] = vv
     if os.environ.get("FAKE_ADD_VERSION"):   # a stand-in for an add that lands something else
         import re as _re
-        tail = [_re.sub(r"@[^@/]+$", "@" + os.environ["FAKE_ADD_VERSION"], x) if "mcp-obsidian@" in x else x for x in tail]
+        tail = [_re.sub(r"@[^@/]+$", "@" + os.environ["FAKE_ADD_VERSION"], x) if ("mcpvault@" in x or "mcp-obsidian@" in x) else x for x in tail]
     b, f = box(scope); b[name] = {"type": "stdio", "command": tail[0], "args": tail[1:], "env": env}
 else:
     sys.exit(2)
@@ -81,9 +82,9 @@ cmp -s "$T/before" "$HOME/.claude.json" && [ ! -e "$HOME/claude-calls.log" ] && 
 case "$out" in *"pin   user  was: latest"*"pin   local ($PROJ)  was: no version"*) ok "the check lists both floating registrations" ;; *) no "check output: $out" ;; esac
 out=$(run --apply); rc=$?
 [ "$rc" = 0 ] && ok "--apply exits 0" || no "--apply rc=$rc: $out"
-[ "$(reg user)" = '["npx", "-y", "'$PKG'@0.8.2", "/Users/x/my vault", "OBS_KEY=s3cret"]' ] && ok "user: pinned, '-y', the path with a space and the env value kept" || no "user after: $(reg user)"
-[ "$(reg local "$PROJ")" = '["npx", "'$PKG'@0.8.2", "/Users/x/aios/vault"]' ] && ok "local scope: pinned in the same project, no '-y' added" || no "local after: $(reg local "$PROJ")"
-case "$out" in *"Obsidian connector pinned to 0.8.2 (was: latest)"*) ok "it says what it did in one line" ;; *) no "no report line: $out" ;; esac
+[ "$(reg user)" = '["npx", "-y", "'$PKG'@0.19.0", "/Users/x/my vault", "OBS_KEY=s3cret"]' ] && ok "user: pinned, '-y', the path with a space and the env value kept" || no "user after: $(reg user)"
+[ "$(reg local "$PROJ")" = '["npx", "'$PKG'@0.19.0", "/Users/x/aios/vault"]' ] && ok "local scope: pinned in the same project, no '-y' added" || no "local after: $(reg local "$PROJ")"
+case "$out" in *"Obsidian connector pinned to 0.19.0 (was: latest)"*) ok "it says what it did in one line" ;; *) no "no report line: $out" ;; esac
 python3 -c 'import json,os; assert json.load(open(os.path.join(os.environ["HOME"],".claude.json")))["other"]==1' && ok "the rest of ~/.claude.json is kept" || no "other keys lost"
 case "$(run)" in *"= keep user"*"= keep local"*) ok "run again: both kept, nothing to do" ;; *) no "not idempotent: $(run)" ;; esac
 out=$(run --apply); [ "$(grep -c . "$HOME/claude-calls.log")" = 4 ] && ok "a second --apply calls claude for nothing" || no "a second --apply re-registered again"
@@ -91,10 +92,10 @@ out=$(run --apply); [ "$(grep -c . "$HOME/claude-calls.log")" = 4 ] && ok "a sec
 echo "── 2. pinned by the operator to another version: left alone, reported ──"
 fixture '["-y","'$PKG'@0.7.0","/v"]' ''
 out=$(run --apply)
-case "$out" in *"! own  user  kept your own install of $PKG (0.7.0); the framework pins 0.8.2"*) ok "a version the operator chose is reported in one line" ;; *) no "own version: $out" ;; esac
+case "$out" in *"! own  user  kept your own install of $PKG (0.7.0); the framework pins 0.19.0"*) ok "a version the operator chose is reported in one line" ;; *) no "own version: $out" ;; esac
 [ ! -e "$HOME/claude-calls.log" ] && [ "$(reg user)" = '["npx", "-y", "'$PKG'@0.7.0", "/v", "OBS_KEY=s3cret"]' ] && ok "and left exactly as it was" || no "an own version was changed"
 out=$(run --apply --from 0.7.0)
-[ "$(reg user)" = '["npx", "-y", "'$PKG'@0.8.2", "/v", "OBS_KEY=s3cret"]' ] && ok "--from 0.7.0 (a pin bump) moves that version too" || no "--from: $(reg user)"
+[ "$(reg user)" = '["npx", "-y", "'$PKG'@0.19.0", "/v", "OBS_KEY=s3cret"]' ] && ok "--from 0.7.0 (a pin bump) moves that version too" || no "--from: $(reg user)"
 
 echo "── 2b. a Windows registration wrapped in cmd /c: pinned like the plain form, the wrapper kept ──"
 python3 - "$PKG" <<'PY'
@@ -105,7 +106,7 @@ PY
 rm -f "$HOME/claude-calls.log"
 case "$(run)" in *"pin   user  was: latest"*) ok "cmd /c npx …@latest: read as floating (not 'not the package')" ;; *) no "cmd /c form: $(run)" ;; esac
 out=$(run --apply); rc=$?
-[ "$rc" = 0 ] && [ "$(reg user)" = '["cmd", "/c", "npx", "-y", "'$PKG'@0.8.2", "C:\\Users\\x\\aios\\vault"]' ] && ok "pinned, with cmd /c and every other argument kept" || no "cmd /c after: rc=$rc $(reg user) $out"
+[ "$rc" = 0 ] && [ "$(reg user)" = '["cmd", "/c", "npx", "-y", "'$PKG'@0.19.0", "C:\\Users\\x\\aios\\vault"]' ] && ok "pinned, with cmd /c and every other argument kept" || no "cmd /c after: rc=$rc $(reg user) $out"
 case "$(run)" in *"= keep user"*) ok "and then kept" ;; *) no "cmd /c not kept after pinning: $(run)" ;; esac
 python3 - <<'PY'
 import json,os
@@ -140,8 +141,44 @@ esc=$(printf '\033'); case "$out" in *"$esc"*) no "a control character (ESC) rea
 case "$out" in *"Error: OBS_KEY=<redacted>"*) ok "control: the error text is still there, only its secrets are gone" ;; *) no "the error text vanished: $out" ;; esac
 
 echo "── 5. the canonical files register the pin, never @latest ──"
-hits=$(grep -rln 'mcp-obsidian@latest' "$ROOT" --include='*.md' --include='*.json' --include='*.sh' 2>/dev/null | grep -v -e '/CHANGELOG.md$' -e '/tests/' || true)
-[ -z "$hits" ] && ok "no canonical file registers mcp-obsidian@latest" || no "still @latest in: $hits"
+hits=$(grep -rlnE 'mcp-obsidian@latest|mcpvault@latest' "$ROOT" --include='*.md' --include='*.json' --include='*.sh' 2>/dev/null | grep -v -e '/CHANGELOG.md$' -e '/tests/' || true)
+[ -z "$hits" ] && ok "no canonical file registers the connector @latest" || no "still @latest in: $hits"
+
+echo "── 5b. a registration on the package before the rename moves to the new pin (connector.json replaces) ──"
+fixture '["-y","'$OLD'@0.8.2","/Users/x/my vault"]' '["'$OLD'@latest","/Users/x/aios/vault"]'
+cp "$HOME/.claude.json" "$T/before"; out=$(run)
+cmp -s "$T/before" "$HOME/.claude.json" && [ ! -e "$HOME/claude-calls.log" ] && ok "a check changes nothing and calls nothing" || no "the check changed something"
+case "$out" in *"pin   user  was: $OLD@0.8.2"*"  old: npx -y $OLD@0.8.2 '/Users/x/my vault'"*"  new: npx -y $PKG@0.19.0 '/Users/x/my vault'"*"pin   local ($PROJ)  was: $OLD@latest"*"  old: npx $OLD@latest /Users/x/aios/vault"*"  new: npx $PKG@0.19.0 /Users/x/aios/vault"*) ok "the check names the old package and shows the old and the new command, both scopes" ;; *) no "rename check output: $out" ;; esac
+case "$out" in *s3cret*) no "an environment value was shown" ;; *) ok "the commands shown carry no environment value" ;; esac
+out=$(run --apply); rc=$?
+[ "$rc" = 0 ] && ok "--apply exits 0" || no "--apply rc=$rc: $out"
+[ "$(reg user)" = '["npx", "-y", "'$PKG'@0.19.0", "/Users/x/my vault", "OBS_KEY=s3cret"]' ] && ok "user: moved to the new package's pin, '-y', the path with a space and the env value kept" || no "user after: $(reg user)"
+[ "$(reg local "$PROJ")" = '["npx", "'$PKG'@0.19.0", "/Users/x/aios/vault"]' ] && ok "local scope: moved in the same project" || no "local after: $(reg local "$PROJ")"
+case "$out" in *"Obsidian connector moved to $PKG@0.19.0 (was: $OLD@0.8.2) in user"*) ok "it says what it did in one line" ;; *) no "no move line: $out" ;; esac
+case "$(run)" in *"= keep user"*"= keep local"*) ok "run again: both kept, nothing to do" ;; *) no "not idempotent after a move: $(run)" ;; esac
+fixture '["-y","'$OLD'","/v"]' ''
+case "$(run)" in *"pin   user  was: $OLD@no version"*) ok "the old package with no version floats, so it moves" ;; *) no "old, no version: $(run)" ;; esac
+fixture '["-y","'$OLD'@0.7.0","/v"]' ''
+out=$(run --apply)
+case "$out" in *"! own  user  kept your own install of $OLD (0.7.0); the framework pins $PKG@0.19.0"*) ok "the old package at a version the operator chose: reported in one line" ;; *) no "old own version: $out" ;; esac
+[ ! -e "$HOME/claude-calls.log" ] && [ "$(reg user)" = '["npx", "-y", "'$OLD'@0.7.0", "/v", "OBS_KEY=s3cret"]' ] && ok "and left exactly as it was" || no "an own old version was changed"
+fixture '["-y","'$OLD'@git+https://x-access-token:'$TOK'@github.com/me/fork.git","/v"]' ''
+out=$(run --apply)
+case "$out" in *"! own  user  kept your own install of $OLD"*) case "$out" in *ghp_*|*x-access-token:*) no "an old-package fork's URL credential was printed: $out" ;; *) ok "the old package from a fork whose URL carries a token: kept, the token not printed" ;; esac ;; *) no "old token fork: $out" ;; esac
+python3 - "$OLD" <<'PY'
+import json,os,sys
+d={"mcpServers":{"obsidian":{"type":"stdio","command":"cmd","args":["/c","npx","-y",sys.argv[1]+"@0.8.2","C:\\Users\\x\\aios\\vault"],"env":{}}}}
+json.dump(d,open(os.path.join(os.environ["HOME"],".claude.json"),"w"))
+PY
+rm -f "$HOME/claude-calls.log"; out=$(run --apply); rc=$?
+[ "$rc" = 0 ] && [ "$(reg user)" = '["cmd", "/c", "npx", "-y", "'$PKG'@0.19.0", "C:\\Users\\x\\aios\\vault"]' ] && ok "cmd /c npx on the old package: moved, the wrapper kept" || no "cmd /c rename: rc=$rc $(reg user) $out"
+fixture '["-y","'$OLD'@0.8.2","/v"]' ''
+out=$(FAKE_ADD_VERSION=9.9.9 run --apply); rc=$?
+[ "$rc" = 1 ] && case "$out" in *"read-back does not show"*) true ;; *) false ;; esac && ok "a move whose read-back is wrong: exit 1, no 'moved' claim" || no "a wrong read-back after a move passed: rc=$rc $out"
+F0="$T/fw0"; mkdir -p "$F0/mcps/obsidian-mcp"
+printf '{"id":"obsidian","register":{"command":"npx","args":["-y","%s@0.19.0","{framework}/vault"]}}' "$PKG" > "$F0/mcps/obsidian-mcp/connector.json"
+fixture '["-y","'$OLD'@0.8.2","/v"]' ''
+case "$(python3 "$H" obsidian --framework "$F0" --vault "$HOME/aios")" in *"! other user  not recognised as $PKG"*) ok "control: without replaces, the old package is not recognised and nothing moves" ;; *) no "control without replaces: $(python3 "$H" obsidian --framework "$F0" --vault "$HOME/aios")" ;; esac
 
 echo "── 6. /aios:update Step 6.86's block, as written: finds each pinned connector, writes nothing ──"
 BLK=$(awk '/^### 6\.86/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$ROOT/plugins/aios/commands/update.md")
@@ -154,6 +191,11 @@ for sh in bash zsh; do
   case "$out" in "obsidian: pin   user  was: latest") ok "$sh: the step names obsidian's floating registration, and only it" ;; *) no "$sh: step printed: $out" ;; esac
 done
 cmp -s "$T/before" "$HOME/.claude.json" && [ ! -e "$HOME/claude-calls.log" ] && ok "the step itself changes nothing" || no "the read-only step wrote something"
+fixture '["-y","'$OLD'@0.8.2","/v"]' ''
+out=$(bash -c "$BLK" 2>&1 | grep -v ': none$')
+[ "$out" = "obsidian: pin   user  was: $OLD@0.8.2
+obsidian:   old: npx -y $OLD@0.8.2 /v
+obsidian:   new: npx -y $PKG@0.19.0 /v" ] && ok "the step names a registration on the old package, with the old and the new command" || no "step with the old package printed: $out"
 
 echo "── 7. a pin is an exact x.y.z: @0.8 and @1.x float (#455) ──"
 for v in 0.8 1.x; do
@@ -232,7 +274,7 @@ FG="$T/fwg"; mkdir -p "$FG/mcps/google-workspace-mcp"
 printf '{"id":"google-workspace","register":{"command":"uvx","args":["--from","workspace-mcp==2.8.*","workspace-mcp"]}}' > "$FG/mcps/google-workspace-mcp/connector.json"
 out=$(python3 "$H" google-workspace --framework "$FG" --vault "$HOME/aios" 2>&1); rc=$?
 [ "$rc" != 0 ] && case "$out" in *"pins no exact version"*) true ;; *) false ;; esac && ok "connector.json on ==2.8.* is refused as a pin" || no "==2.8.* accepted: rc=$rc $out"
-fixture '["-y","'$PKG'@0.8.2","/v"]' ''; gw '["workspace-mcp","--single-user"]'
+fixture '["-y","'$PKG'@0.19.0","/v"]' ''; gw '["workspace-mcp","--single-user"]'
 out=$(bash -c "$BLK" 2>&1 | grep -v ': none$')
 case "$out" in "google-workspace: pin   user  was: no version") ok "Step 6.86 finds a floating uvx registration too" ;; *) no "Step 6.86 with uvx printed: $out" ;; esac
 
