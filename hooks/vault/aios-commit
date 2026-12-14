@@ -636,7 +636,9 @@ if [ ${#PATHS[@]} -gt 0 ]; then
     _passes=$((_passes+1))
     [ "$_resynced" -gt 0 ] || _resynced=${#OURS[@]}
     # The same process may hold index.lock right now: a failed reset spends its pass, then waits.
-    git reset -q -- "${OURS[@]}" >/dev/null 2>&1 || sleep 1
+    # Literal pathspecs, as in reconcile_diverged: a name with brackets is that name, not a
+    # pattern that also resets another file's entry.
+    GIT_LITERAL_PATHSPECS=1 git reset -q -- "${OURS[@]}" >/dev/null 2>&1 || sleep 1
   done
   if [ "$_resynced" -gt 0 ] && [ ${#STALE[@]} -eq 0 ]; then
     echo "aios-commit: another git process overwrote the index during the sync; re-synced $_resynced committed path(s) to HEAD." >&2

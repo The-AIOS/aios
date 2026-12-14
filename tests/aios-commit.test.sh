@@ -533,6 +533,18 @@ OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_NOOP_ADD=u SHIM_LOG="$SHIM/log" "$AC" 
   || no "the repair reset an index entry this commit did not write" "$OUT"
 rm -rf "$R" "$SHIM"
 
+# As a pathspec, `n[1].md` is also a pattern that matches `n1.md`. The repair must reset the note
+# with brackets in its name and leave the other file's staged entry alone.
+echo "── aios-commit: the repair reads a bracketed name as that name, not as a pattern ──"
+R=$(newrepo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+( cd "$R"; echo b > 'n[1].md'; echo o > n1.md; git add -A; git commit -qm init
+  echo b2 > 'n[1].md'; echo staged > n1.md; git add n1.md; echo o > n1.md )   # n1.md: another actor's staged edit, disk == HEAD
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT='n[1].md' SHIM_CLOBBER_AT='n[1].md' "$AC" --no-push -m "edit" -- 'n[1].md' 2>&1 )
+( cd "$R"; [ "$(git show ':n[1].md')" = b2 ] && [ "$(git show 'HEAD:n[1].md')" = b2 ] && [ "$(git show :n1.md)" = staged ] ) \
+  && ok "the bracketed note is re-synced; n1.md keeps its staged entry" \
+  || no "the repair's reset read a bracketed name as a pattern and reset another file" "$OUT"
+rm -rf "$R" "$SHIM"
+
 echo ""
 echo "── RESULT: $PASS passed, $FAIL failed  (bash $BASH_VERSION) ──"
 [ "$FAIL" = "0" ] || exit 1
