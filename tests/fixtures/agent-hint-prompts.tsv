@@ -35,3 +35,7 @@ proposal-writer	prepara una propuesta comercial y la cotización para el cliente
 lead-generator	encuentra clientes potenciales para nuestro producto en Monterrey
 crm-updater	pon al día el embudo de ventas con lo que cerramos esta semana
 -	gracias, eso es todo por hoy, nos vemos mañana temprano
+-	list every cron job and flag the ones that miss the cache on every single fire
+-	which scheduled task fires more often than once an hour
+-	add a test that checks the webhook fires twice
+crisis-mode	everything is on fire today, the client is furious and the launch broke
