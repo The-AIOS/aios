@@ -160,7 +160,7 @@ fixture '["-y","'$OLD'","/v"]' ''
 case "$(run)" in *"pin   user  was: $OLD@no version"*) ok "the old package with no version floats, so it moves" ;; *) no "old, no version: $(run)" ;; esac
 fixture '["-y","'$OLD'@0.7.0","/v"]' ''
 out=$(run --apply)
-case "$out" in *"! own  user  kept your own install of $OLD (0.7.0); the framework pins $PKG@0.19.0"*) ok "the old package at a version the operator chose: reported in one line" ;; *) no "old own version: $out" ;; esac
+case "$out" in *"! own  user  kept your own install of $OLD (0.7.0); that package was renamed to $PKG and gets no further releases; the framework pins $PKG@0.19.0"*) ok "the old package at a version the operator chose: reported in one line" ;; *) no "old own version: $out" ;; esac
 [ ! -e "$HOME/claude-calls.log" ] && [ "$(reg user)" = '["npx", "-y", "'$OLD'@0.7.0", "/v", "OBS_KEY=s3cret"]' ] && ok "and left exactly as it was" || no "an own old version was changed"
 fixture '["-y","'$OLD'@git+https://x-access-token:'$TOK'@github.com/me/fork.git","/v"]' ''
 out=$(run --apply)

@@ -21,7 +21,8 @@ the operator's: reported, never rewritten.
 Lines:  `pin   <scope> ...  was: latest`  (floating; --apply moves it)
         `pin   <scope> ...  was: <old pkg>@<v>`, then `  old: <command>` and `  new: <command>` (a renamed package)
         `= keep <scope>  already <pkg>@<version>`
-        `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>`
+        `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>` (for a renamed
+        package, the line also names the package it was renamed to)
         `! other <scope>  not recognised as <pkg>: left as it is`
         `none` when no registration of that name exists (nothing to do; setup registers it).
 
@@ -328,7 +329,8 @@ def main(argv):
             print("= keep %s  already %s@%s" % (where(scope, proj), pkg, pin))
         elif kind == "own" and moved(v, replaced):
             old, ov = moved(v, replaced)
-            print("! own  %s  kept your own install of %s (%s); the framework pins %s@%s" % (where(scope, proj), old, redact(ov, 120), pkg, pin))
+            print("! own  %s  kept your own install of %s (%s); that package was renamed to %s and gets no further releases; "
+                  "the framework pins %s@%s" % (where(scope, proj), old, redact(ov, 120), pkg, pkg, pin))
         elif kind == "own":
             print("! own  %s  kept your own install of %s (%s); the framework pins %s" % (where(scope, proj), pkg, redact(v, 120), pin))
         else:
