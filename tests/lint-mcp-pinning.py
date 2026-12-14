@@ -83,6 +83,21 @@ KNOWN_UNPINNED = {
     "@_davideast/stitch-mcp",
 }
 
+# Packages the framework has moved off, each with the one that replaced it. Pinned or not, an
+# invocation of one fails: a pin proves which version runs, and here the answer must be "none".
+# The connector's own connector.json names the old package under `replaces`, which is how
+# /aios:update moves an existing registration; that key is data, never an invocation, so it is
+# not read here. An entry leaves this list only when no supported install can still hold it.
+RETIRED = {
+    "@mauricio.wolff/mcp-obsidian": "@bitbonsai/mcpvault",
+}
+
+
+def npm_name(spec: str) -> str:
+    """`@scope/pkg@1.2.3` → `@scope/pkg`; `pkg@latest` → `pkg`."""
+    return spec[0] + spec[1:].split("@")[0] if spec.startswith("@") else spec.split("@")[0]
+
+
 # Prose mentions the word without invoking anything — "npx-based MCPs need it".
 #
 # `--help` USED TO BE ON THIS LIST, and it was the wrong call: `npx -y pkg --help` and
@@ -111,6 +126,10 @@ def scan_connectors() -> None:
             continue
         pkgs = [a for a in args if not a.startswith("-") and "{" not in a and not a.startswith("/")]
         pkg = pkgs[0] if pkgs else ""
+        if cmd == "npx" and npm_name(pkg) in RETIRED:
+            FAIL.append(f"{rel}: register runs `{pkg}`, a package the framework moved off; "
+                        f"register {RETIRED[npm_name(pkg)]} at its pinned version")
+            continue
         if cmd == "uvx" and "--from" in args:
             pkg = args[args.index("--from") + 1] if args.index("--from") + 1 < len(args) else ""
         pinned = PINNED_NPX.search(pkg.lstrip("@")) if cmd == "npx" else PINNED_UVX.search(pkg)
@@ -149,6 +168,10 @@ def scan_invocations() -> None:
                 pkg = m.group("pkg")
                 # a local path or a flag is not a registry package
                 if pkg.startswith((".", "/", "-")) or pkg in {"python3", "python", "node"}:
+                    continue
+                if tool == "npx" and npm_name(pkg) in RETIRED:
+                    FAIL.append(f"{rel}:{n} — npx runs {pkg}, a package the framework moved off: "
+                                f"use {RETIRED[npm_name(pkg)]} at the version connector.json pins")
                     continue
                 if not pinned.search(line):
                     bare = pkg.split("@latest")[0].rstrip("@")

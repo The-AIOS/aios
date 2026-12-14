@@ -10,10 +10,13 @@
     "command": "npx",
     "args": [
       "-y",
-      "@mauricio.wolff/mcp-obsidian@0.8.2",
+      "@bitbonsai/mcpvault@0.19.0",
       "{framework}/vault"
     ],
     "env": {}
+  },
+  "replaces": {
+    "@mauricio.wolff/mcp-obsidian": "0.8.2"
   },
   "docs": "README.md"
 }
