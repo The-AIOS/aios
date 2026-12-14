@@ -932,12 +932,23 @@ The tracker-diff (`stored..HEAD`, Step 2) is an optimization that assumes the st
 # "…/custom: name". Anchoring the drop on "^Only in $HOME/aios" sidesteps the
 # whole slash-vs-colon problem — it filters by SIDE, not by token.
 #
+# ⚠️ The CLONE's prefix decides first. The clone lives at
+# ~/aios/.aios-run/update-check, INSIDE the vault, so a clone-side line
+# ("Only in $HOME/aios/.aios-run/update-check/…") starts with the vault's path
+# too. A drop keyed on the vault prefix alone also drops every line saying a
+# framework file is MISSING from the vault, and the reconcile reports clean over
+# exactly the gap it exists to catch (#568). So each line is classified once: a
+# clone-side line is kept, a vault-side line is dropped, anything else passes on.
+# `awk` reads both paths from the environment (ENVIRON), never from `-v`, which
+# would expand backslashes in them; `index(…)==1` is a fixed-string prefix test,
+# for the same reason the earlier `grep -F` was.
+#
 # ⚠️ AND IT TAKES TWO PATTERNS, not one. GNU diffutils quotes a path containing a
 # space — `Only in '/…/vault/00 - notes': name` — and every vault path contains
 # one by design (`00 - notes`, `01 - calendar`). BSD diff on macOS does not quote,
 # so a single unquoted pattern works on the authoring machine and drops nothing on
-# Git for Windows, which ships GNU diffutils. Two `grep -vF` passes cover both
-# forms; fixed-string, because `$VAULT` is an interpolated path and a `-E` pattern
+# Git for Windows, which ships GNU diffutils. The side test checks both forms for
+# each side; fixed-string, because `$VAULT` is an interpolated path and a regex
 # would read any `.` in a username as a wildcard. Reported with #141.
 VAULT="$HOME/aios"; CLONE="$HOME/aios/.aios-run/update-check"
 
@@ -1099,8 +1110,7 @@ done
     else diff -rq "${SCR[@]}" "$VAULT/vault/.obsidian" "$CLONE/vault/.obsidian" 2>/dev/null; fi
   fi
 } \
-  | grep -vF "Only in $VAULT" \
-  | grep -vF "Only in '$VAULT" \
+  | C="$CLONE" V="$VAULT" awk 'BEGIN{c="Only in " ENVIRON["C"]; cq="Only in \047" ENVIRON["C"]; v="Only in " ENVIRON["V"]; vq="Only in \047" ENVIRON["V"]} index($0,c)==1 || index($0,cq)==1 {print; next} index($0,v)==1 || index($0,vq)==1 {next} {print}' \
   | grep -vE "/custom(/|: )" \
   | grep -vE "(/|: )(\.venv|__pycache__|node_modules|auth|\.DS_Store)(/|$)" \
   | grep -vE "\.(log|pyc)$|(/|: )[^/ ']*oauth[^/ ']*\.json( |'|$)|\.egg-info(/|: | |'|$)|\.session( |'|$)" \
@@ -1137,7 +1147,7 @@ For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a 
 - Sync any recovered command file to the plugin pipeline (marketplace + cache).
 - **Report it loudly** — this drift means the tracker was lying; name the files recovered so the operator knows a gap self-healed.
 
-CRLF-normalize when comparing file *contents* (`LC_ALL=C tr -d '\r'`) per the § Backup-on-divergence CRLF note. **Vault-side `Only in` lines are dropped wholesale** — operator extensions (`custom/`), company namespaces (`<company>/`), and runtime (`.venv/`, `__pycache__/`, `*.log`, OAuth/auth caches, `.session`) live only in the vault, are never in canonical, and are never framework-drift-to-pull. (An upstream *deletion* — a file the vault has that canonical removed — is handled by Step 3.4 — removed when you never edited it, asked about once when you did — not here.) Filtering by **side** (`^Only in $VAULT`), not by token, is what makes this robust — `diff` writes `Only in DIR: name` with a colon, so token patterns like `custom/` silently miss `…/custom: name`.
+CRLF-normalize when comparing file *contents* (`LC_ALL=C tr -d '\r'`) per the § Backup-on-divergence CRLF note. **Vault-side `Only in` lines are dropped wholesale** — operator extensions (`custom/`), company namespaces (`<company>/`), and runtime (`.venv/`, `__pycache__/`, `*.log`, OAuth/auth caches, `.session`) live only in the vault, are never in canonical, and are never framework-drift-to-pull. (An upstream *deletion* — a file the vault has that canonical removed — is handled by Step 3.4 — removed when you never edited it, asked about once when you did — not here.) Filtering by **side**, not by token, is what makes this robust — `diff` writes `Only in DIR: name` with a colon, so token patterns like `custom/` silently miss `…/custom: name`. The clone's prefix is tested **first**: the clone lives inside the vault (`~/aios/.aios-run/update-check`), so a line about a file missing from the vault also starts with the vault's path, and a drop by the vault prefix alone hides it (#568).
 
 ### 6.8. Run-folder trust: read-only, said once, never written
 
