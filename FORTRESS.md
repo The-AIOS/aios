@@ -315,7 +315,24 @@ Nothing needs reloading: `sshd` starts per connection, so the next login reads t
 ssh -i ~/.ssh/agent_fortress <agent_username>@<mini_local_ip>
 ```
 
-**If you reach the mini through Tailscale SSH instead.** Tailscale SSH (`tailscale up --ssh`, Layer 6) is a different server: Tailscale authenticates the connection with your tailnet identity and its access rules, not with `~/.ssh/authorized_keys` ([Tailscale SSH](https://tailscale.com/kb/1193/ssh)). On macOS only the open-source `tailscaled` can be a Tailscale SSH server, not the App Store or standalone app ([three ways to run Tailscale on macOS](https://tailscale.com/kb/1065/macos-variants)). If you skipped the key above, the settings in this layer leave macOS's own `sshd` with no way in, so Tailscale SSH is the only door. That is an acceptable result, but the test above then fails, and that failure is expected. Test the door you actually use, from the main, by the mini's Tailscale name and without `-i`:
+**If you reach the mini through Tailscale SSH instead.** Tailscale SSH (`tailscale up --ssh`, Layer 6) is a different server: Tailscale authenticates the connection with your tailnet identity and its access rules, not with `~/.ssh/authorized_keys` ([Tailscale SSH](https://tailscale.com/kb/1193/ssh)). On macOS only the open-source `tailscaled` can be a Tailscale SSH server, not the App Store or standalone app ([three ways to run Tailscale on macOS](https://tailscale.com/kb/1065/macos-variants)). If you skipped the key above, the settings in this layer leave macOS's own `sshd` with no way in, so Tailscale SSH is the only door.
+
+**This layer's `sshd` settings do not guard that door.** `PermitRootLogin no`, `AllowUsers` and `authorized_keys` belong to macOS's own `sshd`. Tailscale authorizes a Tailscale SSH connection by the `ssh` rules in your tailnet policy file, and does not ask the client for further proof ([Tailscale SSH](https://tailscale.com/kb/1193/ssh)). So who may log in to the mini, and as which account, is decided there. A new tailnet starts with a rule that lets every member log in to their own devices as any non-root user or as `root`, and editing the `ssh` section replaces it. Replace it with a rule limited to the agent account, with the mini as its destination. For example, with the mini tagged `tag:mini`:
+
+```json
+"ssh": [
+  {
+    "action": "check",
+    "src":    ["<your-tailnet-user>"],
+    "dst":    ["tag:mini"],
+    "users":  ["<agent_username>"]
+  }
+]
+```
+
+Put neither `root` nor `autogroup:nonroot` in `users`: with a tag as `dst`, `autogroup:nonroot` lets everyone in `src` log in as any non-root account on the mini. `check` makes you sign in again with your identity provider every so often (12 hours unless you set `checkPeriod`); `accept` does not. `users` must name an account that already exists on the mini: Tailscale does not create it. A tag must be defined in the policy's `tagOwners` before you use it, and the mini must carry it (on a mini already logged in, for example `sudo tailscale up --ssh --advertise-tags=tag:mini --force-reauth`). Tagging a device removes its user-based ownership ([tags](https://tailscale.com/kb/1068/tags)). Rule syntax: [policy file syntax](https://tailscale.com/kb/1337/policy-syntax).
+
+With that rule in place, an `sshd` with no way in is an acceptable result. The key test above then fails, and that failure is expected. Test the door you actually use, from the main, by the mini's Tailscale name and without `-i`. This checks the account the rule allows:
 
 ```bash
 ssh <agent_username>@<mini_tailscale_name>
