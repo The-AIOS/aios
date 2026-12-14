@@ -121,7 +121,7 @@ grep -q 'duplicates/skills-root-{name}/' "$SPEC" && grep -q 'duplicates/skills-c
 # 3. reconcile filters, extracted from Step 6.5 and fed synthetic lines
 # ---------------------------------------------------------------------------
 VAULT="$TMP/vault"; CLONE="$TMP/clone"
-FILTERS=$(awk '/^  \| grep -vF "Only in \$VAULT"/{f=1} f{print} f&&/\|\| true/{exit}' "$SPEC" | sed -E 's/ *\\$//; s/ *\|\| true.*$//' | tr '\n' ' ')
+FILTERS=$(awk '/^  \| C="\$CLONE" V="\$VAULT" awk /{f=1} f{print} f&&/\|\| true/{exit}' "$SPEC" | sed -E 's/ *\\$//; s/ *\|\| true.*$//' | tr '\n' ' ')
 [ -n "$FILTERS" ] && ok "3-. filter chain extracted from Step 6.5" || no "3-. could not extract the filter chain"
 through(){ printf '%s\n' "$1" | eval "cat $FILTERS"; }
 must_pass(){ [ -n "$(through "$1")" ] && ok "3p. survives the filters: $2" || no "3p. WRONGLY dropped: $2" "$1"; }
@@ -139,6 +139,15 @@ must_pass "Files '$VAULT/skills/anthropic/doc-coauthoring/SKILL.md' and '$CLONE/
 must_pass "Only in '$CLONE/mcps/google-workspace-mcp': oauth.json.template" "the OAuth template, GNU-quoted"
 must_drop "Files '$VAULT/mcps/google-workspace-mcp/oauth.json' and '$CLONE/mcps/google-workspace-mcp/oauth.json' differ" "a real oauth.json, GNU-quoted"
 must_drop "Files '$VAULT/.claude-plugin/marketplace.json' and '$CLONE/.claude-plugin/marketplace.json' differ" "marketplace.json, GNU-quoted"
+# The clone where Step 1 puts it, inside the vault: its lines start with the vault's path too (#568)
+CLONE="$VAULT/.aios-run/update-check"
+must_pass "Only in $CLONE/skills/aios/one: SKILL.md" "a bundled file missing from the vault, clone inside the vault"
+must_pass "Only in '$CLONE/skills/aios/with space': SKILL.md" "the same, GNU-quoted"
+must_pass "Only in $CLONE: README.md" "a root doc missing from the vault, clone inside the vault"
+must_drop "Only in $VAULT/agents: custom" "a vault-side extra, clone inside the vault"
+must_drop "Only in '$VAULT/vault/00 - notes': mine.md" "a vault-side extra, GNU-quoted, clone inside the vault"
+must_drop "Only in $CLONE/mcps: foo.egg-info" "an egg-info build dir, clone inside the vault"
+CLONE="$TMP/clone"
 # the OLD bare-substring chain, transcribed, drops the skill — so 3p is not vacuous
 old_through(){ printf '%s\n' "$1" | grep -vE "\.(log|pyc)$|oauth|egg-info|\.session$"; }
 [ -z "$(old_through "Files $VAULT/skills/anthropic/doc-coauthoring/SKILL.md and $CLONE/skills/anthropic/doc-coauthoring/SKILL.md differ")" ] \
