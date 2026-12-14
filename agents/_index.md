@@ -158,7 +158,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | [[onboarding-aios]] | Standing AIOS orientation companion — knows the org/repo/CHEATSHEET/FORTRESS/USER.md map, self-update loop, semantic invocation for "lost" moments | I'm lost, where do I start, what is this, how does this work, what should I try next, what am I missing, onboarding, getting started, day N, compound effect, AIOS guide | on-demand (anytime) |
 | [[aios-feedback]] | Operator-side twin of bug-triager — turns an observation about AIOS into ONE scrubbed, de-duplicated GitHub issue on the right repo; files only after an explicit yes | report a bug, file an issue, this is broken, papercut, upstream, feature request, reportar, abrir un issue, esto no funciona | on-demand |
 | [[decision-journaler]] | Proactive Decision Journal — inversion + pre-mortem + tradeoff scoring | decision, deciding, dilemma, weighing, pre-mortem | on-demand |
-| [[crisis-mode]] | Heavy-day emergency handler — stabilize, triage, sequence response, route to specialist, bridge to growth-companion when stable | emergency, crisis, urgent, panic, fire, breach, lawsuit, threat | on-demand |
+| [[crisis-mode]] | Heavy-day emergency handler — stabilize, triage, sequence response, route to specialist, bridge to growth-companion when stable | emergency, crisis, urgent, panic, on fire, breach, lawsuit, threat | on-demand |
 
 ---
 
