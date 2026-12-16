@@ -225,6 +225,9 @@ function Invoke-ClaudeWithRespawn {
     )
     $env:CLAUDE_AGENT_NAME = $Name
     $env:CLAUDE_RESPAWN_CAPABLE = '1'
+    # The spawn preamble's path, read ONCE and cleared (#581): the primary session's function runs
+    # through here too, and a shell that inherited the variable would hand a worker's preamble on.
+    $pre = $env:CLAUDE_SPAWN_PREAMBLE; $env:CLAUDE_SPAWN_PREAMBLE = $null
     # A spawned worker is an INDEPENDENT named session, not a sub-agent child. Clear any
     # inherited CLAUDE_CODE_CHILD_SESSION marker (which turns off transcript saving AND the
     # session-registry entry that AIOS Glass's Running card reads) and force persistence, so
@@ -306,10 +309,12 @@ function Invoke-ClaudeWithRespawn {
                 if ($d -and -not $seen.ContainsKey($d)) { $seen[$d] = $true; $addDirArgs += @('--add-dir', $d) }
             }
             # The spawn preamble (#581): its own file, passed into the system prompt, so the first
-            # message is the task alone. Unset or missing -> no flag (a session spawn did not start).
+            # message is the task alone. Unset, missing or a link (a reparse point) -> no flag, as in
+            # install-wrappers.sh. Read once and cleared (see $pre above the loop).
             $preambleArgs = @()
-            if ($env:CLAUDE_SPAWN_PREAMBLE -and (Test-Path -LiteralPath $env:CLAUDE_SPAWN_PREAMBLE -PathType Leaf)) {
-                $preambleArgs = @('--append-system-prompt-file', $env:CLAUDE_SPAWN_PREAMBLE)
+            if ($pre -and (Test-Path -LiteralPath $pre -PathType Leaf) -and
+                -not ((Get-Item -LiteralPath $pre -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $preambleArgs = @('--append-system-prompt-file', $pre)
             }
             $claudeArgs = @() + $modelArgs + $effortArgs + $advisorArgs + $addDirArgs + $resumeArgs + $preambleArgs + @('--remote-control', '--name', $Name)
             if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
@@ -624,7 +629,9 @@ function spawn {
 
     $handoff = New-AiosHandoffDir -Base $env:TEMP
     $taskFile = Join-Path $handoff "aios-spawn-task-$Name.md"
-    $preambleFile = Join-Path $handoff "aios-spawn-preamble-$Name.md"
+    # In %TEMP% itself (per-user), never in the handoff folder, which is granted with --add-dir: a
+    # worker's edit to a file there would become its own system prompt on the next respawn.
+    $preambleFile = Join-Path $env:TEMP "aios-spawn-preamble-$Name.md"
     Set-Content -Path $preambleFile -Value $taskPreamble -Encoding UTF8
     Set-Content -Path $taskFile -Value $Task -Encoding UTF8
     # An ADVISED worker on a Sonnet- or Haiku-class model gets a consult instruction: unprompted,

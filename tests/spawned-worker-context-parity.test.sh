@@ -73,7 +73,7 @@ else
   no "the wrapper defines _spawn_task_preamble" "not found in $WR"
 fi
 
-if grep -q '_spawn_task_preamble > "$preamble_file"' "$WR" && grep -q 'preamble_args=(--append-system-prompt-file "$CLAUDE_SPAWN_PREAMBLE")' "$WR"; then
+if grep -q '_spawn_task_preamble > "$preamble_file"' "$WR" && grep -q 'preamble_args=(--append-system-prompt-file "$_pre")' "$WR"; then
   ok "the preamble is actually written, and passed into the system prompt (#581)"
 else
   no "the preamble is actually written, and passed into the system prompt (#581)" \
@@ -201,7 +201,7 @@ done
 
 echo
 echo " Windows gets the preamble too, or the change reaches two platforms of three"
-if grep -qiE 'Before the task' "$PS1" && grep -q 'Set-Content -Path $preambleFile -Value $taskPreamble' "$PS1" && grep -q "'--append-system-prompt-file'" "$PS1"; then
+if grep -qiE 'Before the task' "$PS1" && grep -q 'Set-Content -Path $preambleFile -Value $taskPreamble' "$PS1" && grep -q "'--append-system-prompt-file'" "$PS1" && grep -q 'IO.FileAttributes\]::ReparsePoint' "$PS1"; then
   ok "the .ps1 injects a context preamble"
 else
   no "the .ps1 writes its task file with no preamble" \

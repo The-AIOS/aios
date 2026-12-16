@@ -315,10 +315,14 @@ _claude_with_respawn() {
   # session as an addition to the system prompt, so the first message a surface shows is the task
   # alone, as when the App starts a session. Unset, missing or a link -> no flag at all, so a
   # session not started by spawn() is byte-identical to before. Passed on every launch, a respawn
-  # included: a system prompt belongs to the process, not to the transcript.
+  # included: a system prompt belongs to the process, not to the transcript. Read ONCE and unset:
+  # the primary session's function runs through here too, and a shell that inherited the variable
+  # would otherwise hand a worker's preamble to the next session it starts, or to anything the
+  # session itself runs.
+  local _pre="${CLAUDE_SPAWN_PREAMBLE:-}"; unset CLAUDE_SPAWN_PREAMBLE
   local -a preamble_args=()
-  if [ -n "${CLAUDE_SPAWN_PREAMBLE:-}" ] && [ -f "$CLAUDE_SPAWN_PREAMBLE" ] && [ ! -L "$CLAUDE_SPAWN_PREAMBLE" ]; then
-    preamble_args=(--append-system-prompt-file "$CLAUDE_SPAWN_PREAMBLE")
+  if [ -n "$_pre" ] && [ -f "$_pre" ] && [ ! -L "$_pre" ]; then
+    preamble_args=(--append-system-prompt-file "$_pre")
   fi
 
   export CLAUDE_AGENT_NAME="$name"
@@ -878,7 +882,10 @@ ${1#*=}"; shift ;;
   # CLAUDE.md tells it to load context on demand and in practice it often skips that step. The
   # preamble hands it the map and the rule. CLAUDE.md § Identity & Greeting step 4 carries the same
   # rule, so workers spawned by another surface get it too; this is the reinforcement on this path.
-  local preamble_file="$handoff/aios-spawn-preamble-$name.md"
+  # In the run dir (0700, ours), never in the handoff folder: a task over 100 KB has that folder
+  # granted with --add-dir, and a worker's edit to a file there would become its own system prompt
+  # on the next respawn. The run dir is never granted.
+  local preamble_file="$run_dir/spawn-preamble-$name.md"
   _spawn_task_preamble > "$preamble_file"
   printf '%s\n' "$task" > "$task_file"
   if [ -n "$spawn_advisor" ]; then
@@ -1113,7 +1120,7 @@ _spawn_clean_files() {
   # The private run dir, plus the old /tmp names (removed only if this user owns them): a session
   # spawned before the move still has its files there.
   local name="$1" d f
-  d=$(_aios_run_dir 2>/dev/null) && rm -f "$d/spawn-task-$name.md" "$d/spawn-launch-$name.sh" "$d/spawn-script-$name.applescript" 2>/dev/null
+  d=$(_aios_run_dir 2>/dev/null) && rm -f "$d/spawn-task-$name.md" "$d/spawn-preamble-$name.md" "$d/spawn-launch-$name.sh" "$d/spawn-script-$name.applescript" 2>/dev/null
   for f in "/tmp/spawn-task-$name.md" "/tmp/spawn-launch-$name.sh" "/tmp/spawn-script-$name.applescript"; do
     [ -O "$f" ] && [ ! -L "$f" ] && rm -f "$f"
   done
