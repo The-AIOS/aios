@@ -236,6 +236,16 @@ mkdir -p "$OLDC.lock"; : > "$PF"
 git clone -q "$R5" "$OLDC"; mkdir -p "$OLDC.lock"
 ( HOME="$SW/home"; eval "$S7" )
 [ -d "$OLDC" ] && [ -d "$OLDC.lock" ] && ok "5l. Step 7: a run that did not switch leaves /tmp alone" || no "5l. Step 7 removed /tmp without the marker"
+# A spec older than v0.6.0 removed its own /tmp clone at Step 2.5 and took no lock (the first
+# update from an August install stopped at Step 2's FATAL after "clone in place").
+rm -rf "$OLDC" "$OLDC.lock" "$NEWC" "$NEWC.lock" "$PF"
+have "$(run_sw "$SWA")" "rc=0" "5m. no clone anywhere (an older spec removed its own at Step 2.5): rc 0"
+grep -q '^NO CLONE' "$TMP/swout" && ! grep -q '^clone in place' "$TMP/swout" && [ ! -f "$PF" ] && ok "5n. …says NO CLONE, never 'clone in place', and records no commit" || no "5n. a missing clone read as 'clone in place'" "$(cat "$TMP/swout")"
+mkdir -p "$NEWC.lock"
+have "$(run_sw "$SWA")" "rc=1" "5o. no clone while this spec's own lock is held: rc 1"
+grep -q '^FATAL: no clone at' "$TMP/swout" && ok "5p. …and says so" || no "5p. no FATAL for a missing clone under a held lock" "$(cat "$TMP/swout")"
+rm -rf "$NEWC.lock"
+grep -q '^On `NO CLONE`, run Step 1.s block as written' "$SPEC" && ok "5q. spec: NO CLONE sends the session to Step 1's block" || no "5q. spec: nothing says what to do on NO CLONE"
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ] || exit 1
