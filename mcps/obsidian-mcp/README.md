@@ -14,7 +14,8 @@ decide: the package is published on npm, there is no account, and no token is ev
 
 ## Why this folder exists with no server code
 
-The server is the published npm package `@mauricio.wolff/mcp-obsidian`; nothing is vendored here. The
+The server is the published npm package `@bitbonsai/mcpvault` (the package published as
+`@mauricio.wolff/mcp-obsidian` until its rename); nothing is vendored here. The
 folder exists so the connector has a **manifest**, and the manifest exists so a reader gets an explicit
 statement rather than an absence.
 
@@ -28,16 +29,20 @@ responses: the first is finished, the second is a gap. An explicit `infrastructu
 Handled for you. Documented here for manual repair only:
 
 ```bash
-claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 {framework}/vault
+claude mcp add obsidian -- npx -y @bitbonsai/mcpvault@0.19.0 {framework}/vault
 ```
 
 **The version is pinned** (#357): the connector reads and writes your whole vault, so it runs a fixed version, not
-whatever npm published that morning. What was checked for 0.8.2: it is npm's latest since March 2026, published by one
-maintainer, MIT; it has two dependencies (`@modelcontextprotocol/sdk ^1.20.0`, `gray-matter ^4.0.3`); it runs locally
-and has run daily on a maintainer's vault since March. It was not code-reviewed, and its two dependencies are not
-pinned: `npx` resolves them when it installs the package. `connector.json` is the one home of the pin (the App reads it);
-`/aios:update` moves a registration still on `@latest`, or on no version, to it with `hooks/install/pin-connector.py`,
-keeping your vault path and scope. A pin is changed only by a PR that shows the package diff, the dependency changes
+whatever npm published that morning. What was checked for 0.19.0 (2026-12-14): it is the maintained successor of
+`@mauricio.wolff/mcp-obsidian`, which npm marks as renamed to it; one maintainer, MIT; its 82 packages run no install
+script, carry verified npm registry signatures, and 0.19.0 carries SLSA provenance; the tools the AIOS commands call
+keep their names and parameters, and gave the same results as 0.8.2 in a smoke test, except that YAML dates are written
+without quotes. It was not code-reviewed in full, and its dependencies (`@modelcontextprotocol/server ^2.3.1`,
+`gray-matter ^4.0.3`, `yaml ^2.9.0`; `trash` is exact) are not pinned: `npx` resolves them when it installs the package.
+`connector.json` is the one home of the pin (the App reads it); `/aios:update` moves a registration still on `@latest`,
+or on no version, to it with `hooks/install/pin-connector.py`, keeping your vault path and scope. A registration on the
+old package, at its last pin (0.8.2) or floating, is moved the same way: `connector.json`'s `replaces` names it, and the
+update shows you the old and the new command before it changes anything. A pin is changed only by a PR that shows the package diff, the dependency changes
 and that the new version runs. Every framework release, from v0.8.22, checks npm for a newer version and raises the pin
 when one has run on a maintainer account, saying so in its CHANGELOG entry: a pin nothing raises is a freeze.
 

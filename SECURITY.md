@@ -46,7 +46,7 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 
 ## What leaves your machine
 
-- **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included. That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
+- **Everything a session reads goes to Anthropic as model input**: the notes, mail, calendar entries and files it opens, your messages, and any file it happens to read, a token file included (a value shaped like a known token is replaced first, see § What is already in place). That is how the model sees them. How long Anthropic keeps them, and whether they are used for training, follows **your Claude account's terms**, not anything AIOS sets. Claude Code's own usage reporting is Anthropic's, configured in Claude Code, not by AIOS.
 - **Each connector talks to its own provider, as you.** Google, Slack, GitHub and the rest receive what a session asks them for, under your account.
 - **Your vault's history goes to the git host you chose** (a private repository you own, which is still a copy on that host's servers).
 - **Web searches and page fetches** go to the search and web services a session calls. **Optional other models** (the text bridge in `hooks/pipeline/openrouter.py`) receive only the text sent to them, and only if you set them up.
@@ -54,6 +54,34 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 - **What stays with you:** AIOS has no server of its own and sends no telemetry, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
 
 To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your terminal commands run sandboxed, run `/sandbox` in Claude Code.
+
+---
+
+## What runs outside the AIOS folder
+
+Setup wires a few hooks, a status line and the bundled skills into Claude Code. By default they go into your **global** settings (`~/.claude/settings.json` and `~/.claude/skills/`), so they are present in **every** Claude session on this machine, including ones in projects that have nothing to do with AIOS, and scheduled ones. None of them sends anything anywhere. The two that carry your private context check where the session started and do nothing outside the AIOS folder.
+
+| Piece | What it does | Where it runs | What it reads | What it writes |
+|---|---|---|---|---|
+| A · `inject-datetime.sh` (Windows: `inject-datetime.ps1`) | Adds the date and time to each message | Every session | The system clock | Nothing |
+| D · `provenance.py --prompt` | Labels a prompt another session or a routine typed in, so it is not read as yours | Every session | Your prompt, and the list of prompts the bus sent | Nothing |
+| D · `provenance.py --tool` | Labels text a connector or the web returned (mail, chat, documents, pages) as outside content | Every session | That tool result | Nothing |
+| D · `provenance.py --stamp` | A note written into the vault by a session that has read outside content gets `provenance: external` and its source kinds in its frontmatter | Every session (it acts only on `.md` files inside your vault) | The session's marker, the note just written | That note's frontmatter; `~/.aios/run/provenance/<session>.json` (source kinds only) is written by `--tool` |
+| D · `provenance.py --read` | Reading a stamped note labels it as outside content again | Every session | The first lines of the `.md` file read | Nothing |
+| D · `provenance.py --gate` | A write into `context/observed/` by a session that has read outside content asks you first, unless `INTENT.md` says *Observed context writes* is autonomous; a write to `INTENT.md` itself always asks | Every session (it acts only on your vault's `observed/` folder) | The session's marker, `INTENT.md` | Nothing |
+| D · `bus_log.py` | Records a fingerprint of each request written to the spawn inbox, so `provenance.py` can recognise it | Every session (it acts only on writes into `~/.aios/spawn-inbox/`) | The file being written | `~/.aios/bus-sent.jsonl` |
+| E · `floor-at-start.py` | Gives a new session your trust contract and recent learnings | **AIOS folder only** | Your vault's `context/` and `INTENT.md` | The floor file in the vault's `.aios-run/floor/` |
+| F · `model-switch-log.py` | Notes when a session's model is changed under it | Every session | The switch event | `~/.aios/model-switch.jsonl` |
+| G · `suggest-agent-hint.py` | Points a session at the agent a request fits | **AIOS folder only** | Your prompt and the agents' names and keywords | Nothing |
+| C · `guard-venture-mount.py` (once a company is mounted) | Stops edits to a company folder that is a synced copy | Every session (it acts only on paths inside your vault's `ventures/`) | The path being edited | Nothing |
+| S · `redact-output.py --guard` | Refuses a write whose new content holds the redaction placeholder, so a redacted value is never written back over the real one | Every session | The text about to be written | Nothing |
+| S · `redact-output.py` | Replaces a value shaped like a token or key in a tool's output before the session sees it, so it stays out of the conversation and its transcript | Every session | That tool output | Nothing (it never prints or keeps a value) |
+| B · the status line, `context-monitor.py` | Shows context and quota at the bottom of the terminal | Every session | The status data Claude Code passes it | Usage and cost caches in your Claude config folder |
+| The skills | Lets a session load the AIOS skills by name | Every session (a skill loads only when a session uses it) | Nothing until used | Nothing |
+
+The global default is deliberate: the date stamp and the outside-content labels protect every session, not only the ones in your vault. **To keep AIOS inside its own folder**, set `- **Where AIOS runs:** AIOS folder only` in `USER.md` § Settings, then run `python3 ~/aios/hooks/install/install-settings.py --apply` and `bash ~/aios/skills/setup.sh` (Windows: `skills/setup.ps1`). The hooks and the status line then go into the AIOS folder's own `.claude/settings.json` and the skills into its `.claude/skills/`, and the AIOS entries are removed from the global ones (the settings file is backed up first). Sessions started anywhere else get none of them. `/aios:update` reads the same setting, so it never puts them back globally. Transcript retention (`cleanupPeriodDays`) is a machine-wide setting and stays in the global file either way.
+
+What changes then: a session started anywhere else (a scheduled `claude -p` job, a session in another project, a session the App or Glass opens in another folder) runs without the date stamp and the outside-content labels. Workers started with `spawn` or through the spawn inbox start in the AIOS folder, so they keep them.
 
 ---
 
@@ -66,6 +94,8 @@ AIOS gives an AI session three things at once: **a large persistent memory of yo
 That last clause is the part with no clean fix. If a session reads an email, a web page, a PDF, a shared document or a GitHub issue, that content can contain instructions aimed at the session. This is called **prompt injection**, and the important question is not *"can a malicious email read my Drive?"* — it is ***"can the session that read the malicious email then call a tool that reads my Drive?"***
 
 With these connectors, the answer is yes. That is not a defect being hidden from you; it is the shape of every agentic system, and the reason the rest of this document exists.
+
+**And what happens to the label once something is saved?** AIOS's value is a memory that persists, which makes the vault the highest-leverage place for injected text to land: written once, obeyed in every later session. So the outside-content label does not end with the session that read the source (#350). A session that has read an email, a web page, a document or another agent's message stamps any note it writes into the vault with `provenance: external` and the kinds of source; a later session reading that note is told again that it holds outside content; the context floor marks a stamped `observed/` file, the one folder every session loads as your own context; and a write into `observed/` by such a session asks you first, unless `INTENT.md` makes those writes autonomous. The stamp is sticky: editing the note never removes it, only you do, by hand. A write to `INTENT.md` by such a session always asks, because `INTENT.md` holds the switch that lets `observed/` writes through, and changing it is the first thing an injected instruction would try. **The limits, plainly:** only Claude Code's Write, Edit and MultiEdit tools are stamped and gated. A shell command that writes into the vault (a redirection, `cp`, `sed -i`) is neither, a session can delete its own marker in `~/.aios/run/provenance/`, and outside content read through a shell command (`curl`) is not noted at all. Like the labels, this informs the model and narrows the accidental path; it is not a lock.
 
 **Concretely, what reduces it.** Not one of these is something AIOS switches on for you. They are the levers *you* hold, which is the point — and they are in the order that matters most.
 
@@ -183,7 +213,7 @@ These folders hold configuration and documentation; **the program that actually 
 |---|---|---|
 | `atlassian-mcp` | `uvx mcp-atlassian==0.23.1` at runtime | **pinned** — the version verified against a live Jira, 2026-09-25 |
 | Google Workspace server | `uvx --from workspace-mcp==2.8.0 workspace-mcp` | **pinned** to 2.8.0, a fixed version: PyPI's latest (published 2026-11-29), MIT, running against a live account on a maintainer machine. **Not code-reviewed**, and its dependencies (`fastmcp`, `google-api-python-client` and ten more) are `>=` ranges that `uvx` resolves. `/aios:update` moves a floating registration to the pin, keeping its OAuth environment |
-| `obsidian-mcp` | `npx -y @mauricio.wolff/mcp-obsidian@0.8.2` | **pinned** to 0.8.2: npm's latest since 2026-03, one maintainer, MIT, run locally and daily on a maintainer vault since then (checked 2026-11-30). **Not code-reviewed**, and its two dependencies (`@modelcontextprotocol/sdk ^1.20.0`, `gray-matter ^4.0.3`) are not pinned. `/aios:update` moves a `@latest` registration to the pin |
+| `obsidian-mcp` | `npx -y @bitbonsai/mcpvault@0.19.0` | **pinned** to 0.19.0: the maintained successor of `@mauricio.wolff/mcp-obsidian` (renamed on npm), one maintainer, MIT; no install scripts in its 82 packages, verified registry signatures, SLSA provenance on 0.19.0 (checked 2026-12-14). **Not code-reviewed in full**, and its `^`-ranged dependencies (`@modelcontextprotocol/server`, `gray-matter`, `yaml`) are not pinned. `/aios:update` moves a `@latest` registration, and one on the old package at 0.8.2 or floating, to the pin |
 | `stitch-mcp` | `npx @_davideast/stitch-mcp` | **unpinned** — resolved from the registry at launch, so a session discloses the version and what it declares before connecting it |
 | `slack-mcp` | `npx -y @jtalk22/slack-mcp@5.0.0`, the same package vendored in `mcps/slack-mcp/` | **pinned** (dependencies `^`-ranged) — acts as you in Slack |
 
@@ -207,6 +237,7 @@ Two of the original six were invisible to that lint until this section was first
 
 These are the controls you inherit without configuring anything — worth knowing, because most of them are invisible when they work.
 
+- **Secret-shaped values in tool output are replaced before a session sees them** (`hooks/security/redact-output.py`, #356): a key or token a session reads by accident, in a file or a command's output, reaches neither the model nor the transcript; the session sees `[REDACTED: looks like …]`. It is a heuristic, not a boundary: it knows the shapes in the commit scanner's pattern list, and a secret in any other shape, or one a tool splits or encodes, passes.
 - **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
 - **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
@@ -229,9 +260,9 @@ How to remove what AIOS adds. Do it in this order, and do the last step even if 
 
 1. **Quit the AIOS App** and remove it (macOS: drag `AIOS.app` to the Trash; its settings live in `~/Library/Application Support/AIOS`; on Windows and Linux, the App's own uninstaller and its settings folder). Remove the **AIOS Glass** extension from your editor if you installed it.
 2. **Remove the Claude Code wiring.**
-   - In `~/.claude/settings.json`: the hooks whose commands name `aios/hooks/`, the `statusLine` if it runs `context-monitor.py`, and `cleanupPeriodDays` if AIOS set it. Every installer run that wrote the file left a backup beside it (`settings.json.bak-aios-<time>`); the oldest is your file from before AIOS, if the installer made the first change.
+   - In `~/.claude/settings.json`, and in the AIOS folder's own `.claude/settings.json` if you kept AIOS inside its folder: the hooks whose commands name `aios/hooks/`, the `statusLine` if it runs `context-monitor.py`, and `cleanupPeriodDays` if AIOS set it. Every installer run that wrote the file left a backup beside it (`settings.json.bak-aios-<time>`); the oldest is your file from before AIOS, if the installer made the first change.
    - The plugin: `claude plugin uninstall aios@the-aios`, then `claude plugin marketplace remove the-aios`.
-   - The skills AIOS linked into `~/.claude/skills/`: the links that point into your AIOS checkout's `skills/` folder.
+   - The skills AIOS linked into `~/.claude/skills/` (or the AIOS folder's `.claude/skills/`): the links that point into your AIOS checkout's `skills/` folder.
    - The MCP servers AIOS registered in `~/.claude.json` (`claude mcp list` shows them; `claude mcp remove <name>` removes one), and the folder trust for `~/.aios/run` in the same file.
    - **Your session transcripts** in `~/.claude/projects/` hold everything your sessions read, mail included, and AIOS asked Claude Code to keep them for years. Delete the ones you no longer want, and remove `cleanupPeriodDays` so the default applies again.
 3. **Remove the shell wiring.** In `~/.zshrc` or `~/.bashrc` (Windows: your PowerShell `$PROFILE`), delete the blocks between `# ==== claude-spawn-wrappers` and `# ==== END claude-spawn-wrappers ====`, and between `# ==== claude-primary-session` and its `END` line, **and any API keys you exported there**. Remove `~/.local/bin/aios-commit` (Windows: `~/bin/aios-commit.cmd`) and the `~/aios` link if you made one.

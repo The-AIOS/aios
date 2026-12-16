@@ -168,13 +168,13 @@ Concrete rules for what's currently in the framework (the operator-environment-s
   ```
   Same idempotency. (Hard-coding `pwsh` fails the install on a stock machine — surfaced by a Windows operator 2026-05-27.)
 - **Any `hooks/claude-identity/install-*.sh` / `install-*.ps1` updated** (current + future installers in that path) → auto-run by the same rule, under the same platform guard (`.sh` on non-Windows, `.ps1` on Windows).
-- **`hooks/install/install-settings.py` updated** → run it **without** `--apply` first (`python3 ~/aios/hooks/install/install-settings.py`; on Windows the interpreter SETUP §10's probe picks) and read the operator what it prints: `+ add` lines are hooks this release wires, `~ guard` lines wrap an existing AIOS hook so a missing hook file is skipped instead of blocking every prompt, `~ update B` replaces the two-program status line AIOS used to write with the one-program form (a status line the operator wrote is never touched), and `!` lines are left to Step 6.85, which relays them on every run. If it lists any `+` or `~` change, run it again with `--apply` under the execution-disclosure protocol (it writes only `~/.claude/settings.json` and a backup beside it, never anything else); if it says *Nothing to change*, say nothing. This is how installs made before a hook change get migrated without a hand edit.
+- **`hooks/install/install-settings.py` updated** → run it **without** `--apply` first (`python3 ~/aios/hooks/install/install-settings.py`; on Windows the interpreter SETUP §10's probe picks) and read the operator what it prints: `+ add` lines are hooks this release wires, `~ guard` lines wrap an existing AIOS hook so a missing hook file is skipped instead of blocking every prompt, `~ update B` replaces the two-program status line AIOS used to write with the one-program form (a status line the operator wrote is never touched), and `!` lines are left to Step 6.85, which relays them on every run. If it lists any `+` or `~` change, run it again with `--apply` under the execution-disclosure protocol (it writes only the settings file its first line names and a backup beside it, never anything else: `~/.claude/settings.json`, or, when `USER.md` § Settings says AIOS runs in its folder only, the AIOS folder's `.claude/settings.json`, and then it also removes the AIOS hooks from the global file, backed up first); if it says *Nothing to change*, say nothing. This is how installs made before a hook change get migrated without a hand edit.
 - **`hooks/install/install-git-hooks.sh` / `.ps1` updated, OR any `hooks/git/*` changed** → run the git-hooks installer, platform-guarded exactly like the wrapper installer (`bash $HOME/aios/hooks/install/install-git-hooks.sh` on macOS/Linux; on Windows `pwsh -File $HOME/aios/hooks/install/install-git-hooks.ps1`, falling back to `powershell -File …`). Idempotent. Report anything it says it normalized.
 
   **Note the gate includes the hooks themselves, not only the installer** — a hook that is merely *copied* by Step 3 is not installed. It is a state-producer twice over: it sets `core.hooksPath` (per-machine, never version-controlled), and it **normalizes the hook scripts' line endings and exec bits**, which is the only surface that reaches an operator for that. `.gitattributes` carries the `text eol=lf` rule and cannot do the job: it is Tier-0, so it never syncs to a vault, and a fork's copy freezes at fork time. On Windows the difference is not cosmetic — `core.autocrlf=true` rewrites the hooks to CRLF on checkout, the shebang then fails to resolve (`env: bash\r`, exit 127), and git reads that as a refusal, so the operator cannot commit or push at all.
 
   This rule is also the answer to a question worth asking of every entry in this list: **the installer's own header said `/aios:update` auto-runs it, and this list did not name it.** A session could still get there by reading the class table above — one did, on 2026-09-07 — but "a careful reader can derive it" is how a step becomes optional in practice. If a script claims here that it is auto-run, it belongs in *this* list, not only in its own comments.
-- **A bundled skill changed — any `skills/<source>/**/SKILL.md` added/changed in the diff for a source other than `custom/` (or a company folder), OR `skills/setup.sh` itself updated** → run the skills registrar (an Installer/state-producer: it symlinks skills into `~/.claude/skills`; a newly-pulled bundled skill is NOT loadable until registered). Platform-guarded like the wrapper installer — `bash $HOME/aios/skills/setup.sh` on macOS/Linux; on Windows try `pwsh -File $HOME/aios/skills/setup.ps1` then fall back to `powershell -File …`. Idempotent (skips names already linked; the scan is venture-aware — `skills/*/*/SKILL.md` minus the `superpowers` source-peer, which a marketplace provides). **Gate:** run ONLY when the diff touched a bundled `SKILL.md` or `skills/setup.sh` — not on every sync. Report: *"Registered {N} new skill(s) into `~/.claude/skills`. They load at session start, so **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working (they just won't see the new skills)."* (Mirrors `/aios:company` Step 5.5, which does this for venture skills on sync.)
+- **A bundled skill changed — any `skills/<source>/**/SKILL.md` added/changed in the diff for a source other than `custom/` (or a company folder), OR `skills/setup.sh` itself updated** → run the skills registrar (an Installer/state-producer: it symlinks skills into `~/.claude/skills`, or into the AIOS folder's `.claude/skills` when `USER.md` says AIOS runs in its folder only; a newly-pulled bundled skill is NOT loadable until registered). Platform-guarded like the wrapper installer — `bash $HOME/aios/skills/setup.sh` on macOS/Linux; on Windows try `pwsh -File $HOME/aios/skills/setup.ps1` then fall back to `powershell -File …`. Idempotent (skips names already linked; the scan is venture-aware — `skills/*/*/SKILL.md` minus the `superpowers` source-peer, which a marketplace provides). **Gate:** run ONLY when the diff touched a bundled `SKILL.md` or `skills/setup.sh` — not on every sync. Report: *"Registered {N} new skill(s) into `~/.claude/skills`. They load at session start, so **start a new Claude session** (`/exit` then `claude` again, or *Close the Session* and a new tab in the AIOS App). **Only the session** — the app, the terminal window and the editor can all stay open, and sessions already running keep working (they just won't see the new skills)."* (Mirrors `/aios:company` Step 5.5, which does this for venture skills on sync.)
 - **Any `plugins/aios/commands/*.md` updated** → sync to the plugin pipeline. **The marketplace copy applies ONLY to a GitHub-source install** — the **primary AIOS mode is a directory-source marketplace** (the local vault registered as `Directory → ~/aios`, which is what lets it carry ventures + `custom/` that a GitHub-source clone would miss). On a directory-source install the marketplace *reads `~/aios` in place*, the `marketplaces/the-aios/…` path **does not exist**, and the copy must skip silently. The cache is runtime-authoritative either way. **Guard both copies with `[ -d ]`** so directory-source no-ops cleanly:
   ```bash
   # GitHub-source only — directory-source has no marketplace dir (reads ~/aios in place). Guard → no-op on directory-source.
@@ -350,10 +350,19 @@ if [ ! -d "$CLONE/.git" ] && [ -d "$OLD_CLONE/.git" ]; then
   mkdir -p "$HOME/aios/.aios-run" && git -C "$OLD_CLONE" rev-parse --verify -q 'HEAD^{commit}' > "$P" \
     || { echo "FATAL: cannot read the commit this run began from; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
   echo "SWITCHED: run Step 1's block as written, then the pin block below, then this step"
+elif [ ! -d "$CLONE/.git" ] && [ ! -e "$CLONE.lock" ]; then
+  # A spec older than v0.6.0 removed its own clone at Step 2.5 and took no lock: nothing is left to read.
+  echo "NO CLONE: run Step 1's block as written, then this step"
+elif [ ! -d "$CLONE/.git" ] && [ -n "$(find "$CLONE.lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+  echo "FATAL: no clone at $CLONE, and its lock is older than 30 minutes (a crashed run); run Step 7's cleanup, then /aios:update again" >&2; exit 1
+elif [ ! -d "$CLONE/.git" ]; then
+  echo "FATAL: another /aios:update holds $CLONE.lock and has not cloned yet. Rerun when it finishes; do NOT run Step 7's cleanup, the clone and the lock are the other run's." >&2; exit 1
 else
   echo "clone in place"
 fi
 ```
+
+On `NO CLONE`, run Step 1's block as written (its lock, then its clone), then go on with this step at the new clone's `HEAD`. A spec older than v0.6.0 deletes its own clone when it switches at Step 2.5, so no older clone is left to say which commit it read; it also had no Step 2.4, so nothing was asked that a held clone would have to match. Step 2.4, run under this spec, asks about what this clone changes.
 
 On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about. That commit must be in the origin-checked clone and must not be older than what this vault already has (when the stored hash is a commit there, it is an ancestor):
 
@@ -932,12 +941,23 @@ The tracker-diff (`stored..HEAD`, Step 2) is an optimization that assumes the st
 # "…/custom: name". Anchoring the drop on "^Only in $HOME/aios" sidesteps the
 # whole slash-vs-colon problem — it filters by SIDE, not by token.
 #
+# ⚠️ The CLONE's prefix decides first. The clone lives at
+# ~/aios/.aios-run/update-check, INSIDE the vault, so a clone-side line
+# ("Only in $HOME/aios/.aios-run/update-check/…") starts with the vault's path
+# too. A drop keyed on the vault prefix alone also drops every line saying a
+# framework file is MISSING from the vault, and the reconcile reports clean over
+# exactly the gap it exists to catch (#568). So each line is classified once: a
+# clone-side line is kept, a vault-side line is dropped, anything else passes on.
+# `awk` reads both paths from the environment (ENVIRON), never from `-v`, which
+# would expand backslashes in them; `index(…)==1` is a fixed-string prefix test,
+# for the same reason the earlier `grep -F` was.
+#
 # ⚠️ AND IT TAKES TWO PATTERNS, not one. GNU diffutils quotes a path containing a
 # space — `Only in '/…/vault/00 - notes': name` — and every vault path contains
 # one by design (`00 - notes`, `01 - calendar`). BSD diff on macOS does not quote,
 # so a single unquoted pattern works on the authoring machine and drops nothing on
-# Git for Windows, which ships GNU diffutils. Two `grep -vF` passes cover both
-# forms; fixed-string, because `$VAULT` is an interpolated path and a `-E` pattern
+# Git for Windows, which ships GNU diffutils. The side test checks both forms for
+# each side; fixed-string, because `$VAULT` is an interpolated path and a regex
 # would read any `.` in a username as a wildcard. Reported with #141.
 VAULT="$HOME/aios"; CLONE="$HOME/aios/.aios-run/update-check"
 
@@ -1099,8 +1119,7 @@ done
     else diff -rq "${SCR[@]}" "$VAULT/vault/.obsidian" "$CLONE/vault/.obsidian" 2>/dev/null; fi
   fi
 } \
-  | grep -vF "Only in $VAULT" \
-  | grep -vF "Only in '$VAULT" \
+  | C="$CLONE" V="$VAULT" awk 'BEGIN{c="Only in " ENVIRON["C"]; cq="Only in \047" ENVIRON["C"]; v="Only in " ENVIRON["V"]; vq="Only in \047" ENVIRON["V"]} index($0,c)==1 || index($0,cq)==1 {print; next} index($0,v)==1 || index($0,vq)==1 {next} {print}' \
   | grep -vE "/custom(/|: )" \
   | grep -vE "(/|: )(\.venv|__pycache__|node_modules|auth|\.DS_Store)(/|$)" \
   | grep -vE "\.(log|pyc)$|(/|: )[^/ ']*oauth[^/ ']*\.json( |'|$)|\.egg-info(/|: | |'|$)|\.session( |'|$)" \
@@ -1137,7 +1156,7 @@ For each genuine framework drift surfaced (a Tier-1 file that **differs**, or a 
 - Sync any recovered command file to the plugin pipeline (marketplace + cache).
 - **Report it loudly** — this drift means the tracker was lying; name the files recovered so the operator knows a gap self-healed.
 
-CRLF-normalize when comparing file *contents* (`LC_ALL=C tr -d '\r'`) per the § Backup-on-divergence CRLF note. **Vault-side `Only in` lines are dropped wholesale** — operator extensions (`custom/`), company namespaces (`<company>/`), and runtime (`.venv/`, `__pycache__/`, `*.log`, OAuth/auth caches, `.session`) live only in the vault, are never in canonical, and are never framework-drift-to-pull. (An upstream *deletion* — a file the vault has that canonical removed — is handled by Step 3.4 — removed when you never edited it, asked about once when you did — not here.) Filtering by **side** (`^Only in $VAULT`), not by token, is what makes this robust — `diff` writes `Only in DIR: name` with a colon, so token patterns like `custom/` silently miss `…/custom: name`.
+CRLF-normalize when comparing file *contents* (`LC_ALL=C tr -d '\r'`) per the § Backup-on-divergence CRLF note. **Vault-side `Only in` lines are dropped wholesale** — operator extensions (`custom/`), company namespaces (`<company>/`), and runtime (`.venv/`, `__pycache__/`, `*.log`, OAuth/auth caches, `.session`) live only in the vault, are never in canonical, and are never framework-drift-to-pull. (An upstream *deletion* — a file the vault has that canonical removed — is handled by Step 3.4 — removed when you never edited it, asked about once when you did — not here.) Filtering by **side**, not by token, is what makes this robust — `diff` writes `Only in DIR: name` with a colon, so token patterns like `custom/` silently miss `…/custom: name`. The clone's prefix is tested **first**: the clone lives inside the vault (`~/aios/.aios-run/update-check`), so a line about a file missing from the vault also starts with the vault's path, and a drop by the vault prefix alone hides it (#568).
 
 ### 6.8. Run-folder trust: read-only, said once, never written
 
@@ -1170,11 +1189,11 @@ for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose
 done; fi   # on Windows, the interpreter SETUP §10's probe picks
 ```
 
-A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing), `! other` (a registration it does not recognise as that package, such as a fork or a local build: the same, one line, nothing changed), or `pin … was: latest`. When Step 2.4 held the scripts, `pin-connector.py` may not be installed yet: the check prints `held with the scripts` and says nothing more; it runs on the next update.
+A connector's registration lives in Claude Code's own config, written once at setup, so a pin in canonical never reached an existing install on its own (#357). This check runs on **every** update and writes nothing. Per connector it prints `none`, `= keep`, `! own` (a version the operator chose: relay it in one line, change nothing; for a renamed package the line names the new one, so relay that too), `! other` (a registration it does not recognise as that package, such as a fork or a local build: the same, one line, nothing changed), or `pin … was: latest`. A connector whose package was renamed names the old one in its `connector.json` (`replaces`, with the old package's last pin); a registration still on it, at that version or floating, prints `pin … was: <old package>@<version>` followed by `old:` and `new:`, the two commands. When Step 2.4 held the scripts, `pin-connector.py` may not be installed yet: the check prints `held with the scripts` and says nothing more; it runs on the next update.
 
-- **`pin` lines, someone present**: the move re-registers the connector through `claude mcp` (`~/.claude.json`, or the vault's `.mcp.json`), keeping its scope, every other argument and its environment. Disclose it under the execution-disclosure protocol in `CHANGELOG.md`'s header (name the connector, the version it moves to and from, the file it writes) and recommend yes on what declining costs: the connector keeps running whatever its registry publishes next. On a yes, run `pin-connector.py <id> --apply` and relay its one result line. A session that is already connected keeps the old server until it restarts; say so last.
+- **`pin` lines, someone present**: the move re-registers the connector through `claude mcp` (`~/.claude.json`, or the vault's `.mcp.json`), keeping its scope, every other argument and its environment. Disclose it under the execution-disclosure protocol in `CHANGELOG.md`'s header (name the connector, the version it moves to and from, the file it writes; for a renamed package, show the `old:` and `new:` commands as printed) and recommend yes on what declining costs: the connector keeps running whatever its registry publishes next, or, for a renamed package, stays on a package that gets no further releases. On a yes, run `pin-connector.py <id> --apply` and relay its one result line. A session that is already connected keeps the old server until it restarts; say so last.
 - **`pin` lines, nobody present**: change nothing. The next run with the operator present offers it again, because this check runs every time.
-- A pin **bump** (canonical moving from one pinned version to the next) is its release's CHANGELOG action: `pin-connector.py <id> --from <previous pin> --apply`, so the old pin is moved and any other version stays the operator's.
+- A pin **bump** (canonical moving from one pinned version to the next) is its release's CHANGELOG action: `pin-connector.py <id> --from <previous pin> --apply`, so the old pin is moved and any other version stays the operator's. A renamed package needs no such action: `replaces` is read on every update.
 ### 6.87. The vault's backup remote is declared before this run pushes (#371)
 
 The vault's pre-push hook sends vault history only to the URL in `git config aios.vaultRemote`, and refuses every other push that carries it, `origin` included: on a fresh clone `origin` is the public framework, and on a vault installed from a fork it is the operator's own public fork. A vault set up before the hook existed has nothing declared, so Step 7's push would be refused. This step runs first:

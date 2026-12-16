@@ -1,7 +1,7 @@
 ---
 name: lawyer
 description: 'Use when task involves legal or similar. Legal review, contract analysis, risk assessment'
-keywords: contract, nda, terms of service, agreement, liability, ip assignment, non-compete, sla, regulatory
+keywords: contract, nda, terms of service, agreement, liability, ip assignment, non-compete, sla, regulatory, contrato, acuerdo de confidencialidad, términos y condiciones, propiedad intelectual, no competencia, acordo de confidencialidade, termos de uso, propriedade intelectual
 tools: '*'
 tags:
   - agent

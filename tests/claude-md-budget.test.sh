@@ -31,7 +31,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 # The ratchet. Raise it DELIBERATELY, in the PR that needs the room, never to get green.
-CEILING=93235
+CEILING=93399
+# +164 (v0.8.25, #341): § Live daily-note ledger records a deferral the turn it is spoken; a deferral said only in
+# chat is the one case no command can catch, so the rule has to reach every session.
 # -1903 (v0.8.22, #447): § Documentation map, a catalogue of the root docs, moved to docs/documentation-map.md
 # behind a one-paragraph stub that keeps its two rules. CLAUDE.md is 92,235 B after v0.8.21; the ceiling is that
 # plus a stated 1,000 B margin, so a rule-sized edit fits and a section-sized one is a decision. Before this it

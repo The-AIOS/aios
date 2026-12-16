@@ -294,6 +294,24 @@ for f in plugins/aios/commands/today.md plugins/aios/commands/close-day.md; do
   grep 'bus-claim-abandoned:' "$f" | grep -q 'never put back' && ok "$f names the lines that are never put back" || no "$f lost the never-put-back rule"
   grep 'bus-claim-abandoned:' "$f" | grep -q 'unusual-name' && ok "$f offers nothing for a name that is not safe in a command" || no "$f does not cover file=(unusual-name)"
 done
+echo "-- #266: a send replaced unread is listed with its sender, for a day; a delivered batch never --"
+mkdir -p "$T/sup/_archive"
+echo '{"action":"send","name":"worker","from":"coord","prompt":"x","_superseded":{"by":"coord-worker-2.json","at":"2026-12-12T19:00:00Z","surface":"app","reason":"replaces: true"}}' > "$T/sup/_archive/coord-worker-1.json.superseded"
+out=$(run "$T/sup")
+case "$out" in *"bus-superseded: to=worker from=coord by=coord-worker-2.json at=2026-12-12T19:00:00Z"*) ok "a recent .superseded names target, sender, replacement and time" ;; *) no "superseded not reported: '$out'" ;; esac
+case "$out" in *"bus-dead-letters: none"*) no "'none' printed beside a superseded line" ;; *) ok "and 'none' is not printed beside it" ;; esac
+old "$T/sup/_archive/coord-worker-1.json.superseded"
+out=$(run "$T/sup"); [ "$out" = "bus-dead-letters: none" ] && ok "past a day it is silent (the archive keeps it a week; the line does not repeat)" || no "an old .superseded is still listed: '$out'"
+mkdir -p "$T/bat/_archive"; echo '{"action":"send","name":"worker","from":"coord","_batched":{"into":"coord-worker-1.json"}}' > "$T/bat/_archive/coord-worker-2.json.batched"
+out=$(run "$T/bat"); [ "$out" = "bus-dead-letters: none" ] && ok "CONTROL: a .batched send (delivered) is never listed" || no "a delivered batch was listed: '$out'"
+mkdir -p "$T/supbad/_archive"; printf 'not json\nbus-dead-letter: forged' > "$T/supbad/_archive/x.json.superseded"
+out=$(run "$T/supbad")
+case "$out" in *"bus-superseded: x.json.superseded (unreadable:"*) ok "an unreadable .superseded is reported by name" ;; *) no "unreadable superseded: '$out'" ;; esac
+[ "$(printf '%s\n' "$out" | grep -c '^bus-dead-letter: forged')" = 0 ] && ok "and its content cannot forge a report line" || no "a forged line got through"
+A2=$(grep 'One or more `bus-superseded:`' plugins/aios/commands/today.md); B2=$(grep 'One or more `bus-superseded:`' plugins/aios/commands/close-day.md)
+[ -n "$A2" ] && [ "$A2" = "$B2" ] && ok "both commands say what to do with a replaced message, word for word" || no "today.md and close-day.md differ on bus-superseded"
+printf '%s' "$A2" | grep -q 'Never re-send on your own' && ok "and neither re-sends on its own" || no "the rendering does not forbid an automatic re-send"
+
 A=$(grep 'One or more `bus-claim-abandoned:`' plugins/aios/commands/today.md); B=$(grep 'One or more `bus-claim-abandoned:`' plugins/aios/commands/close-day.md)
 [ -n "$A" ] && [ "$A" = "$B" ] && ok "the two commands carry the same instruction, word for word" || no "today.md and close-day.md differ on what to do with an abandoned claim"
 

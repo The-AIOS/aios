@@ -225,6 +225,9 @@ function Invoke-ClaudeWithRespawn {
     )
     $env:CLAUDE_AGENT_NAME = $Name
     $env:CLAUDE_RESPAWN_CAPABLE = '1'
+    # The spawn preamble's path, read ONCE and cleared (#581): the primary session's function runs
+    # through here too, and a shell that inherited the variable would hand a worker's preamble on.
+    $pre = $env:CLAUDE_SPAWN_PREAMBLE; $env:CLAUDE_SPAWN_PREAMBLE = $null
     # A spawned worker is an INDEPENDENT named session, not a sub-agent child. Clear any
     # inherited CLAUDE_CODE_CHILD_SESSION marker (which turns off transcript saving AND the
     # session-registry entry that AIOS Glass's Running card reads) and force persistence, so
@@ -305,7 +308,15 @@ function Invoke-ClaudeWithRespawn {
                 $d = $d.Trim()
                 if ($d -and -not $seen.ContainsKey($d)) { $seen[$d] = $true; $addDirArgs += @('--add-dir', $d) }
             }
-            $claudeArgs = @() + $modelArgs + $effortArgs + $advisorArgs + $addDirArgs + $resumeArgs + @('--remote-control', '--name', $Name)
+            # The spawn preamble (#581): its own file, passed into the system prompt, so the first
+            # message is the task alone. Unset, missing or a link (a reparse point) -> no flag, as in
+            # install-wrappers.sh. Read once and cleared (see $pre above the loop).
+            $preambleArgs = @()
+            if ($pre -and (Test-Path -LiteralPath $pre -PathType Leaf) -and
+                -not ((Get-Item -LiteralPath $pre -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $preambleArgs = @('--append-system-prompt-file', $pre)
+            }
+            $claudeArgs = @() + $modelArgs + $effortArgs + $advisorArgs + $addDirArgs + $resumeArgs + $preambleArgs + @('--remote-control', '--name', $Name)
             if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
                 $claudeArgs += "Read $BootstrapFile and follow the instructions inside."
             }
@@ -467,8 +478,10 @@ function spawn {
         return
     }
 
-    # The task file opens with the context preamble -- the same rule the bash wrapper prints,
-    # because a Windows worker is governed by the same contract.
+    # The context preamble -- the same rule the bash wrapper prints, because a Windows worker is
+    # governed by the same contract. It goes to its own file and into the system prompt
+    # (--append-system-prompt-file), never into the task file, whose text the session shows as the
+    # first message (#581).
     #
     # A STRING ARRAY, not a here-string: this function lives inside the single-quoted
     # here-string $WRAPPER, and PowerShell offers no way to escape a closing terminator
@@ -616,7 +629,11 @@ function spawn {
 
     $handoff = New-AiosHandoffDir -Base $env:TEMP
     $taskFile = Join-Path $handoff "aios-spawn-task-$Name.md"
-    Set-Content -Path $taskFile -Value ($taskPreamble + "`n" + $Task) -Encoding UTF8
+    # In %TEMP% itself (per-user), never in the handoff folder, which is granted with --add-dir: a
+    # worker's edit to a file there would become its own system prompt on the next respawn.
+    $preambleFile = Join-Path $env:TEMP "aios-spawn-preamble-$Name.md"
+    Set-Content -Path $preambleFile -Value $taskPreamble -Encoding UTF8
+    Set-Content -Path $taskFile -Value $Task -Encoding UTF8
     # An ADVISED worker on a Sonnet- or Haiku-class model gets a consult instruction: unprompted,
     # those executors almost never call the advisor (MODEL-ROUTING.md, section "The advisor"). Opus and
     # Fable call it well on their own, and the instruction lowered their pass rates.
@@ -646,14 +663,15 @@ function spawn {
     if ((-not $env:CLAUDECODE) -or $env:AIOS_GLASS_TERM) {
         # In-process path: set CLAUDE_MODEL for the call only, then restore (no leak).
         # Set the per-spawn variables for the call only, then restore them (no leak).
-        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL }
+        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL; P = $env:CLAUDE_SPAWN_PREAMBLE }
+        $env:CLAUDE_SPAWN_PREAMBLE = $preambleFile
         if ($spawnModel)   { $env:CLAUDE_MODEL = $spawnModel }
         $env:CLAUDE_INHERIT_MODEL = if ($InheritModel) { '1' } else { $null }
         if ($Effort)       { $env:CLAUDE_EFFORT = $Effort }
         if ($spawnAdvisor) { $env:CLAUDE_ADVISOR_MODEL = $spawnAdvisor }
         if ($AddDir)       { $env:CLAUDE_ADD_DIRS = ($AddDir -join "`n") }
         try { Invoke-ClaudeWithRespawn -Name $Name -BootstrapFile $taskFile }
-        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I }
+        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I; $env:CLAUDE_SPAWN_PREAMBLE = $prev.P }
         return
     }
 
@@ -686,6 +704,7 @@ $inheritStmt
 $effortStmt
 $advisorStmt
 $addDirStmt
+`$env:CLAUDE_SPAWN_PREAMBLE = '$preambleFile'
 Set-Location '$($PWD.Path)'
 Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
 "@

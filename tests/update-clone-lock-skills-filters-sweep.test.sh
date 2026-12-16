@@ -121,7 +121,7 @@ grep -q 'duplicates/skills-root-{name}/' "$SPEC" && grep -q 'duplicates/skills-c
 # 3. reconcile filters, extracted from Step 6.5 and fed synthetic lines
 # ---------------------------------------------------------------------------
 VAULT="$TMP/vault"; CLONE="$TMP/clone"
-FILTERS=$(awk '/^  \| grep -vF "Only in \$VAULT"/{f=1} f{print} f&&/\|\| true/{exit}' "$SPEC" | sed -E 's/ *\\$//; s/ *\|\| true.*$//' | tr '\n' ' ')
+FILTERS=$(awk '/^  \| C="\$CLONE" V="\$VAULT" awk /{f=1} f{print} f&&/\|\| true/{exit}' "$SPEC" | sed -E 's/ *\\$//; s/ *\|\| true.*$//' | tr '\n' ' ')
 [ -n "$FILTERS" ] && ok "3-. filter chain extracted from Step 6.5" || no "3-. could not extract the filter chain"
 through(){ printf '%s\n' "$1" | eval "cat $FILTERS"; }
 must_pass(){ [ -n "$(through "$1")" ] && ok "3p. survives the filters: $2" || no "3p. WRONGLY dropped: $2" "$1"; }
@@ -139,6 +139,15 @@ must_pass "Files '$VAULT/skills/anthropic/doc-coauthoring/SKILL.md' and '$CLONE/
 must_pass "Only in '$CLONE/mcps/google-workspace-mcp': oauth.json.template" "the OAuth template, GNU-quoted"
 must_drop "Files '$VAULT/mcps/google-workspace-mcp/oauth.json' and '$CLONE/mcps/google-workspace-mcp/oauth.json' differ" "a real oauth.json, GNU-quoted"
 must_drop "Files '$VAULT/.claude-plugin/marketplace.json' and '$CLONE/.claude-plugin/marketplace.json' differ" "marketplace.json, GNU-quoted"
+# The clone where Step 1 puts it, inside the vault: its lines start with the vault's path too (#568)
+CLONE="$VAULT/.aios-run/update-check"
+must_pass "Only in $CLONE/skills/aios/one: SKILL.md" "a bundled file missing from the vault, clone inside the vault"
+must_pass "Only in '$CLONE/skills/aios/with space': SKILL.md" "the same, GNU-quoted"
+must_pass "Only in $CLONE: README.md" "a root doc missing from the vault, clone inside the vault"
+must_drop "Only in $VAULT/agents: custom" "a vault-side extra, clone inside the vault"
+must_drop "Only in '$VAULT/vault/00 - notes': mine.md" "a vault-side extra, GNU-quoted, clone inside the vault"
+must_drop "Only in $CLONE/mcps: foo.egg-info" "an egg-info build dir, clone inside the vault"
+CLONE="$TMP/clone"
 # the OLD bare-substring chain, transcribed, drops the skill — so 3p is not vacuous
 old_through(){ printf '%s\n' "$1" | grep -vE "\.(log|pyc)$|oauth|egg-info|\.session$"; }
 [ -z "$(old_through "Files $VAULT/skills/anthropic/doc-coauthoring/SKILL.md and $CLONE/skills/anthropic/doc-coauthoring/SKILL.md differ")" ] \
@@ -227,6 +236,19 @@ mkdir -p "$OLDC.lock"; : > "$PF"
 git clone -q "$R5" "$OLDC"; mkdir -p "$OLDC.lock"
 ( HOME="$SW/home"; eval "$S7" )
 [ -d "$OLDC" ] && [ -d "$OLDC.lock" ] && ok "5l. Step 7: a run that did not switch leaves /tmp alone" || no "5l. Step 7 removed /tmp without the marker"
+# A spec older than v0.6.0 removed its own /tmp clone at Step 2.5 and took no lock (the first
+# update from an August install stopped at Step 2's FATAL after "clone in place").
+rm -rf "$OLDC" "$OLDC.lock" "$NEWC" "$NEWC.lock" "$PF"
+have "$(run_sw "$SWA")" "rc=0" "5m. no clone anywhere (an older spec removed its own at Step 2.5): rc 0"
+grep -q '^NO CLONE' "$TMP/swout" && ! grep -q '^clone in place' "$TMP/swout" && [ ! -f "$PF" ] && ok "5n. …says NO CLONE, never 'clone in place', and records no commit" || no "5n. a missing clone read as 'clone in place'" "$(cat "$TMP/swout")"
+mkdir -p "$NEWC.lock"
+have "$(run_sw "$SWA")" "rc=1" "5o. no clone while a fresh lock is held (another run, before its clone): rc 1"
+grep -q 'another /aios:update holds' "$TMP/swout" && grep -q 'do NOT run Step 7' "$TMP/swout" && ok "5p. …says so, and that Step 7's cleanup is not this run's" || no "5p. a fresh lock was not left to its run" "$(cat "$TMP/swout")"
+touch -t 202001010000 "$NEWC.lock"
+have "$(run_sw "$SWA")" "rc=1" "5p'. no clone under a lock older than 30 minutes: rc 1"
+grep -q 'older than 30 minutes' "$TMP/swout" && grep -q "run Step 7's cleanup" "$TMP/swout" && ok "5p''. …says it is a crashed run's, and to clean up" || no "5p''. a stale lock was not named as one" "$(cat "$TMP/swout")"
+rm -rf "$NEWC.lock"
+grep -q '^On `NO CLONE`, run Step 1.s block as written' "$SPEC" && ok "5q. spec: NO CLONE sends the session to Step 1's block" || no "5q. spec: nothing says what to do on NO CLONE"
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ] || exit 1
