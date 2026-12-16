@@ -353,8 +353,10 @@ if [ ! -d "$CLONE/.git" ] && [ -d "$OLD_CLONE/.git" ]; then
 elif [ ! -d "$CLONE/.git" ] && [ ! -e "$CLONE.lock" ]; then
   # A spec older than v0.6.0 removed its own clone at Step 2.5 and took no lock: nothing is left to read.
   echo "NO CLONE: run Step 1's block as written, then this step"
+elif [ ! -d "$CLONE/.git" ] && [ -n "$(find "$CLONE.lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+  echo "FATAL: no clone at $CLONE, and its lock is older than 30 minutes (a crashed run); run Step 7's cleanup, then /aios:update again" >&2; exit 1
 elif [ ! -d "$CLONE/.git" ]; then
-  echo "FATAL: no clone at $CLONE, while its lock is held; run Step 7's cleanup, then /aios:update again" >&2; exit 1
+  echo "FATAL: another /aios:update holds $CLONE.lock and has not cloned yet. Rerun when it finishes; do NOT run Step 7's cleanup, the clone and the lock are the other run's." >&2; exit 1
 else
   echo "clone in place"
 fi
