@@ -1,14 +1,16 @@
 # Spawn-inbox contract 5: the `open` verb
 
-> **Status: specified, not in force.** This spec and its conformance fixture
-> (`inbox-contract-5.conformance.json`, checked by `tests/inbox-contract-5.test.sh`) ship first. Contract 4
-> stays in force until both surfaces implement the verb and stamp `aios-spawn-inbox: contract 5` in
-> `~/.aios/spawn-inbox/README.md`. Until then a session must not send `open`: a fulfiller on contract 4
-> dead-letters it as an unknown action.
+> **Status: in force.** Both surfaces implement the verb and stamp `aios-spawn-inbox: contract 5` in
+> `~/.aios/spawn-inbox/README.md`. Read that stamp before sending `open`: a fulfiller still on contract 4
+> dead-letters it as an unknown action. The conformance fixture (`inbox-contract-5.conformance.json`) is
+> checked by `tests/inbox-contract-5.test.sh` here and run by both surfaces.
 
 ## What changes
 
-One new verb. Nothing that worked stops working; the other four verbs and the contract 4 fields are unchanged.
+One new verb, and one change to how a waiting `send` is delivered. On a surface stamped contract 5, newer
+sends from one sender to a busy session ride the oldest as one prompt instead of replacing it, and a send
+replaces a waiting one only by naming its file in `"replaces"` (#266, specified in
+[inbox-contract-4.md](inbox-contract-4.md)). The other four verbs and the contract 4 fields are otherwise unchanged.
 
 `open` asks a surface to show a file in its own viewer, beside the sessions: the AIOS App opens it in a
 viewer pane, AIOS Glass in an editor tab. It exists because a session had no way to show the operator a
