@@ -126,8 +126,33 @@ RUN="$tmp/.aios/run"; adds(){ grep -A1 -x -- '--add-dir' "$tmp/args" 2>/dev/null
 TF=$(ls "$RUN"/handoff-*/aios-spawn-task-worker.md 2>/dev/null | head -1); H=$(dirname "$TF")
 [ -z "$(adds)" ] && ok "a spawn with a task grants no folder, so nothing raises the trust question" || no "a spawn with a task still grants" "$(adds | tr '\n' ' ')"
 [ -n "$TF" ] && [ "$(cat "$tmp/lastarg")" = "$(cat "$TF")" ] && ok "the session's prompt is the task file's text, not a pointer to it" || no "the prompt is not the task file's text" "$(head -c 120 "$tmp/lastarg")"
-case "$(cat "$tmp/lastarg")" in *"
-task") ok "the task itself ends the prompt, after the preamble" ;; *) no "the task is not at the end of the prompt" ;; esac
+# #581: the session's first message is the task and nothing else (the App's + starts a session the
+# same way); the context preamble reaches it as --append-system-prompt-file, a file in the same folder.
+[ "$(cat "$tmp/lastarg")" = "task" ] && ok "the prompt is exactly the task, with no preamble in front of it" || no "the prompt holds more than the task" "$(head -c 120 "$tmp/lastarg")"
+PF=$(grep -A1 -x -- '--append-system-prompt-file' "$tmp/args" 2>/dev/null | tail -1)
+[ -n "$PF" ] && [ "$PF" -ef "$RUN/spawn-preamble-worker.md" ] && ok "the preamble reaches claude as --append-system-prompt-file, from the run dir (never granted)" || no "no --append-system-prompt-file for the preamble" "$(tr '\n' ' ' < "$tmp/args" | head -c 200)"
+[ -n "$PF" ] && grep -q '^# Before the task' "$PF" 2>/dev/null && ok "that file holds the context preamble" || no "the preamble file is missing or empty" "$PF"
+grep -q 'Before the task' "$TF" 2>/dev/null && no "the task file still holds the preamble" || ok "the task file holds no preamble"
+NXT=$(grep -A2 -x -- '--append-system-prompt-file' "$tmp/args" | sed -n 3p); case "$NXT" in --*) ok "--append-system-prompt-file is followed by a flag, never by the prompt" ;; *) no "--append-system-prompt-file is followed by '$NXT'" ;; esac
+# The advisor block (an advised Sonnet- or Haiku-class worker) stays with the task: it is this
+# worker's instruction, so it is the one thing the first message may carry besides the task.
+rm -f "$tmp/args"; runspawn --tier scale --advisor judgment worker "task"
+case "$(cat "$tmp/lastarg")" in "task"*"# You have an advisor"*) ok "an advised Sonnet worker's prompt is the task, then the advisor block" ;; *) no "the advisor block is not after the task" "$(head -c 160 "$tmp/lastarg")" ;; esac
+grep -q 'Before the task' "$tmp/lastarg" && no "the advised worker's prompt holds the preamble" || ok "the advised worker's prompt holds no preamble"
+# The path is read ONCE and unset (#582): the primary session's function runs through the same
+# launcher, so a shell that inherited the variable must not hand a worker's preamble on.
+mkdir -p "$tmp/bin2"; printf '#!/bin/sh\nprintf "%%s" "${CLAUDE_SPAWN_PREAMBLE-unset}" > "%s/child-env"\nprintf "%%s\\n" "$@" > "%s/args2"\nexit 0\n' "$tmp" "$tmp" > "$tmp/bin2/claude"; chmod +x "$tmp/bin2/claude"
+printf 'x\n' > "$tmp/pre.md"
+after=$( env -u CLAUDECODE CLAUDE_SPAWN_PREAMBLE="$tmp/pre.md" HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin2:$PATH" bash -c 'eval "$1"; _claude_with_respawn worker ""; printf "%s" "${CLAUDE_SPAWN_PREAMBLE-unset}"' _ "$FNS" 2>/dev/null )
+grep -A1 -x -- '--append-system-prompt-file' "$tmp/args2" 2>/dev/null | tail -1 | grep -qx "$tmp/pre.md" && ok "CLAUDE_SPAWN_PREAMBLE still becomes --append-system-prompt-file" || no "the preamble flag was lost" "$(cat "$tmp/args2" 2>/dev/null | tr '\n' ' ')"
+[ "$(cat "$tmp/child-env" 2>/dev/null)" = unset ] && ok "the session itself does not inherit CLAUDE_SPAWN_PREAMBLE" || no "the session inherited CLAUDE_SPAWN_PREAMBLE" "$(cat "$tmp/child-env" 2>/dev/null)"
+[ "$after" = unset ] && ok "the shell that ran the launcher no longer has CLAUDE_SPAWN_PREAMBLE" || no "CLAUDE_SPAWN_PREAMBLE survives the launch" "$after"
+ln -s "$tmp/pre.md" "$tmp/pre-link.md"; rm -f "$tmp/args2"
+env -u CLAUDECODE CLAUDE_SPAWN_PREAMBLE="$tmp/pre-link.md" HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin2:$PATH" bash -c 'eval "$1"; _claude_with_respawn worker ""' _ "$FNS" >/dev/null 2>&1
+grep -x -- '--append-system-prompt-file' "$tmp/args2" >/dev/null 2>&1 && no "a preamble path that is a link was passed" || ok "a preamble path that is a link is refused"
+# A session not started by spawn() gets no such flag.
+rm -f "$tmp/args"; env -u CLAUDECODE -u CLAUDE_SPAWN_PREAMBLE HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn worker ""' _ "$FNS" >/dev/null 2>&1
+grep -x -- '--append-system-prompt-file' "$tmp/args" >/dev/null 2>&1 && no "a session spawn did not start got --append-system-prompt-file" || ok "without CLAUDE_SPAWN_PREAMBLE, no --append-system-prompt-file (byte-identical to before)"
 case "$H" in "$RUN"/handoff-????????????????) ok "the task file sits in its own handoff folder" ;; *) no "no task file in a handoff folder" "$(ls -la "$RUN" 2>&1)" ;; esac
 HM=$(stat -c '%a' "$H" 2>/dev/null || stat -f '%Lp' "$H" 2>/dev/null); [ "$HM" = 700 ] && ok "the handoff folder is mode 700" || no "handoff folder mode $HM"
 rm -f "$tmp/args"; runspawn worker "$(head -c 100001 /dev/zero | tr '\0' 'x')"
@@ -135,6 +160,11 @@ H=$(adds | grep "^$RUN/handoff-[0-9a-f]\{16\}$")
 [ -n "$H" ] && [ "$(adds | grep -c .)" = 1 ] && ok "a task over 100 KB keeps --add-dir for ONE handoff folder" || no "the oversized task's grant is not one handoff folder" "$(adds | tr '\n' ' ')"
 case "$(cat "$tmp/lastarg")" in "Read $H/aios-spawn-task-worker.md and follow the instructions inside.") ok "a task over 100 KB is still handed over as a Read line" ;; *) no "the oversized task's prompt is wrong" "$(head -c 120 "$tmp/lastarg")" ;; esac
 adds | grep -q -x "$RUN" && no "the whole run dir was granted" || ok "the run dir itself is never granted"
+# #582: the granted handoff folder must not hold the preamble, or a worker's edit to it becomes its
+# own system prompt on the next respawn.
+PF=$(grep -A1 -x -- '--append-system-prompt-file' "$tmp/args" 2>/dev/null | tail -1); inside=""
+for g in $(adds); do case "$PF" in "$g"/*) inside="$g" ;; esac; done
+[ -n "$PF" ] && [ -z "$inside" ] && ok "with a granted folder, the preamble is outside every granted folder" || no "the preamble sits in a granted folder" "PF=$PF granted=$inside"
 NXT=$(grep -A2 -x -- '--add-dir' "$tmp/args" | sed -n 3p); case "$NXT" in --*) ok "--add-dir is followed by a flag, so the prompt is never read as a folder" ;; *) no "--add-dir is followed by '$NXT'" "the flag takes several values; a prompt after it is read as a directory" ;; esac
 rm -f "$tmp/args"; mkdir -p "$tmp/extra"; runspawn --add-dir "$tmp/extra" worker "task"
 adds | grep -q -x "$tmp/extra" && [ "$(adds | grep -c .)" = 1 ] && ok "a given --add-dir reaches claude, and alone" || no "a given --add-dir was lost, or a handoff folder came with it" "$(adds | tr '\n' ' ')"
