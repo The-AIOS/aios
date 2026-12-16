@@ -7,7 +7,10 @@
 
 ## What changes
 
-One new verb. Nothing that worked stops working; the other four verbs and the contract 4 fields are unchanged.
+One new verb, and one change to how a waiting `send` is delivered. On a surface stamped contract 5, newer
+sends from one sender to a busy session ride the oldest as one prompt instead of replacing it, and a send
+replaces a waiting one only by naming its file in `"replaces"` (#266, specified in
+[inbox-contract-4.md](inbox-contract-4.md)). The other four verbs and the contract 4 fields are otherwise unchanged.
 
 `open` asks a surface to show a file in its own viewer, beside the sessions: the AIOS App opens it in a
 viewer pane, AIOS Glass in an editor tab. It exists because a session had no way to show the operator a
