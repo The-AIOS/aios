@@ -35,7 +35,6 @@ Draft tailored proposals from project notes, the operator's documented offerings
 
 ## Skills
 - `doc-coauthoring`: co-author the proposal with the operator (structured, iterative), not a one-shot wall of text.
-- `data-presentation`: shape pricing tables, ROI and scope into decision-ready visuals the buyer can act on.
 - `voice-gate`: a proposal that reads as generated undercuts the credibility it is trying to establish. Check the cover letter, the executive summary and every section opener before it goes to a buyer.
 
 ## Instructions

@@ -17,7 +17,7 @@ updated: '2026-11-13'
 
 | Folder | What | Upstream | License |
 |---|---|---|---|
-| [`skills/aios/`](./aios/) | AIOS-bundled skills (33) — high-signal coding/Obsidian/meta/systems after the 2026-05-21 audit. See "What got pruned" below for what was removed. | This framework | GPL-2.0-or-later |
+| [`skills/aios/`](./aios/) | AIOS-bundled skills (32) — high-signal coding/Obsidian/meta/systems after the 2026-05-21 audit. See "What got pruned" below for what was removed. | This framework | GPL-2.0-or-later |
 | [`skills/anthropic/`](./anthropic/) | Anthropic's example skills (11) — skill-creator, claude-api, mcp-builder, frontend-design, theme-factory, doc-coauthoring, internal-comms, web-artifacts-builder, webapp-testing, algorithmic-art, slack-gif-creator | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 |
 | [`skills/superpowers/`](./superpowers/) | Core software-engineering workflows (14) — TDD, debugging, code review, plans, brainstorming, worktrees, subagent dispatching Registered by `skills/setup.sh` only when no Superpowers plugin is installed (a plugin provides them otherwise). | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
 | [`skills/cloudflare/`](./cloudflare/) | Source-code security audit (1) — `security-audit`: reconnaissance, attack-class playbooks, an evidence bar, a coverage ledger, and validators for its findings. Wired to the `security-engineer` agent; guidance by default, a full audit only when asked | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT |
@@ -86,9 +86,7 @@ Core software-engineering disciplines, vendored at v7.0.2 (14 of its 15 skills; 
 - `error-handling-patterns` — error design across languages
 - `database-migration` — zero-downtime migration patterns
 
-**Stack-specific consolidated**
-- `python-best-practices` — design patterns + error handling + project structure + pytest, with deep references
-- `react-nextjs-patterns` — App Router + RSC + state management, with deep references
+**Stack-specific**
 - `tailwind-design-system` — Tailwind v4 system patterns
 
 **Obsidian (vault power-user)**
@@ -105,7 +103,6 @@ Core software-engineering disciplines, vendored at v7.0.2 (14 of its 15 skills; 
 - `motion-lab` — make motion that renders to video or GIF (a loop, a sting, a title card, a launch or explainer film, a deck component as a clip): every frame a pure function of t, direction given as numbers (the eight-line template, easings, springs as damping ratio, beat grid), and a render → look → fix loop measured by `hooks/media/motion-render.py` + `hooks/media/motion-check.py`. Not for reading someone else's video (`watch-video`)
 - `boards` — build, update and remove a sidebar card in the AIOS App: one static `index.html` per folder under `~/.aios/boards/`, an optional `board.json` (title, `valid_for` seconds), a locked-down viewer (no scripts, no network, same-folder assets only), an atomic writer, and sizing for a ~280 px column. Glass does not show boards
 - `prompt-engineering-patterns` — production LLM prompting
-- `data-presentation` — storytelling + dashboard design (consolidated)
 - `financial-modeling` — a founder's bottom-up financial model as executable tooling, not training knowledge: an interview that turns how the business works into a spec, a generator that writes a live-formula workbook (five years monthly, three statements, unit economics per channel, funding and founders' value, scenarios, dashboard, waterfalls), a formula evaluator and checks that prove they can fail, a test drive, and the monthly update that re-anchors on actuals. Google Sheets by default when Workspace is connected, else .xlsx. Used by `financial-modeler`
 - `infographic-builder` — turn a structured doc (ingest, role report, weekly learnings) into a self-contained HTML one-pager; brand-first theming with [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) as the fallback library
 - `shipping-a-saas` — the build ORDER and the day-one defaults that decide whether a product is supportable later: admin view + impersonation + deterministic seed data at rung **2**, before auth and before the product (the rung everyone builds last and then spends months reading the database by hand). Plus deterministic seeds, non-sequential ids, one-command environments, integer money, PR discipline, and platform traps. Opinionated defaults, overridable in `USER.md`. Wired into `technical-cofounder`, `code-reviewer`, `security-engineer`
@@ -131,7 +128,7 @@ Core software-engineering disciplines, vendored at v7.0.2 (14 of its 15 skills; 
 
 `defuddle` · `explain-code` · `web-design-guidelines` · `code-review-excellence` (superpowers covers) · `git-advanced-workflows` · `modern-javascript-patterns` · `architecture-decision-records` · `interaction-design` · `visual-design-foundations` · `design-system-patterns` · `web-component-design` · `responsive-design` · `competitive-landscape` · `market-sizing-analysis` · `startup-financial-modeling` · `startup-metrics-framework` · `risk-metrics-calculation` · `billing-automation` · `cost-optimization` · `team-composition-analysis` · `employment-contract-templates` · `sast-configuration` · `secrets-management` · `security-requirement-extraction` · `stride-analysis-patterns` · `threat-mitigation-mapping`
 
-Their content lives in git history if anything needs to come back. 9 others (python-*, next/react-*, data-*) folded into 3 consolidated meta-skills with `references/*.md` preserving deep content.
+Their content lives in git history if anything needs to come back. 9 others (python-*, next/react-*, data-*) folded into 3 consolidated meta-skills (`python-best-practices`, `react-nextjs-patterns`, `data-presentation`) with `references/*.md` preserving deep content. Those three were removed in December 2026 for the reason the rest went: their references were word-for-word copies of generic material Claude already knows (#584).
 
 ---
 
