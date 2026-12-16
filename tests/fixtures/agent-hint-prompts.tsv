@@ -1,0 +1,41 @@
+# Hook G's prompt set (#332): expected agent (or -) <TAB> prompt. Real asks and the live misses,
+# the hook scored against all of them by tests/suggest-agent-hint.test.sh. Tune keywords, the
+# WEAK list or the evidence rules until every line holds; never patch one line's words alone.
+invoice-tracker	help me check October's invoices before Friday
+invoice-tracker	which invoices are overdue and who still owes us a payment
+accountant	help me with this quarter's bookkeeping and taxes please
+accountant	sort out the invoices and bookkeeping for November and reconcile the bank statement
+accountant	what does our cash flow look like for the next two quarters
+lawyer	review this NDA and the liability clause
+deck-builder	can you build me a pitch deck for investors
+content-writer	write a blog post about our launch
+proposal-writer	draft a proposal with a quote for the Acme engagement
+crm-updater	update the CRM with the deals from this week's calls
+security-engineer	audit our login flow for auth vulnerabilities and token leaks
+security-engineer	run a threat model on the new upload endpoint before we ship it
+-	hello there my friend how are you
+-	what time is it in Madrid right now
+-	rename this file to something better please
+-	thanks, that worked. quote any hint you received in your next reply
+-	can you quote the exact error message you saw
+-	From aios-app@mini: App 0.18.3 is built; pipeline/resolve-tier now reads the saved default
+-	the job in hooks/pipeline/vault-backup.sh and pipeline-executor.py both passed on the branch
+-	From sarah@mini 17:16 Mon: assemble the release branches and merge the verdicted heads by Thursday
+-	Read /Users/op/.aios/bus-payloads/aios-canonical-1796686301226.md and follow the full instructions inside it
+-	<pasted_content id="a1">From aios-security@mini (17:47): reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a1">
+accountant	<pasted_content id="a2">reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a2">
+-	before merging we should dry run and test the update, then we decide when we are ready to merge and release the new tag
+kdp-publisher	do a KDP dry run on the paperback before I upload it
+financial-modeler	hazme un modelo financiero para mi startup con flujo de caja a cinco años
+financial-modeler	monte um modelo financeiro com fluxo de caixa para a minha empresa
+accountant	necesito revisar la contabilidad y el estado de resultados de octubre
+lawyer	revisa este contrato y el acuerdo de confidencialidad antes de firmar
+invoice-tracker	quais clientes estão com pagamento pendente e qual fatura venceu este mês
+proposal-writer	prepara una propuesta comercial y la cotización para el cliente nuevo
+lead-generator	encuentra clientes potenciales para nuestro producto en Monterrey
+crm-updater	pon al día el embudo de ventas con lo que cerramos esta semana
+-	gracias, eso es todo por hoy, nos vemos mañana temprano
+-	list every cron job and flag the ones that miss the cache on every single fire
+-	which scheduled task fires more often than once an hour
+-	add a test that checks the webhook fires twice
+crisis-mode	everything is on fire today, the client is furious and the launch broke

@@ -20,7 +20,7 @@ no(){ echo "  ✗ $1"; FAIL=$((FAIL+1)); }
 
 for f in "$AC" "$ANA" "$SCAN"; do [ -x "$f" ] || { echo "::error::missing/!exec: $f"; exit 1; }; done
 
-newrepo(){ local d; d=$(mktemp -d); git -C "$d" init -q; git -C "$d" config user.email t@t.io; git -C "$d" config user.name t; echo "$d"; }
+newrepo(){ local d; d=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$d" init -q; git -C "$d" config user.email t@t.io; git -C "$d" config user.name t; echo "$d"; }
 
 echo "── aios-commit: refuses no-path (never -A) ──"
 R=$(newrepo); ( cd "$R"; echo x>f; git add -A; git commit -qm init
@@ -188,15 +188,13 @@ R=$(newrepo); ( cd "$R"; echo gpl > LICENSE; echo old > NOTICE; git add -A; git 
   || no "index sync aborted on a non-matching pathspec — status will show phantom MM"
 rm -rf "$R"
 
-# NO test for the stale-index NOTE itself, deliberately. With the per-path sync above there is no
-# longer a way to leave the index lagging without also breaking the commit: every mechanism that
-# stops `git add` writing the index (read-only .git, unreadable file) equally stops the lock, the
-# throwaway index, or update-ref. Attempted via `chmod -w .git` — the whole run fails, so the test
-# would assert on an artificial state that no real failure produces. The NOTE stays in the hook as
-# a BACKSTOP (a per-path add can still fail for reasons not enumerated here), but an untestable
-# backstop is documented as one rather than given a test that proves nothing.
+# Nothing inside this run can leave the index lagging without also breaking the commit: every
+# mechanism that stops `git add` writing the index (read-only .git, unreadable file) equally stops
+# the lock, the throwaway index, or update-ref (tried with `chmod -w .git`: the whole run fails).
+# Another process CAN: a concurrent `git status` writing back an index it read before the sync.
+# That case, its repair and the NOTE it falls through to are tested near the end of this file.
 echo "── aios-commit: the sync verifies itself (assertion present, not just attempted) ──"
-grep -q 'index still lags HEAD' "$AC" && grep -q 'git diff --cached --name-only HEAD' "$AC" \
+grep -q 'index still lags HEAD' "$AC" && grep -q 'git diff --cached -z --name-only HEAD' "$AC" \
   && ok "post-sync verification + operator-facing NOTE are wired into the hook" \
   || no "the stale-index verification was removed — silent staleness can return"
 
@@ -215,7 +213,7 @@ grep -q 'index still lags HEAD' "$AC" && grep -q 'git diff --cached --name-only 
 # and the hook now skips it (tested below with the --vault rename). A stand-in makes the
 # failure genuine and deterministic.
 echo "── aios-commit: the sync reports its own failure, not just the resulting staleness ──"
-R=$(mktemp -d); SHIM=$(mktemp -d); REALGIT=$(command -v git)
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; SHIM=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; REALGIT=$(command -v git)
 printf '#!/bin/sh\nif [ -z "$GIT_INDEX_FILE" ] && [ "$1" = add ] && [ "$2" = --all ]; then echo "fatal: simulated index write failure" >&2; exit 128; fi\nexec "%s" "$@"\n' "$REALGIT" > "$SHIM/git"; chmod +x "$SHIM/git"
 ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false \
   && mkdir -p "00 - notes" && echo one > "00 - notes/a.md" && git add -A && git commit -qm init \
@@ -288,7 +286,7 @@ rm -rf "$R"
 # forced to infer it from the commit SUBJECT — a convention, not a fact. This
 # records it. Additive by design: no env var → no trailer, so a human at a
 # terminal or an older Claude is unaffected.
-R=$(mktemp -d); ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t \
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; ( cd "$R" && git init -q . && git config user.email t@t && git config user.name t \
   && git config commit.gpgsign false && echo x > a.md && git add a.md && git commit -qm base ) >/dev/null 2>&1
 
 ( cd "$R" && echo y > a.md && CLAUDE_CODE_SESSION_ID="sess-abc-123" "$AC" --no-push -m "feat: tagged" -- a.md >/dev/null 2>&1 \
@@ -321,7 +319,7 @@ rm -rf "$R"
 # Reported as "the sweep misses tracked dotfiles"; re-measured as "the index was lying". The
 # reporter could not reconstruct the state, so it is constructed here — deliberately, because a
 # fix for a state nobody can reproduce is a fix nobody can verify.
-R=$(mktemp -d "${TMPDIR:-/tmp}/ac-idx.XXXXXX")
+R=$(mktemp -d "${TMPDIR:-/tmp}/ac-idx.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 ( cd "$R" && git init -q . && git config user.email t@t.io && git config user.name T \
   && git config commit.gpgsign false && mkdir -p vault && echo A > vault/n.md \
   && git add -A && git commit -qm base ) >/dev/null 2>&1
@@ -396,12 +394,12 @@ h5w(){ # $1 hook → "<stderr WARNING count>:<git status line count>"
   printf '%s:%s' "$(printf '%s' "$e" | grep -c 'WARNING')" "$(git -C "$r" status --porcelain | grep -c .)"; rm -rf "$r"
 }
 [ "$(h5w "$AC")" = "0:0" ] && ok "git mv then --vault → no warning, clean status" || no "git mv then --vault → warning:status = $(h5w "$AC")" "a false sync warning on a successful commit"
-H5W=$(mktemp -d); mkdir -p "$H5W/git"; cp "$ROOT/hooks/git/secret-scan.sh" "$H5W/git/"
+H5W=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H5W/git"; cp "$ROOT/hooks/git/secret-scan.sh" "$H5W/git/"
 mkdir -p "$H5W/vault"; sed '/the old half of a staged/,/^    fi$/d' "$AC" > "$H5W/vault/aios-commit"; chmod +x "$H5W/vault/aios-commit"
 case "$(h5w "$H5W/vault/aios-commit")" in 0:*) no "control: without the skip the warning did not return" "the check above proves nothing";; *) ok "control: without the skip, the false warning returns";; esac
 rm -rf "$H5W"
 H5_PIN=a1bdd93a25a85749df66db0a94a8ea4701fbefc7
-H5_OLD=$(mktemp -d); mkdir -p "$H5_OLD/git"
+H5_OLD=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$H5_OLD/git"
 if git -C "$ROOT" cat-file -e "$H5_PIN:hooks/aios-commit" 2>/dev/null \
    && git -C "$ROOT" show "$H5_PIN:hooks/aios-commit" > "$H5_OLD/aios-commit" \
    && git -C "$ROOT" show "$H5_PIN:hooks/git/secret-scan.sh" > "$H5_OLD/git/secret-scan.sh" \
@@ -446,7 +444,7 @@ rm -rf "$R"
 
 echo "── no git identity: the commit lands and says whose name it went out under (#224) ──"
 # With no user.email anywhere, git guesses one from the account and host, and nothing said so.
-R=$(mktemp -d); git -C "$R" init -q; echo a > "$R/a.md"
+R=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; git -C "$R" init -q; echo a > "$R/a.md"
 OUT=$( cd "$R" && env -u GIT_AUTHOR_EMAIL -u EMAIL GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
        "$AC" -m "no identity" --no-push -- a.md 2>&1 >/dev/null )
 # Whether git can then commit depends on the machine: macOS guesses user@host.local, while a host
@@ -471,6 +469,81 @@ grep -q "index.lock" "$R/.err" && grep -q "remove it, then run: git reset -- b.m
   && ok "the warning names the lock file and the order that works" \
   || { no "the warning does not name the lock or how to clear it"; sed 's/^/     /' "$R/.err" | head -4; }
 rm -f "$R/.git/index.lock"; rm -rf "$R"
+
+# A concurrent `git status` reads the real index before it takes the lock and writes its refreshed
+# copy back afterwards, undoing every per-path sync `git add` that landed in between: committed
+# deletions came back as `AD`. Measured with a real `git status` loop (200 paths: 5 and 8 lost;
+# 0 with GIT_OPTIONAL_LOCKS=0). A real race is not deterministic, so a stand-in `git` replays it:
+# it saves the real index just before one path's sync and writes that copy back right after a
+# later path's sync, exactly what the racing status does. The `reset` it can disable and count
+# is the repair under test.
+race_shim(){ # $1 shim dir
+  printf '#!/bin/sh\nREAL="%s"\nif [ -z "$GIT_INDEX_FILE" ]; then\n  case "$1" in\n    reset) [ -n "$SHIM_LOG" ] && echo reset >> "$SHIM_LOG"; [ -n "$SHIM_NOOP_RESET" ] && exit 0\n           if [ -n "$SHIM_LOCKED_ONCE" ] && [ ! -e "%s/locked" ]; then touch "%s/locked"; echo "fatal: Unable to create index.lock: File exists." >&2; exit 128; fi ;;\n    add) if [ "$2" = --all ]; then\n           idx=$("$REAL" rev-parse --git-path index)\n           [ -n "$SHIM_NOOP_ADD" ] && [ "$4" = "$SHIM_NOOP_ADD" ] && exit 0\n           [ -n "$SHIM_SAVE_AT" ] && [ "$4" = "$SHIM_SAVE_AT" ] && cp "$idx" "%s/saved"\n           if [ -n "$SHIM_CLOBBER_AT" ] && [ "$4" = "$SHIM_CLOBBER_AT" ]; then "$REAL" "$@"; rc=$?; cp "%s/saved" "$idx"; exit $rc; fi\n         fi ;;\n  esac\nfi\nexec "$REAL" "$@"\n' "$(command -v git)" "$1" "$1" "$1" "$1" > "$1/git"; chmod +x "$1/git"
+}
+race_repo(){ # four committed files, deleted from disk, as an update removing framework files
+  local d; d=$(newrepo); ( cd "$d"; for f in a b c d; do echo "$f" > "$f"; done; git add -A; git commit -qm init; rm a b c d ); echo "$d"
+}
+
+echo "── aios-commit: a concurrent index write undoing the sync is repaired (paths came back AD) ──"
+R=$(race_repo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT=c SHIM_CLOBBER_AT=d "$AC" --no-push -m "remove" -- a b c d 2>&1 )
+( cd "$R"; [ -z "$(git ls-tree --name-only HEAD)" ] && [ -z "$(git status --porcelain)" ] ) \
+  && case "$OUT" in *"re-synced 2 committed path(s)"*) true ;; *) false ;; esac \
+  && ! case "$OUT" in *"index still lags HEAD"*) true ;; *) false ;; esac \
+  && ok "two clobbered deletions re-synced: index matches HEAD, no NOTE, the repair is reported" \
+  || no "a clobbered sync left the index lagging (status shows AD for committed deletions)" "$OUT"
+rm -rf "$R" "$SHIM"
+
+echo "── aios-commit: no concurrent write, no extra pass ──"
+R=$(race_repo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_LOG="$SHIM/log" "$AC" --no-push -m "remove" -- a b c d 2>&1 )
+( cd "$R"; [ -z "$(git status --porcelain)" ] ) && [ ! -s "$SHIM/log" ] \
+  && ! case "$OUT" in *"re-synced"*) true ;; *) false ;; esac \
+  && ok "clean sync: zero re-sync passes, nothing reported" \
+  || no "the re-sync ran on a sync nothing undid" "$(cat "$SHIM/log" 2>/dev/null)"
+rm -rf "$R" "$SHIM"
+
+echo "── aios-commit: a repair that meets the other process's index.lock waits and tries again ──"
+R=$(race_repo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT=c SHIM_CLOBBER_AT=d SHIM_LOCKED_ONCE=1 SHIM_LOG="$SHIM/log" "$AC" --no-push -m "remove" -- a b c d 2>&1 )
+( cd "$R"; [ -z "$(git status --porcelain)" ] ) && [ "$(grep -c reset "$SHIM/log" 2>/dev/null)" = 2 ] \
+  && ! case "$OUT" in *"index still lags HEAD"*) true ;; *) false ;; esac \
+  && ok "a locked first reset is retried: index matches HEAD on the second pass" \
+  || no "a reset that hit index.lock gave up instead of retrying" "$OUT"
+rm -rf "$R" "$SHIM"
+
+echo "── aios-commit: a repair that cannot take stops after 3 passes and says so ──"
+R=$(race_repo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT=c SHIM_CLOBBER_AT=d SHIM_NOOP_RESET=1 SHIM_LOG="$SHIM/log" "$AC" --no-push -m "remove" -- a b c d 2>&1 ); RC=$?
+[ "$RC" = 0 ] && [ "$(grep -c reset "$SHIM/log" 2>/dev/null)" = 3 ] \
+  && case "$OUT" in *"index still lags HEAD"*"  c"*"  d"*) true ;; *) false ;; esac \
+  && ( cd "$R"; [ -z "$(git ls-tree --name-only HEAD)" ] ) \
+  && ok "3 passes, then the NOTE names both paths; the commit stands" \
+  || no "a stuck repair looped, went silent or broke the commit" "rc=$RC resets=$(grep -c reset "$SHIM/log" 2>/dev/null)"
+rm -rf "$R" "$SHIM"
+
+echo "── aios-commit: the repair never touches a named path the commit did not change ──"
+R=$(newrepo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+( cd "$R"; echo a > a; echo u > u; git add -A; git commit -qm init
+  echo a2 > a; echo staged > u; git add u; echo u > u )   # u: another actor's staged edit, disk == HEAD
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_NOOP_ADD=u SHIM_LOG="$SHIM/log" "$AC" --no-push -m "edit a" -- a u 2>&1 )
+( cd "$R"; [ "$(git show :u)" = staged ] && [ "$(git show --name-only --format= HEAD)" = a ] ) && [ ! -s "$SHIM/log" ] \
+  && case "$OUT" in *"index still lags HEAD"*"  u"*) true ;; *) false ;; esac \
+  && ok "an unchanged named path keeps its staged entry; the NOTE names it, no reset ran" \
+  || no "the repair reset an index entry this commit did not write" "$OUT"
+rm -rf "$R" "$SHIM"
+
+# As a pathspec, `n[1].md` is also a pattern that matches `n1.md`. The repair must reset the note
+# with brackets in its name and leave the other file's staged entry alone.
+echo "── aios-commit: the repair reads a bracketed name as that name, not as a pattern ──"
+R=$(newrepo); SHIM=$(mktemp -d) || exit 1; race_shim "$SHIM"
+( cd "$R"; echo b > 'n[1].md'; echo o > n1.md; git add -A; git commit -qm init
+  echo b2 > 'n[1].md'; echo staged > n1.md; git add n1.md; echo o > n1.md )   # n1.md: another actor's staged edit, disk == HEAD
+OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT='n[1].md' SHIM_CLOBBER_AT='n[1].md' "$AC" --no-push -m "edit" -- 'n[1].md' 2>&1 )
+( cd "$R"; [ "$(git show ':n[1].md')" = b2 ] && [ "$(git show 'HEAD:n[1].md')" = b2 ] && [ "$(git show :n1.md)" = staged ] ) \
+  && ok "the bracketed note is re-synced; n1.md keeps its staged entry" \
+  || no "the repair's reset read a bracketed name as a pattern and reset another file" "$OUT"
+rm -rf "$R" "$SHIM"
 
 echo ""
 echo "── RESULT: $PASS passed, $FAIL failed  (bash $BASH_VERSION) ──"

@@ -127,7 +127,15 @@ def update(payload: str, gen=None) -> None:
     email = ""
     try:
         with open(claude_json, encoding="utf-8") as f:
-            email = json.load(f).get("oauthAccount", {}).get("emailAddress", "")
+            oauth = json.load(f).get("oauthAccount", {})
+        email = oauth.get("emailAddress", "")
+        # The account's key, as the watcher names it: email#organizationUuid when two
+        # listed accounts share the email (#322). The plain email if the list cannot say.
+        try:
+            from _accounts import seat_key
+            email = seat_key(oauth)
+        except Exception:
+            pass
     except Exception:
         pass
 

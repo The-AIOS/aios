@@ -29,7 +29,7 @@ SPEC="$ROOT/plugins/aios/commands/update.md"
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/ahead.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/ahead.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # The classifier, in the exact shape the spec prescribes.
 classify(){ # classify <base> <local> <upstream>   → IDENTICAL | STALE | AHEAD | DIVERGED | INCONCLUSIVE

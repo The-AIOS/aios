@@ -8,13 +8,21 @@ canonical would never reach an existing install: it would keep running whatever 
 morning. This reads the pin from the connector's own connector.json (its one home, which the App reads
 too) and re-registers only what floats.
 
+A connector whose package was renamed lists the old one in connector.json's `replaces`, with the last
+version the framework pinned it to: `"replaces": {"@old/pkg": "1.2.3"}`. A registration on that old
+package, at that version or floating, is moved to the new package's pin the same way, and the check
+prints the old and the new command under its `pin` line. The old package at another exact version is
+the operator's: reported, never rewritten.
+
     pin-connector.py obsidian              check: one line per registration found, nothing changed
     pin-connector.py obsidian --apply      re-register each floating one with the pinned version
     pin-connector.py obsidian --from 0.8.1 also move a registration on that older version (a pin bump)
 
 Lines:  `pin   <scope> ...  was: latest`  (floating; --apply moves it)
+        `pin   <scope> ...  was: <old pkg>@<v>`, then `  old: <command>` and `  new: <command>` (a renamed package)
         `= keep <scope>  already <pkg>@<version>`
-        `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>`
+        `! own  <scope>  kept your own install of <pkg> (<v>); the framework pins <x.y.z>` (for a renamed
+        package, the line also names the package it was renamed to)
         `! other <scope>  not recognised as <pkg>: left as it is`
         `none` when no registration of that name exists (nothing to do; setup registers it).
 
@@ -29,6 +37,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -101,6 +110,13 @@ def the_pin(framework, cid):
     sys.exit("pin-connector: %s pins no exact version (npx pkg@x.y.z, or uvx --from pkg==x.y.z)" % p)
 
 
+def the_replaced(framework, cid):
+    """{old npm package: the last version the framework pinned it to}, from connector.json's `replaces`."""
+    p = os.path.join(framework, "mcps", cid + "-mcp", "connector.json")
+    r = load(p).get("replaces") or {}
+    return {str(k): str(v) for k, v in r.items() if EXACT.match(str(v))} if isinstance(r, dict) else {}
+
+
 def registrations(cid, vault):
     """[(scope, project path or None, entry)] for every registration named cid."""
     out = []
@@ -138,8 +154,9 @@ UVX_VALUE_OPTIONS = {"--python", "-p", "--with", "-w", "--with-editable", "--wit
                      "--env-file", "--allow-insecure-host"}
 
 
-def classify(entry, tool, pkg, pin, also):
-    """('pin'|'keep'|'own'|'other', index of the package spec in entry["args"] or -1, the version found)."""
+def classify(entry, tool, pkg, pin, also, replaced=None):
+    """('pin'|'keep'|'own'|'other', index of the package spec in entry["args"] or -1, the version found).
+    A registration on a package in `replaced` reports its version as `<old pkg>@<v>`."""
     cmd, args, off = unwrap(entry)
     if entry.get("type", "stdio") != "stdio" or cmd not in (tool, tool + ".cmd", tool + ".exe"):
         return "other", -1, ""
@@ -149,6 +166,13 @@ def classify(entry, tool, pkg, pin, also):
             if a == pkg or a.startswith(pkg + "@"):
                 found = (i, a[len(pkg) + 1:] if a.startswith(pkg + "@") else "")
                 break
+        if not found:
+            for old, old_pin in sorted((replaced or {}).items()):
+                for i, a in enumerate(args):
+                    if a == old or a.startswith(old + "@"):
+                        v = a[len(old) + 1:] if a.startswith(old + "@") else ""
+                        kind = "pin" if v == old_pin or floating(v) else "own"
+                        return kind, i + off, "%s@%s" % (old, v or "no version")
     else:   # uvx: `--from pkg==v`, or the package named bare (or pkg@v) as the command to run
         if "--from" in args and args.index("--from") + 1 < len(args):
             i = args.index("--from") + 1
@@ -192,13 +216,34 @@ def pinned_args(tool, args, i, pkg, pin):
     return out
 
 
-def rest(tool, args, pkg):
+def rest(tool, args, pkg, others=()):
     """Every argument that is not the package spec: what a pin must leave exactly as it was."""
     a = list(args)
     if tool == "uvx" and "--from" in a and a.index("--from") + 1 < len(a):
         j = a.index("--from")
         del a[j:j + 2]
-    return [x for x in a if not (x == pkg or x.startswith(pkg + "@") or x.startswith(pkg + "=="))]
+    names = [pkg] + list(others)
+    return [x for x in a if not any(x == n or x.startswith(n + "@") or x.startswith(n + "==") for n in names)]
+
+
+def shown(entry, args=None):
+    """The command a registration runs, for the operator to read: an absolute path as it is (quoted),
+    every other argument redacted like any text from outside. The environment is never shown."""
+    out = []
+    for x in [str(entry.get("command", ""))] + [str(a) for a in (entry.get("args") or [] if args is None else args)]:
+        path = (x.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", x)) and "@" not in x and "=" not in x
+        x = re.sub(r"[\x00-\x1f\x7f]", "", x) if path else redact(x, 120)
+        out.append(x if re.match(r"^[\w@%+=:,./\\-]+$", x) else "'" + x.replace("'", "'\\''") + "'")
+    return " ".join(out)
+
+
+def moved(v, replaced):
+    """(old package, its version) when classify() found the registration on a replaced package (its version
+    reads `<old pkg>@<v>`), else None. Split on the package name, never on the last `@`: a fork's URL has its own."""
+    for old in replaced:
+        if v.startswith(old + "@"):
+            return old, v[len(old) + 1:]
+    return None
 
 
 def where(scope, proj):
@@ -227,10 +272,22 @@ def redact(text, limit=200):
     return s if len(s) <= limit else s[:limit - 3] + "..."
 
 
-def claude_mcp(args, cwd):
+# cmd.exe reads these in the arguments of a .cmd launcher, so a value holding one may not reach `claude mcp add`
+# as written; and the add runs after the remove (#490).
+# A carriage return or line feed ends the command line cmd.exe reads, so what follows never reaches it (#513).
+CMD_META = re.compile(r'[%!^&|<>"\r\n]')
+
+
+def claude_program():
+    """The claude program, as a path. On Windows npm installs it as claude.cmd, and subprocess, given the bare
+    name and no shell, looks for claude.exe only: the pin failed with WinError 2 (#490)."""
+    return shutil.which("claude")
+
+
+def claude_mcp(args, cwd, exe):
     """(ok, message): the message is redacted and bounded, because it is printed (#455)."""
     try:
-        r = subprocess.run(["claude", "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, "mcp"] + args, cwd=cwd, capture_output=True, text=True, timeout=60)
         return r.returncode == 0, redact((r.stderr or r.stdout).strip())
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, redact(e)
@@ -253,24 +310,38 @@ def main(argv):
     a = ap.parse_args(argv)
     vault = os.path.abspath(os.path.expanduser(a.vault))
     tool, pkg, pin, _ = the_pin(a.framework, a.id)
+    replaced = the_replaced(a.framework, a.id) if tool == "npx" else {}
     found = registrations(a.id, vault)
     if not found:
         print("none")
         return 0
     todo, bad = [], 0
     for scope, proj, entry in found:
-        kind, i, v = classify(entry, tool, pkg, pin, set(a.also))
+        kind, i, v = classify(entry, tool, pkg, pin, set(a.also), replaced)
         if kind == "pin":
-            print("pin   %s  was: %s" % (where(scope, proj), v))
+            print("pin   %s  was: %s" % (where(scope, proj), redact(v, 120)))
+            if moved(v, replaced):
+                new = pinned_args(tool, [str(x) for x in entry.get("args") or []], i, pkg, pin)
+                print("  old: %s" % shown(entry))
+                print("  new: %s" % shown(entry, new))
             todo.append((scope, proj, entry, i, v))
         elif kind == "keep":
             print("= keep %s  already %s@%s" % (where(scope, proj), pkg, pin))
+        elif kind == "own" and moved(v, replaced):
+            old, ov = moved(v, replaced)
+            print("! own  %s  kept your own install of %s (%s); that package was renamed to %s and gets no further releases; "
+                  "the framework pins %s@%s" % (where(scope, proj), old, redact(ov, 120), pkg, pkg, pin))
         elif kind == "own":
             print("! own  %s  kept your own install of %s (%s); the framework pins %s" % (where(scope, proj), pkg, redact(v, 120), pin))
         else:
             print("! other %s  not recognised as %s: left as it is" % (where(scope, proj), pkg))
     if not a.apply or not todo:
         return 0
+    exe = claude_program()
+    if not exe:
+        print("! could not pin: `claude` is not on PATH; nothing changed. Run this where `claude --version` works.")
+        return 1
+    batch = exe.lower().endswith((".cmd", ".bat"))
     for scope, proj, entry, i, v in todo:
         cwd = proj if proj and os.path.isdir(proj) else None
         if scope != "user" and not cwd:
@@ -279,14 +350,19 @@ def main(argv):
             continue
         old_args = [str(x) for x in entry.get("args") or []]
         new_args = pinned_args(tool, old_args, i, pkg, pin)
-        ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd)
+        if batch and any(CMD_META.search(x) for x in add_args(a.id, scope, entry, new_args) + add_args(a.id, scope, entry, old_args)):
+            print("! could not pin %s: claude is a .cmd launcher, which hands its arguments to cmd.exe, and this registration "
+                  "holds one of %% ! ^ & | < > \" or a line break; nothing changed" % where(scope, proj))
+            bad += 1
+            continue
+        ok, msg = claude_mcp(["remove", a.id, "-s", scope], cwd, exe)
         if not ok:
             print("! could not pin %s: claude mcp remove failed (%s); nothing changed" % (where(scope, proj), msg))
             bad += 1
             continue
-        ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd)
+        ok, msg = claude_mcp(add_args(a.id, scope, entry, new_args), cwd, exe)
         if not ok:
-            back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd)
+            back, _ = claude_mcp(add_args(a.id, scope, entry, old_args), cwd, exe)
             print("! could not pin %s: claude mcp add failed (%s); %s" % (
                 where(scope, proj), msg, "the original was added back" if back else
                 "AND THE ORIGINAL COULD NOT BE ADDED BACK: re-register it with: claude mcp " + " ".join(
@@ -297,9 +373,13 @@ def main(argv):
         same = lambda p: os.path.realpath(p) if p else None   # Claude Code keys local scope by the physical path
         after = {(s, same(p)): e for s, p, e in registrations(a.id, vault)}.get((scope, same(proj)))
         if after and classify(after, tool, pkg, pin, set())[0] == "keep" and \
-                rest(tool, [str(x) for x in after.get("args") or []], pkg) == rest(tool, old_args, pkg):
-            print("%s connector pinned to %s (was: %s) in %s. It now changes version only when an AIOS update says so."
-                  % (a.id.capitalize(), pin, v, where(scope, proj)))
+                rest(tool, [str(x) for x in after.get("args") or []], pkg, replaced) == rest(tool, old_args, pkg, replaced):
+            if moved(v, replaced):
+                print("%s connector moved to %s@%s (was: %s) in %s. It now changes version only when an AIOS update says so."
+                      % (a.id.capitalize(), pkg, pin, redact(v, 120), where(scope, proj)))
+            else:
+                print("%s connector pinned to %s (was: %s) in %s. It now changes version only when an AIOS update says so."
+                      % (a.id.capitalize(), pin, v, where(scope, proj)))
         else:
             print("! %s: re-registered, but the read-back does not show %s@%s with the same arguments" % (where(scope, proj), pkg, pin))
             bad += 1

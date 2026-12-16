@@ -13,15 +13,12 @@
 #
 # Output format: structured multi-line tag. Claude parses each field independently.
 # weekday + ISO date + 24h time + tz name + UTC offset + unix epoch.
+#
+# ONE clock read. Each field used to be its own `date` call, so a second ticking between two calls
+# made them disagree: `time` a second off `unix`, and at midnight a weekday from one day beside the
+# date of the next. One format string, one call; `%n` is a newline in both BSD and GNU date, and
+# the output is byte-identical to the six-call version (tests/inject-datetime.test.sh).
 
 set -euo pipefail
 
-cat <<EOF
-<system-time>
-weekday: $(date '+%A')
-date: $(date '+%Y-%m-%d')
-time: $(date '+%H:%M:%S')
-timezone: $(date '+%Z') ($(date '+%z'))
-unix: $(date '+%s')
-</system-time>
-EOF
+date '+<system-time>%nweekday: %A%ndate: %Y-%m-%d%ntime: %H:%M:%S%ntimezone: %Z (%z)%nunix: %s%n</system-time>'

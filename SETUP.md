@@ -112,7 +112,7 @@ Operator said *"set up my AI-OS from this repo"* or similar. You're the executor
    service at a time, only the ones they want. Nothing is lost by waiting; the offer is stronger.
 7. Install the **spawn wrapper** — `bash ~/aios/hooks/claude-identity/install-wrappers.sh` (or `.ps1` on Windows), then re-source the shell rc. **You run it** — it writes the operator's shell profile, so expect a permission prompt and say so in one sentence; never hand them the command to paste.
    > **The interview runs this a second time, on purpose — do not "deduplicate" it.** The installer reads `USER.md` to detect which session names are primary, and `USER.md` does not exist yet at this point in the sequence; the interview writes it at its Step 1 and re-runs the installer immediately after. This run gives the operator a working `spawn` during setup; that run makes it identity-aware. The script is idempotent (timestamped backup → strip prior banner → append fresh), so running it twice is free — and unlike the Obsidian registration above, neither run is redundant.
-8. Wire the **universal hooks** with one command, not a JSON edit: run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter §10's probe picks, e.g. `python`). It prints, one plain line per hook, what each does for the operator and changes nothing; show that to them, then run it again with `--apply`. It merges into the existing file (every key kept; an existing status line is kept, except the exact two-program form AIOS itself used to write, which becomes one program), backs the old file up, and reads its own write back. Approving one command is a decision a newcomer can make; approving a wall of JSON is not. **Only if it cannot run**, merge by hand, **yourself, with your file-edit tool** (keep every existing key). The hooks: `UserPromptSubmit` → `inject-datetime` (real clock in every prompt) + `statusLine` → `context-monitor.py` (context display, and the rate-limit cache writer in the same process) + **Hook D, provenance** (marks text you did not write: tool results from email/chat/docs/web/Forum, prompts the spawn inbox typed) + **Hook E, the floor at session start** (a compact context floor delivered to every new session) + **Hook F, the model-switch log** (one line whenever a session's model changes under it) + **Hook G, agent hints** (points a session at the one agent a request clearly fits), and, only when your settings have no `cleanupPeriodDays`, **transcript retention** (keeps session transcripts 10 years: Claude Code deletes them after 30 days by default, silently). See §10 below for exact JSON — **on Windows, use §10's Windows block as written**, not the macOS commands with words swapped: the Windows prerequisites install neither `pwsh` nor a working `python3`, so both names fail there.
+8. Wire the **universal hooks** with one command, not a JSON edit: run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter §10's probe picks, e.g. `python`). It prints, one plain line per hook, what each does for the operator and changes nothing; show that to them, then run it again with `--apply`. It merges into the existing file (every key kept; an existing status line is kept, except the exact two-program form AIOS itself used to write, which becomes one program), backs the old file up, and reads its own write back. Approving one command is a decision a newcomer can make; approving a wall of JSON is not. **Only if it cannot run**, merge by hand, **yourself, with your file-edit tool** (keep every existing key). The hooks: `UserPromptSubmit` → `inject-datetime` (real clock in every prompt) + `statusLine` → `context-monitor.py` (context display, and the rate-limit cache writer in the same process) + **Hook D, provenance** (marks text you did not write: tool results from email/chat/docs/web/Forum, prompts the spawn inbox typed) + **Hook E, the floor at session start** (a compact context floor delivered to every new session) + **Hook F, the model-switch log** (one line whenever a session's model changes under it) + **Hook G, agent hints** (points a session at the one agent a request clearly fits) + **Hook S, secret redaction** (a token or key in what a tool returns is replaced before the session sees it), and, only when your settings have no `cleanupPeriodDays`, **transcript retention** (keeps session transcripts 10 years: Claude Code deletes them after 30 days by default, silently). See §10 below for exact JSON — **on Windows, use §10's Windows block as written**, not the macOS commands with words swapped: the Windows prerequisites install neither `pwsh` nor a working `python3`, so both names fail there.
 9. **Do NOT ask the multi-account question here.** It used to live at this step (*"Do you use more than
    one Anthropic account?"*, plus a launchd install). On day one the operator has not hit a 5h/7d cap, so
    the question has no meaning yet and cannot be answered — it is the most expert-coded moment in the
@@ -236,7 +236,9 @@ winget install Python.Python.3.12
 winget install Obsidian.Obsidian
 # For the AIOS App (simplest — no IDE, no extension): download the Windows installer from
 #   https://github.com/The-AIOS/aios-app/releases  — then skip the Antigravity and Glass steps.
-#   SmartScreen warns on first run (unsigned): "More info" -> "Run anyway". It does not block.
+#   It is code-signed (publisher Pulsar Labs); SmartScreen may still warn the first time. Under
+#   "More info", Publisher should read Pulsar Labs; if it says Unknown publisher, don't run it
+#   and download it again from the release page.
 # For Antigravity IDE (recommended — Claude Code bundled): download from https://antigravity.google/product/antigravity-ide
 # For VS Code as the IDE alternative: winget install Microsoft.VisualStudioCode
 
@@ -392,7 +394,7 @@ The Obsidian MCP lets Claude read and write your vault notes directly.
 **Registered for you, once, by `/aios:cold-start-interview`'s Pre-step** — silently, with the resolved install path, and skipped if it is already there. The command is documented here for reference and for the rare manual repair; it is **not** a step to run during setup, and running it by hand with a different path is how the vault ends up bridged to a directory that does not exist:
 
 ```bash
-claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 ~/aios/vault
+claude mcp add obsidian -- npx -y @bitbonsai/mcpvault@0.19.0 ~/aios/vault
 ```
 
 ### 2. Google Workspace MCP (optional but recommended)
@@ -598,17 +600,22 @@ Merge `PreToolUse` alongside your existing `UserPromptSubmit` array — don't re
       { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --prompt", "timeout": 10 } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/bus_log.py ] || python3 ~/aios/hooks/context/bus_log.py --hook", "timeout": 10 } ] }
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/bus_log.py ] || python3 ~/aios/hooks/context/bus_log.py --hook", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --gate", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       {
         "matcher": "mcp__.*|WebFetch|WebSearch",
         "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --tool", "timeout": 10 } ]
-      }
+      },
+      { "matcher": "Read", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --read", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/context/provenance.py ] || python3 ~/aios/hooks/context/provenance.py --stamp", "timeout": 10 } ] }
     ]
   }
 }
 ```
+
+**The label outlives the session (#350).** Saved into the vault, outside words would otherwise lose their label. A session that has read outside content is noted (`~/.aios/run/provenance/<session>.json`, the kinds of source only, never the content); a `.md` note it writes under `vault/` gets `provenance: external` and `sources: [...]` in its frontmatter (`--stamp`, after the write; an edit never removes it, only you do, by hand); reading a stamped note labels it again (`--read`); the context floor marks a stamped `observed/` file; and a write into `context/observed/` by such a session asks you first (`--gate`) unless `INTENT.md`'s *Observed context writes* row says autonomous.
 
 Labels **inform** the model; they are not a lock. A send, create or share returns your own act and gets none; anything else from these services is labelled. Text pulled in by a shell command (`curl`) or a plain file read cannot be told apart by tool name and gets no label. Requests that a script writes straight into `~/.aios/spawn-inbox/` (not through a Claude session) are not fingerprinted, and a long request delivered as a pointer line is recognised by the pointer itself.
 
@@ -636,13 +643,28 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
-**Hook G — agent hints.** The `suggest-agent` skill only runs when a session decides by itself to open it, and mid-session it rarely does: a request squarely in an agent's field got a good answer and no agent. `hooks/agents/suggest-agent-hint.py` matches each prompt against the agents index (each agent's name, `aliases:` and match keywords) and, on one clear winner the session is not already wearing, adds one line of context pointing at the skill. The skill still decides, and may decide not to. It is silent for small talk, slash commands and ties, prints nothing else and never blocks.
+**Hook G — agent hints.** The `suggest-agent` skill only runs when a session decides by itself to open it, and mid-session it rarely does: a request squarely in an agent's field got a good answer and no agent. `hooks/agents/suggest-agent-hint.py` matches each prompt against the agents index (each agent's name, `aliases:` and match keywords) and, on one clear winner the session is not already wearing, adds one line of context pointing at the skill; for a mounted company's agent, that line says to ask before wearing it. The skill still decides, and may decide not to. It is silent for small talk, slash commands and ties, prints nothing else and never blocks.
 
 ```json
 {
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/agents/suggest-agent-hint.py ] || python3 ~/aios/hooks/agents/suggest-agent-hint.py", "timeout": 5 } ] }
+    ]
+  }
+}
+```
+
+**Hook S — secret redaction.** Anything a session reads goes to the model and into its transcript, which AIOS asks Claude Code to keep for years, so a token read by accident (a config file, a `.env`, command output) stays there. `hooks/security/redact-output.py` replaces any string in a tool's output that is shaped like a known secret with `[REDACTED: looks like a GitHub PAT]` before the session sees it, through Claude Code's `updatedToolOutput`, for built-in tools and connectors alike; the transcript then holds the placeholder, not the value. It uses the same pattern list as the commit scanner (`hooks/git/secret-scan.sh`) and the transcript scanner. Its second entry (`--guard`, before a write) refuses new content that holds the placeholder, so a session that read a redacted file cannot write the placeholder back over the real value. It is a heuristic: a secret in any other shape passes. It never prints a value, and `AIOS_REDACT_OUTPUT=0` turns it off for a session.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/security/redact-output.py ] || python3 ~/aios/hooks/security/redact-output.py", "timeout": 10 } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/security/redact-output.py ] || python3 ~/aios/hooks/security/redact-output.py --guard", "timeout": 10 } ] }
     ]
   }
 }
@@ -673,13 +695,18 @@ Write **absolute paths with forward slashes** (resolve them once with `cygpath -
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\" ] || python \"C:/Users/<you>/aios/hooks/context/guard-venture-mount.py\"", "timeout": 10 } ]
       },
-      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/bus_log.py\" ] || python \"C:/Users/<you>/aios/hooks/context/bus_log.py\" --hook", "timeout": 10 } ] }
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/bus_log.py\" ] || python \"C:/Users/<you>/aios/hooks/context/bus_log.py\" --hook", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\" --guard", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --gate", "timeout": 10 } ] }
     ],
     "PostToolUse": [
       {
         "matcher": "mcp__.*|WebFetch|WebSearch",
         "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --tool", "timeout": 10 } ]
-      }
+      },
+      { "matcher": "Read", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --read", "timeout": 10 } ] },
+      { "matcher": "Write|Edit|MultiEdit", "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/provenance.py\" ] || python \"C:/Users/<you>/aios/hooks/context/provenance.py\" --stamp", "timeout": 10 } ] },
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/security/redact-output.py\" ] || python \"C:/Users/<you>/aios/hooks/security/redact-output.py\"", "timeout": 10 } ] }
     ],
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/context/floor-at-start.py\" ] || python \"C:/Users/<you>/aios/hooks/context/floor-at-start.py\"", "timeout": 60 } ] }

@@ -75,7 +75,7 @@ else
 fi
 
 echo "── 4. CONTROL — section 2 must be able to fail ──"
-T=$(mktemp -d); mkdir -p "$T/agents/aios/x" "$T/skills/aios/real-skill"
+T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$T/agents/aios/x" "$T/skills/aios/real-skill"
 touch "$T/skills/aios/real-skill/SKILL.md"
 printf '## Skills\n\n- `no-such-skill` — invented for the control.\n' > "$T/agents/aios/x/ghost.md"
 hits=$(cd "$T" && {

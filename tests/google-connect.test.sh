@@ -45,7 +45,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 
 SCRIPT="mcps/google-workspace-mcp/connect.sh"
 MANIFEST="mcps/google-workspace-mcp/connector.json"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 [ -f "$SCRIPT" ] || { printf '  FAIL  %s does not exist\n' "$SCRIPT"; exit 1; }
 

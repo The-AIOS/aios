@@ -22,7 +22,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 W="$(cd hooks/claude-identity && pwd)/_watch.py"
 [ -f "$W" ] || { echo "::error::$W missing"; exit 1; }
 
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 A=a@example.com; B=b@example.com
 # These are REAL watcher ticks with fixture accounts: without this, every local run

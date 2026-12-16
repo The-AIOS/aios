@@ -39,7 +39,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf ' 
 
 H="hooks/context/context-rungs.py"
 [ -f "$H" ] || { printf '  FAIL  %s missing\n' "$H"; exit 1; }
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 # Build a vault whose declared/ and observed/ hold N words each, in `###` entries.
 mkvault(){ # $1 root · $2 declared-words · $3 observed-words

@@ -16,10 +16,13 @@
 #   aios-app    packages/core/src/sendQueue.ts       (the package, in the App repo)
 #               src/core/sendQueue.ts                (before the package)
 #   aios-glass  src/core/sendQueue.ts                (before the package)
-#               package.json "dependencies" pins "@the-aios/core": "<V>" exactly;
-#               the stamp is packages/core/src/sendQueue.ts in aios-app at tag
-#               core-v<V>, the tag publish-core.yml publishes V from (it refuses a
-#               tag that does not match the version). A version published by hand,
+#               package.json "dependencies" pins "@the-aios/surface-core": "<V>"
+#               exactly (from S05): the stamp is src/sendQueue.ts in
+#               The-AIOS/surface-core at tag core-v<V>, the tag its publish.yml
+#               publishes V from (it refuses a tag that is not core-v<the version in
+#               its package.json>). The package was @the-aios/core before the move to
+#               its own repository: a pin of that name is still read, at core-v<V> in
+#               aios-app, packages/core/src/sendQueue.ts. A version published by hand,
 #               or a tag moved after the publish, would be read wrongly; nothing is
 #               downloaded from npm to compare.
 # One place is AUTHORITATIVE per surface and must hold the stamp: for the App the
@@ -43,8 +46,10 @@
 #
 # Reading local checkouts instead of the network:
 #   AIOS_APP_SRC=/path/to/aios-app  AIOS_GLASS_SRC=/path/to/aios-glass
+#   AIOS_SURFACE_CORE_TAG_BASE=<url or folder holding core-v<V>/src/sendQueue.ts>
+#   (default: The-AIOS/surface-core on raw.githubusercontent.com)
 #   AIOS_CORE_TAG_BASE=<url or folder holding core-v<V>/packages/core/src/sendQueue.ts>
-#   (default: the aios-app repo on raw.githubusercontent.com)
+#   (the old @the-aios/core pin; default: the aios-app repo on raw.githubusercontent.com)
 #
 # Written for bash 3.2. Needs curl when a surface is read over the network, and
 # python3 to read Glass's package.json (without it Glass is reported as not read,
@@ -61,9 +66,11 @@ unread(){ UNREAD=$((UNREAD+1)); printf '  ????  %s\n' "$1"; [ -n "${2:-}" ] && p
 DECL="${AIOS_CONTRACT_DECL:-skills/aios/orchestration-ladder/inbox-contract.json}"
 RAW="${AIOS_SURFACE_RAW_BASE:-https://raw.githubusercontent.com/The-AIOS}"
 CORE_TAGS="${AIOS_CORE_TAG_BASE:-$RAW/aios-app}"
+SC_TAGS="${AIOS_SURFACE_CORE_TAG_BASE:-$RAW/surface-core}"
+SC_REL="src/sendQueue.ts"
 PKG_REL="packages/core/src/sendQueue.ts"
 OLD_REL="src/core/sendQueue.ts"
-TMP="$(mktemp -d)"; SERVER=''; trap '[ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; SERVER=''; trap '[ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 CUR="$([ -f "$DECL" ] && grep -oE '"current" *: *[0-9]+' "$DECL" | grep -oE '[0-9]+$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 stamp_in(){ grep -oE '^export const INBOX_CONTRACT *= *[0-9]+' "$1" | grep -oE '[0-9]+$' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
@@ -82,7 +89,7 @@ get(){
   esac
 }
 
-# pin_of <package.json> → prints the "@the-aios/core" entry of "dependencies", or nothing when
+# pin_of <package.json> <package> → prints that package's entry of "dependencies", or nothing when
 # there is none; fails (exit 2) when the file cannot be read as that, so "unreadable" is never
 # mistaken for "not pinned".
 pin_of(){
@@ -91,17 +98,18 @@ try:
     d=json.load(open(sys.argv[1], encoding="utf-8"))
     deps=d.get("dependencies", {}) if isinstance(d, dict) else None
     if not isinstance(deps, dict): sys.exit(2)
-    v=deps.get("@the-aios/core")
+    name=sys.argv[2]
+    v=deps.get(name)
     if v is not None and (not isinstance(v, str) or not v): sys.exit(2)
     if v is None:
         # Declared only where npm does not install it for the surface to run: unreadable, not
         # "not pinned", or a file left behind would stand in for the package.
         for k in ("devDependencies", "peerDependencies", "optionalDependencies"):
             o=d.get(k)
-            if isinstance(o, dict) and "@the-aios/core" in o: sys.exit(2)
+            if isinstance(o, dict) and name in o: sys.exit(2)
     print(v or "")
 except SystemExit: raise
-except Exception: sys.exit(2)' "$1" 2>/dev/null
+except Exception: sys.exit(2)' "$1" "$2" 2>/dev/null
 }
 
 # read_surface <repo> <local-dir-or-empty> → sets GOT to a number, or to '' with WHY set to
@@ -127,20 +135,26 @@ read_surface(){
     [ "$O_ST" = unreachable ] && { FROM="$O"; WHY=unreachable; return 0; }
     pj="$TMP/$repo.json"; PST="$(get "$base/package.json" "$pj")"
     [ "$PST" = unreachable ] && { FROM="$base/package.json"; WHY=unreachable; return 0; }
-    pin=''
+    pin=''; pkg=''
     if [ "$PST" = ok ]; then
       command -v python3 >/dev/null 2>&1 || { FROM="python3 not found, needed to read $base/package.json"; WHY=unreachable; return 0; }
-      pin="$(pin_of "$pj")" || { FROM="$base/package.json: @the-aios/core cannot be read from \"dependencies\" (not JSON, empty, or declared only in dev/peer/optional dependencies)"; HINT="Glass ships what \"dependencies\" pins; read it there, or teach this suite the new place"; WHY=broken; return 0; }
+      # The package moved to its own repository and name (@the-aios/surface-core); a pin of the old
+      # name (@the-aios/core) is still followed. Both pinned at once names two sources: RED.
+      sc="$(pin_of "$pj" @the-aios/surface-core)" || { FROM="$base/package.json: @the-aios/surface-core cannot be read from \"dependencies\" (not JSON, empty, or declared only in dev/peer/optional dependencies)"; HINT="Glass ships what \"dependencies\" pins; read it there, or teach this suite the new place"; WHY=broken; return 0; }
+      oc="$(pin_of "$pj" @the-aios/core)" || { FROM="$base/package.json: @the-aios/core cannot be read from \"dependencies\" (not JSON, empty, or declared only in dev/peer/optional dependencies)"; HINT="Glass ships what \"dependencies\" pins; read it there, or teach this suite the new place"; WHY=broken; return 0; }
+      if [ -n "$sc" ] && [ -n "$oc" ]; then FROM="$base/package.json pins both @the-aios/surface-core and @the-aios/core"; HINT="one surface ships one copy of the package; drop the old name"; WHY=broken; return 0; fi
+      if [ -n "$sc" ]; then pin="$sc"; pkg=@the-aios/surface-core; elif [ -n "$oc" ]; then pin="$oc"; pkg=@the-aios/core; fi
     fi
     if [ -n "$pin" ]; then
-      case "$pin" in *[!0-9A-Za-z.-]*) FROM="$base/package.json pins @the-aios/core \"$pin\", not one exact version"; HINT="a range names no single source; this suite reads an exact pin"; WHY=broken; return 0 ;; esac
+      case "$pin" in *[!0-9A-Za-z.-]*) FROM="$base/package.json pins $pkg \"$pin\", not one exact version"; HINT="a range names no single source; this suite reads an exact pin"; WHY=broken; return 0 ;; esac
       if ! printf '%s\n' "$pin" | LC_ALL=C grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
-        FROM="$base/package.json pins @the-aios/core \"$pin\", not one exact version"; HINT="a range names no single source; this suite reads an exact pin"; WHY=broken; return 0
+        FROM="$base/package.json pins $pkg \"$pin\", not one exact version"; HINT="a range names no single source; this suite reads an exact pin"; WHY=broken; return 0
       fi
-      # Pinned: the tag is the authority.
-      A="$CORE_TAGS/core-v$pin/$PKG_REL"; fetch_stamp "$A"; A_ST="$ST"; A_V="$V"
+      # Pinned: the tag is the authority, in the repository that publishes that package name.
+      if [ "$pkg" = @the-aios/surface-core ]; then A="$SC_TAGS/core-v$pin/$SC_REL"; else A="$CORE_TAGS/core-v$pin/$PKG_REL"; fi
+      fetch_stamp "$A"; A_ST="$ST"; A_V="$V"
       [ "$A_ST" = unreachable ] && { FROM="$A"; WHY=unreachable; return 0; }
-      [ "$A_ST" = ok ] || { FROM="$A: no such tag or file"; HINT="is core-v$pin published from that tag? Glass pins a version the App repo has no tag for"; WHY=broken; return 0; }
+      [ "$A_ST" = ok ] || { FROM="$A: no such tag or file"; HINT="is core-v$pin published from that tag? Glass pins a version of $pkg that has no tag there"; WHY=broken; return 0; }
     else
       A="$O"; A_ST="$O_ST"; A_V="$O_V"; O_ST=missing
       [ "$A_ST" = ok ] || { FROM="$base/{$OLD_REL,package.json}: no file and no pin"; HINT="$STALE"; WHY=broken; return 0; }
@@ -200,8 +214,11 @@ if [ -z "${AIOS_STAMP_CONTROL:-}" ]; then
   fx_pkg(){ mkdir -p "$TMP/$1/packages/core/src"; printf '%s\n' "$2" > "$TMP/$1/packages/core/src/sendQueue.ts"; }
   fx_pin(){ mkdir -p "$TMP/$1"; printf '{ "dependencies": { "@the-aios/core": "%s" } }\n' "$2" > "$TMP/$1/package.json"; }
   fx_tag(){ mkdir -p "$TMP/tags/core-v$1/packages/core/src"; st_line "$2" > "$TMP/tags/core-v$1/packages/core/src/sendQueue.ts"; }
+  fx_scpin(){ mkdir -p "$TMP/$1"; printf '{ "dependencies": { "@the-aios/surface-core": "%s" } }\n' "$2" > "$TMP/$1/package.json"; }
+  fx_sctag(){ mkdir -p "$TMP/sctags/core-v$1/src"; st_line "$2" > "$TMP/sctags/core-v$1/src/sendQueue.ts"; }
   run(){ AIOS_STAMP_CONTROL=1 AIOS_CONTRACT_DECL="$DECL" AIOS_APP_SRC="${1:-}" AIOS_GLASS_SRC="${2:-}" \
-         AIOS_SURFACE_RAW_BASE="${3:-$RAW}" AIOS_CORE_TAG_BASE="${4:-$TMP/tags}" "$BASH" "$SELF" >/dev/null 2>&1; echo $?; }
+         AIOS_SURFACE_RAW_BASE="${3:-$RAW}" AIOS_CORE_TAG_BASE="${4:-$TMP/tags}" \
+         AIOS_SURFACE_CORE_TAG_BASE="${5:-$TMP/sctags}" "$BASH" "$SELF" >/dev/null 2>&1; echo $?; }
   expect(){ want="$1"; label="$2"; why="$3"; shift 3; R="$(run "$@")"
     [ "$R" = "$want" ] && ok "control: $label → $want" || no "control: $label gave exit $R, expected $want" "$why"; }
   fx_old same  "$(st_line "$CUR")"
@@ -226,6 +243,15 @@ if [ -z "${AIOS_STAMP_CONTROL:-}" ]; then
   fx_pkg app-shim "export * from './queue';"; fx_old app-shim "$(st_line "$CUR")"
   fx_old glass-badjson "$(st_line "$CUR")"; printf '{ "dependencies": [ \n' > "$TMP/glass-badjson/package.json"
   fx_old glass-devdep-left "$(st_line "$CUR")"; printf '{ "devDependencies": { "@the-aios/core": "9.9.2" } }\n' > "$TMP/glass-devdep-left/package.json"
+  # The package in its own repository (S05): @the-aios/surface-core pinned, read at core-v<V>/src/sendQueue.ts.
+  fx_scpin glass-sc 9.8.1; fx_sctag 9.8.1 "$CUR"
+  fx_scpin glass-sc-ahead 9.8.2; fx_sctag 9.8.2 $((CUR+1))
+  fx_scpin glass-sc-untagged 9.8.3
+  fx_scpin glass-sc-range '^9.8.1'
+  mkdir -p "$TMP/glass-sc-and-core"; printf '{ "dependencies": { "@the-aios/surface-core": "9.8.1", "@the-aios/core": "9.9.1" } }\n' > "$TMP/glass-sc-and-core/package.json"
+  fx_old glass-sc-left "$(st_line $((CUR-1)))"; fx_scpin glass-sc-left 9.8.1
+  fx_old glass-sc-shim "export { INBOX_CONTRACT } from '@the-aios/surface-core/sendQueue';"; fx_scpin glass-sc-shim 9.8.1
+  mkdir -p "$TMP/glass-sc-dev"; printf '{ "devDependencies": { "@the-aios/surface-core": "9.8.1" } }\n' > "$TMP/glass-sc-dev/package.json"
   DEAD="http://127.0.0.1:9"   # the discard port: refused at once, no network involved
   expect 0  "both surfaces before the package, on $CUR" "the old layout no longer reads" "$TMP/same" "$TMP/same"
   expect 0  "App after the package, Glass before" "the App's package path is not read" "$TMP/app-pkg" "$TMP/same"
@@ -252,6 +278,15 @@ if [ -z "${AIOS_STAMP_CONTROL:-}" ]; then
   expect 75 "Glass's pinned tag cannot be reached" "a tag that did not answer is not a verdict" "$TMP/same" "$TMP/glass-pin" "$RAW" "http://127.0.0.1:9"
   expect 1  "Glass pins a version with no core-v tag" "an unpublished pin must be RED, not skipped" "$TMP/same" "$TMP/glass-pin-untagged"
   expect 1  "Glass pins a range, not a version" "a range names no single source" "$TMP/same" "$TMP/glass-pin-range"
+  expect 0  "Glass pins @the-aios/surface-core, read at its core-v tag in surface-core" "the new package's repository is not read" "$TMP/app-pkg" "$TMP/glass-sc"
+  expect 1  "Glass's pinned surface-core stamps $((CUR+1))" "a newer surface-core pinned by Glass goes unseen" "$TMP/app-pkg" "$TMP/glass-sc-ahead"
+  expect 1  "Glass pins a surface-core version with no core-v tag" "an unpublished pin must be RED, not skipped" "$TMP/app-pkg" "$TMP/glass-sc-untagged"
+  expect 1  "Glass pins surface-core as a range" "a range names no single source" "$TMP/app-pkg" "$TMP/glass-sc-range"
+  expect 1  "Glass pins both @the-aios/surface-core and @the-aios/core" "two copies of the package name two sources" "$TMP/app-pkg" "$TMP/glass-sc-and-core"
+  expect 1  "Glass pins surface-core on $CUR and a file left behind stamps $((CUR-1))" "the old place must agree with the new one" "$TMP/app-pkg" "$TMP/glass-sc-left"
+  expect 0  "Glass's old file re-exports from surface-core, the pin holds the stamp" "a place without a stamp is skipped" "$TMP/app-pkg" "$TMP/glass-sc-shim"
+  expect 1  "Glass declares surface-core only in devDependencies" "a moved file must be RED: the suite went stale" "$TMP/app-pkg" "$TMP/glass-sc-dev"
+  expect 75 "Glass's surface-core tag cannot be reached" "a tag that did not answer is not a verdict" "$TMP/app-pkg" "$TMP/glass-sc" "$RAW" "$TMP/tags" "http://127.0.0.1:9"
   expect 75 "one surface unreachable" "a check that did not run must not read as green" "$TMP/same" "" "$DEAD"
   expect 1  "one ahead, the other unreachable" "the higher stamp is known whatever the other says" "$TMP/ahead" "" "$DEAD"
   # Over HTTP: a clean 404 everywhere is RED, the network failing is 75. Fixtures served from a

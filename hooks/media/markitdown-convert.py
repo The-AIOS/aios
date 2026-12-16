@@ -10,7 +10,8 @@ import sys
 import os
 
 # Use the hooks venv
-venv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.venv')  # hooks/.venv, shared
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+venv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))), '.venv')  # hooks/.venv, shared
 if os.path.exists(venv_path):
     sys.path.insert(0, os.path.join(venv_path, 'lib', f'python{sys.version_info.major}.{sys.version_info.minor}', 'site-packages'))
 

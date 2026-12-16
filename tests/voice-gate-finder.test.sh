@@ -8,7 +8,7 @@ ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT" || exit 1
 F="skills/aios/voice-gate/finder.py"
 S="skills/aios/voice-gate/SKILL.md"
-T=$(mktemp -d "${TMPDIR:-/tmp}/vgf.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/vgf.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "  ok   $1"; }
 no(){ fail=$((fail+1)); echo "  FAIL $1"; }

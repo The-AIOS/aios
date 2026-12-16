@@ -14,12 +14,20 @@ WHAT IT WIRES (SETUP §10 is the reference; tests/install-settings.test.sh keeps
   D  provenance           -- labels text you did not write (email, chat, docs, web, inbox prompts)
   E  the floor at start   -- a compact context floor delivered to every new session
   F  the model-switch log -- one line whenever a session's model changes under it
+  S  secret redaction     -- a value shaped like a token or key in a tool's output is replaced before
+                             the session sees it (#356)
   R  transcript retention -- keep session transcripts for 10 years instead of Claude Code's 30 days
      (set only when the file has no cleanupPeriodDays; an operator's own value is never changed)
 
 USAGE
   install-settings.py              show what would change (default: changes nothing)
   install-settings.py --apply      back up settings.json, merge, write, read back and verify
+  --scope global|project           where the hooks go (#358). global (the default): ~/.claude/settings.json,
+                                   so they run in every Claude session. project: the AIOS folder's own
+                                   .claude/settings.json, so they run only in sessions started there; the
+                                   AIOS hooks already in the global file are removed from it (backed up first),
+                                   and R is left to the global file, because retention is machine-wide.
+                                   Without --scope, USER.md's "Where AIOS runs" setting decides.
 
 Merge rules: a hook already present (matched by its script, however it is spelled) is left alone;
 an existing statusLine is kept (the summary says so, because hook B feeds the usage cache), except the
@@ -44,12 +52,18 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # hooks/install/ -> root
 # Every connector, not a list of known ones (#349): provenance.py labels any mcp__ result that is not
 # a write, so the hook has to run for all of them. A list here meant a new connector's text was never
 # even seen by the hook.
 PROVENANCE_MATCHER = "mcp__.*|WebFetch|WebSearch"
+# Hook S's guard (#356): a write that would put a redaction placeholder back on disk is refused.
+GUARD_MATCHER = "Write|Edit|MultiEdit|NotebookEdit"
+# #350: a note written by a session that read outside content is stamped (PostToolUse) and a write into
+# context/observed/ by such a session asks first (PreToolUse); a stamped note is labelled when read.
+STAMP_MATCHER = "Write|Edit|MultiEdit"
 # The matchers AIOS itself wrote before that, and only those, are widened in place (`~ widen D`).
 # Any other value is the operator's own choice and is left as it is, with a note.
 OLD_PROVENANCE_MATCHERS = {
@@ -128,6 +142,72 @@ def guarded_file(cmd):
 # framework's root: ROOT self-locates from this file, and nothing is created at this path.
 HOME_LINK = os.path.join(os.path.expanduser("~"), "aios")
 
+# USER.md § Settings records where the operator wants AIOS to run (#358), so every later run of this
+# installer, /aios:update's included, keeps the choice without being told again.
+SCOPE_LINE = re.compile(r"^-\s*\*\*Where AIOS runs:\*\*\s*(.*)$", re.M)
+
+
+def recorded_scope(root):
+    """'project' when USER.md says the AIOS folder only, else 'global' (no file, no line, anything else)."""
+    try:
+        with open(os.path.join(root, "USER.md"), encoding="utf-8") as f:
+            m = SCOPE_LINE.search(f.read())
+    except OSError:
+        return "global"
+    return "project" if m and re.match(r"(`|\*)*\s*AIOS folder only", m.group(1), re.I) else "global"
+
+
+def ours_in(cmd):
+    """True when a command runs a file in THIS framework's hooks/ folder (any spelling of its root)."""
+    return any(_ours(cmd, m.start()) for m in re.finditer(r"hooks[/\\]", cmd))
+
+
+def aios_entries(settings, wanted):
+    """[(event, group, hook)] for every hook in `settings` that is one AIOS wires and runs from this
+    framework. Anything else, an operator's own hook of the same name included, is not listed."""
+    found = []
+    for event, groups in (settings.get("hooks") or {}).items():
+        for group in groups if isinstance(groups, list) else []:
+            for hk in (group.get("hooks", []) or []) if isinstance(group, dict) else []:
+                if isinstance(hk, dict):
+                    cmd = str(hk.get("command", ""))
+                    if signature(cmd) in wanted and ours_in(cmd):
+                        found.append((event, group, hk))
+    return found
+
+
+def ours_status(settings):
+    st = settings.get("statusLine")
+    cmd = str(st.get("command", "")) if isinstance(st, dict) else ""
+    return "context-monitor.py" in cmd and ours_in(cmd)
+
+
+def write_json(real, data):
+    """Back up `real` (when it exists), write `data` atomically keeping its mode; returns the backup path.
+    Raises OSError with nothing left behind."""
+    backup = None
+    tmp = real + ".aios-tmp"
+    try:
+        os.makedirs(os.path.dirname(real), exist_ok=True)
+        if os.path.exists(real):
+            backup = real + ".bak-aios-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+            shutil.copy2(real, backup)
+        # Keep the file's permissions: settings.json can hold tokens and is often 0600. A temp file is
+        # created with the default umask (typically 0644), so without this the replace would loosen it.
+        mode = (os.stat(real).st_mode & 0o777) if os.path.exists(real) else 0o600
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.chmod(tmp, mode)
+        os.replace(tmp, real)
+    except OSError:
+        for leftover in (tmp, backup):
+            if leftover and os.path.exists(leftover):
+                os.remove(leftover)
+        raise
+    return backup
+
 
 def home_link_problem(root):
     """What the hooks will do given where ~/aios leads, or None when it leads to this framework.
@@ -158,9 +238,14 @@ def plan(platform, root, venture_guard):
             ("D", "UserPromptSubmit", None, h("context/provenance.py") + " --prompt", 10),
             ("D", "PreToolUse", "Write|Edit", h("context/bus_log.py") + " --hook", 10),
             ("D", "PostToolUse", PROVENANCE_MATCHER, h("context/provenance.py") + " --tool", 10),
+            ("D", "PostToolUse", "Read", h("context/provenance.py") + " --read", 10),
+            ("D", "PostToolUse", STAMP_MATCHER, h("context/provenance.py") + " --stamp", 10),
+            ("D", "PreToolUse", STAMP_MATCHER, h("context/provenance.py") + " --gate", 10),
             ("E", "SessionStart", None, h("context/floor-at-start.py"), 60),
             ("F", "PostModelSwitch", None, h("pipeline/model-switch-log.py"), 10),
             ("G", "UserPromptSubmit", None, h("agents/suggest-agent-hint.py"), 5),
+            ("S", "PostToolUse", None, h("security/redact-output.py"), 10),
+            ("S", "PreToolUse", GUARD_MATCHER, h("security/redact-output.py") + " --guard", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", h("context/guard-venture-mount.py"), 10))
@@ -172,9 +257,14 @@ def plan(platform, root, venture_guard):
             ("D", "UserPromptSubmit", None, "python3 ~/aios/hooks/context/provenance.py --prompt", 10),
             ("D", "PreToolUse", "Write|Edit", "python3 ~/aios/hooks/context/bus_log.py --hook", 10),
             ("D", "PostToolUse", PROVENANCE_MATCHER, "python3 ~/aios/hooks/context/provenance.py --tool", 10),
+            ("D", "PostToolUse", "Read", "python3 ~/aios/hooks/context/provenance.py --read", 10),
+            ("D", "PostToolUse", STAMP_MATCHER, "python3 ~/aios/hooks/context/provenance.py --stamp", 10),
+            ("D", "PreToolUse", STAMP_MATCHER, "python3 ~/aios/hooks/context/provenance.py --gate", 10),
             ("E", "SessionStart", None, "python3 ~/aios/hooks/context/floor-at-start.py", 60),
             ("F", "PostModelSwitch", None, "python3 ~/aios/hooks/pipeline/model-switch-log.py", 10),
             ("G", "UserPromptSubmit", None, "python3 ~/aios/hooks/agents/suggest-agent-hint.py", 5),
+            ("S", "PostToolUse", None, "python3 ~/aios/hooks/security/redact-output.py", 10),
+            ("S", "PreToolUse", GUARD_MATCHER, "python3 ~/aios/hooks/security/redact-output.py --guard", 10),
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit",
@@ -188,10 +278,13 @@ WHAT = {
     "A": "the clock: every message you send carries the real date and time",
     "B": "the status line: context and quota at the bottom of the terminal; feeds the quota autopilot",
     "C": "the venture guard: stops edits to a company folder that is a synced copy",
-    "D": "provenance: marks text you did not write (email, chat, docs, the web, inbox prompts)",
+    "D": ("provenance: marks text you did not write (email, chat, docs, the web, inbox prompts), and keeps "
+          "that mark on notes saved from it"),
     "E": "the floor at start: each new session starts with your trust contract and recent learnings",
     "F": "the model-switch log: records when a session is moved to another model",
     "G": "agent hints: when a request clearly fits one of your agents, the session is pointed at it",
+    "S": ("secret redaction: a token or key in what a tool returns is replaced before the session sees it, "
+          "so it stays out of the conversation and its transcript"),
     "R": ("transcript retention: keep your session transcripts for 10 years. Claude Code deletes "
           "them after 30 days by default, silently, at every session start, so a long-running "
           "session you want to reopen or learn from is gone a month later"),
@@ -237,17 +330,23 @@ def upgraded_status(cur, root, new_form):
 def signature(cmd):
     """What identifies a hook regardless of how its interpreter or path is spelled."""
     for key in ("inject-datetime", "floor-at-start.py", "model-switch-log.py", "guard-venture-mount.py",
-                "bus_log.py", "provenance.py", "suggest-agent-hint.py"):
+                "bus_log.py", "provenance.py", "suggest-agent-hint.py", "redact-output.py"):
         if key in cmd:
             if key == "provenance.py":
-                return key + (" --prompt" if "--prompt" in cmd else " --tool" if "--tool" in cmd else "")
+                for flag in ("--prompt", "--tool", "--read", "--stamp", "--gate"):
+                    if flag in cmd:
+                        return key + " " + flag
+                return key
+            if key == "redact-output.py" and "--guard" in cmd:
+                return key + " --guard"
             return key
     return cmd
 
 
-# #309 grouped hooks/ by domain. A hook registered at the old top-level path still runs this release
-# (a forwarding stub sits there), but the stubs go in the next one, so the old path is rewritten now,
-# keeping the operator's own interpreter, quoting and root: only the path segment changes.
+# #309 grouped hooks/ by domain, and v0.8.24 removed the forwarding files left at the old top-level
+# paths (#330). A hook still registered at an old path would be skipped by its [ ! -f ] guard with
+# nothing said, so the old path is rewritten, keeping the operator's own interpreter, quoting and
+# root: only the path segment changes.
 MOVED = {"inject-datetime.sh": "context", "inject-datetime.ps1": "context", "provenance.py": "context",
          "bus_log.py": "context", "floor-at-start.py": "context", "guard-venture-mount.py": "context",
          "model-switch-log.py": "pipeline", "suggest-agent-hint.py": "agents"}
@@ -325,12 +424,16 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--platform", choices=["windows", "posix"])
     ap.add_argument("--settings")
+    ap.add_argument("--scope", choices=["global", "project"])
     a = ap.parse_args()
     platform = a.platform or ("windows" if sys.platform == "win32" else "posix")
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    scope = a.scope or recorded_scope(ROOT)
+    global_path = os.path.abspath(os.path.join(cfg, "settings.json"))
+    default = global_path if scope == "global" else os.path.join(ROOT, ".claude", "settings.json")
     # Absolute before anything else (a relative --settings used to fail after the backup existed),
     # and the link resolved: writing over a symlink would replace it with a plain file.
-    path = os.path.abspath(os.path.expanduser(a.settings or os.path.join(cfg, "settings.json")))
+    path = os.path.abspath(os.path.expanduser(a.settings or default))
     real = os.path.realpath(path)
     venture_guard = bool(glob.glob(os.path.join(ROOT, "vault", "00 - notes", "context", "ventures", "*", ".*-sync")))
 
@@ -373,7 +476,8 @@ def main():
                 if signature(cmd) in wanted and moved(cmd):
                     moves.append((wanted[signature(cmd)], hk))
     # The provenance matcher: widen one AIOS wrote; leave the operator's own, and say so.
-    prov = {signature(cmd) for key, ev, _, cmd, _ in plan(platform, ROOT, True)[0] if key == "D" and ev == "PostToolUse"}
+    prov = {signature(cmd) for key, ev, _, cmd, _ in plan(platform, ROOT, True)[0]
+            if key == "D" and ev == "PostToolUse" and "--tool" in cmd}
     widens, prov_note = [], None
     for group in (settings.get("hooks") or {}).get("PostToolUse", []) or []:
         if not isinstance(group, dict):
@@ -410,9 +514,12 @@ def main():
                            "hooks/claude-identity/context-monitor.py (SETUP §10)")
 
     # R: only when the key is absent. A value the operator chose, even a short one, is theirs.
-    retention_add = "cleanupPeriodDays" not in settings
+    retention_add = "cleanupPeriodDays" not in settings and scope == "global"
     retention_note = None
-    if not retention_add:
+    if scope == "project":
+        retention_note = ("transcript retention is a machine-wide setting, so it stays where it is "
+                          "(the global settings.json), never in the AIOS folder's own file")
+    elif not retention_add:
         try:
             days = int(settings["cleanupPeriodDays"])
         except (TypeError, ValueError):
@@ -421,7 +528,24 @@ def main():
             retention_note = ("transcripts are kept %d days (your setting, left as it is); "
                               "/aios:housekeeping can archive throwaway runs instead of letting age delete everything" % days)
 
-    print("Claude Code settings: %s" % path)
+    # Project scope: the AIOS hooks and status line already in the global file still run in every
+    # session, so they are removed from it. Only entries that run THIS framework's files; nothing else.
+    global_real = os.path.realpath(global_path)
+    g_settings, g_drop, g_status, g_problem = None, [], False, None
+    if scope == "project" and global_real != real and os.path.exists(global_real):
+        try:
+            with open(global_real, encoding="utf-8") as f:
+                raw = f.read()
+            g_settings = json.loads(raw) if raw.strip() else {}
+            if not isinstance(g_settings, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as e:
+            g_settings, g_problem = None, "could not be read (%s), so nothing was removed from it" % e
+        if g_settings is not None:
+            g_drop = aios_entries(g_settings, wanted)
+            g_status = ours_status(g_settings)
+
+    print("Claude Code settings: %s%s" % (path, "  (the AIOS folder only)" if scope == "project" else ""))
     # Only on the platform this runs on (--platform for another cannot judge this machine's paths), and
     # only when some hook goes through ~/aios: Windows and absolute-root hooks name the install directly.
     will_status = [status] if status_add else [status_upgrade] if status_upgrade else [
@@ -492,12 +616,22 @@ def main():
     else:
         print("  = keep  R  already set up")
     print("  Everything else in the file is kept.")
+    if g_drop or g_status:
+        keys = sorted({wanted[signature(str(hk.get("command", "")))] for _, _, hk in g_drop} | ({"B"} if g_status else set()))
+        print("In %s, which every Claude session reads:" % global_path)
+        for key in keys:
+            print("  - remove %s  it runs in every folder; from now on it runs only in the AIOS folder" % key)
+        print("  Everything else in that file is kept, your own hooks included.")
+    elif g_problem:
+        print("  ! note  %s %s" % (global_path, g_problem))
 
-    if not adds and not status_add and not status_upgrade and not upgrades and not moves and not widens and not retention_add:
+    if not adds and not status_add and not status_upgrade and not upgrades and not moves and not widens \
+            and not retention_add and not g_drop and not g_status:
         print("Nothing to change.")
         return 0
     if not a.apply:
-        print("Nothing written yet. To make these changes: %s --apply" % os.path.basename(sys.argv[0]))
+        print("Nothing written yet. To make these changes: %s --apply%s" % (
+            os.path.basename(sys.argv[0]), " --scope %s" % a.scope if a.scope else ""))
         return 0
 
     hooks = settings.setdefault("hooks", {})
@@ -522,33 +656,16 @@ def main():
     if retention_add:
         settings["cleanupPeriodDays"] = RETENTION_DAYS
 
-    backup = None
-    tmp = real + ".aios-tmp"
     try:
-        os.makedirs(os.path.dirname(real), exist_ok=True)
-        if os.path.exists(real):
-            backup = real + ".bak-aios-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-            shutil.copy2(real, backup)
-        # Keep the file's permissions: settings.json can hold tokens and is often 0600. A temp file is
-        # created with the default umask (typically 0644), so without this the replace would loosen it.
-        mode = (os.stat(real).st_mode & 0o777) if os.path.exists(real) else 0o600
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(settings, f, indent=2, ensure_ascii=False)
-            f.write("\n")
-        os.chmod(tmp, mode)
-        os.replace(tmp, real)
+        backup = write_json(real, settings)
     except OSError as e:
-        for leftover in (tmp, backup):
-            if leftover and os.path.exists(leftover):
-                os.remove(leftover)
         print("settings.json could not be written (%s). Nothing was changed: %s" % (e.strerror or e, path))
         return 1
     try:
         with open(real, encoding="utf-8") as f:
             back = json.load(f)
         ok = (all(present(back, ev, cmd) for _, ev, _, cmd, _ in rows) and "statusLine" in back
-              and "cleanupPeriodDays" in back
+              and ("cleanupPeriodDays" in back or scope == "project")
               and not (widens and any(isinstance(g, dict) and g.get("matcher") in OLD_PROVENANCE_MATCHERS
                                       for g in (back.get("hooks") or {}).get("PostToolUse", []) or [])))
     except (OSError, ValueError):
@@ -556,6 +673,37 @@ def main():
     if not ok:
         print("Written, but the read-back did not show every hook. Your previous file is at: %s" % (backup or "(none)"))
         return 2
+    # Only once the AIOS folder's own file is in place and verified: removing first could leave a
+    # session with neither.
+    if g_drop or g_status:
+        drop = {id(hk) for _, _, hk in g_drop}
+        hooks_g = g_settings.get("hooks") or {}
+        for event in list(hooks_g):
+            groups = hooks_g[event]
+            if not isinstance(groups, list):
+                continue
+            kept = []
+            for group in groups:
+                if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                    group["hooks"] = [hk for hk in group["hooks"] if id(hk) not in drop]
+                    if not group["hooks"]:
+                        continue
+                kept.append(group)
+            if kept:
+                hooks_g[event] = kept
+            else:
+                del hooks_g[event]
+        if "hooks" in g_settings and not hooks_g:
+            del g_settings["hooks"]
+        if g_status:
+            del g_settings["statusLine"]
+        try:
+            g_backup = write_json(global_real, g_settings)
+        except OSError as e:
+            print("The AIOS folder's settings are written, but %s could not be changed (%s): its AIOS hooks "
+                  "still run in every session. Nothing in it was changed." % (global_path, e.strerror or e))
+            return 1
+        print("Removed the AIOS hooks from %s; your previous file is saved as %s." % (global_path, g_backup))
     print("Done. " + (("Your previous file is saved as %s. " % backup) if backup else "")
           + "A new Claude session picks these up (hooks load at session start).")
     return 0

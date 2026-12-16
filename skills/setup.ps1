@@ -1,7 +1,7 @@
 # Skill registration (Windows) -- directory junctions into ~/.claude/skills so
 # Claude Code auto-loads AIOS-origin skills. Junctions are used instead of
 # symlinks because they do NOT require admin / Developer Mode. Idempotent.
-# Usage:  pwsh skills/setup.ps1
+# Usage:  pwsh skills/setup.ps1 [-Scope global|project]
 #
 # Mirrors skills/setup.sh: registers every source. superpowers/ is skipped only when
 # a Superpowers plugin is installed (it provides those skills; linking the bundled
@@ -11,11 +11,41 @@
 # touching it. Skills register standalone -- they do not touch the `aios` commands
 # plugin. Restart Claude Code to pick up new links.
 
+param([ValidateSet('global', 'project')][string]$Scope = '')
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Dest = Join-Path $HOME ".claude\skills"
+$Root = Split-Path -Parent $ScriptDir
+
+# Where the skills go (#358), as in setup.sh: global links them into ~/.claude/skills, project into the
+# AIOS folder's own .claude\skills (and removes this framework's junctions from ~/.claude/skills).
+# Without -Scope, USER.md's "Where AIOS runs" setting decides, so /aios:update keeps the choice.
+if (-not $Scope) {
+  $Scope = 'global'
+  $userMd = Join-Path $Root 'USER.md'
+  if ((Test-Path -LiteralPath $userMd) -and
+      (Select-String -LiteralPath $userMd -Encoding UTF8 -Pattern '^-\s*\*\*Where AIOS runs:\*\*\s*[`*]*\s*AIOS folder only' -Quiet)) {
+    $Scope = 'project'
+  }
+}
+$Dest = if ($Scope -eq 'project') { Join-Path $Root ".claude\skills" } else { Join-Path $HOME ".claude\skills" }
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 Write-Host "Registering AIOS skills into $Dest ..."
 Write-Host ""
+
+# Project scope: a junction in ~/.claude/skills that leads into THIS framework's skills\ still loads in
+# every session, so it is removed (the junction only; DirectoryInfo.Delete() never touches its target).
+$globalSkills = Join-Path $HOME ".claude\skills"
+if ($Scope -eq 'project' -and (Test-Path -LiteralPath $globalSkills)) {
+  $here = [IO.Path]::GetFullPath($ScriptDir).TrimEnd('\') + '\'
+  Get-ChildItem -LiteralPath $globalSkills -Force -ErrorAction SilentlyContinue | ForEach-Object {
+    if (-not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $tgt = @($_.Target)[0]
+    if ($tgt -and ([IO.Path]::GetFullPath($tgt).TrimEnd('\') + '\').StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) {
+      $_.Delete()
+      Write-Host "  - removed from ~/.claude/skills (now in the AIOS folder only): $($_.Name)"
+    }
+  }
+}
 
 # Active, not merely installed (see setup.sh): a user-wide "superpowers@<marketplace>"
 # install that settings.json has not disabled, read by parsing the JSON, never by matching text.

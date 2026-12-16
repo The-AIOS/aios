@@ -97,6 +97,28 @@ bash ~/aios/hooks/claude-identity/claude-identity.sh switch --add {email_2}
 
 Confirm what was written: *"Added {N} accounts. Order defines rotation."*
 
+#### Two accounts with one email
+
+One person can have two Anthropic accounts under the same email: a seat in a company organization and a personal subscription in their own. `/login` asks which organization to use. Here the two are told apart by the organization: each entry carries `org`, the `organizationUuid` that `claude-whoami` prints while you are logged in to it, and an alias to switch by.
+
+```json
+{"email": "you@example.com", "org": "<company organizationUuid>", "alias": "work"},
+{"email": "you@example.com", "org": "<personal organizationUuid>", "alias": "personal"}
+```
+
+- Such an account's key is `email#org`. Its identity is saved in `identities/you@example.com#<org>/`, and its usage, dates and swap-log rows use the same key.
+- Switch by alias: `claude-switch work`, `claude-switch personal`. The bare email is refused, because it names two accounts.
+- An account whose email is unique needs nothing: no `org`, the same folder and files as before.
+- A capture never saves one organization's login under the other's key. A login to an organization the list does not name gets a key of its own, outside the rotation, and `claude-whoami` prints the `--add` line for it.
+
+**If the email is already listed and captured**, give it its `org` first, then add the second account:
+
+1. In `~/.aios/accounts.json`, add `"org": "<uuid>"` to the existing entry. The uuid is `organizationUuid` in `~/.claude/identities/you@example.com/oauthAccount.json`.
+2. Rename its folder to match: `mv ~/.claude/identities/you@example.com "$HOME/.claude/identities/you@example.com#<uuid>"`.
+3. `claude-switch --add you@example.com --org <other uuid> --alias personal`, then capture it as step 2 says.
+
+Until step 1 is done, a capture of the other organization under that email is refused, so the saved one cannot be overwritten. A session launched with a token for one of the two names it with the key: `AIOS_ACCOUNT_EMAIL=you@example.com#<uuid>`.
+
 **Changing it later** never needs an edit to a file, and each change shows where you would fall before and after it, because a reorder moves your fallback without a single error:
 
 ```bash
@@ -124,6 +146,8 @@ Every change is appended to `~/.aios/accounts-log.jsonl`.
 > 4. *macOS will prompt — click "Always Allow".*
 >
 > *Want to do this now, or skip and capture later?"*
+
+**Start the isolated login from a new terminal, with `CLAUDE_CONFIG_DIR` set on the `claude` command itself.** Running `/login` inside a session you already have open logs in that session's config dir, not the isolated one: the main login is replaced, with no warning (seen on Claude Code 2.1.325). Check with `claude-whoami` in a normal terminal before and after.
 
 If the user skips: tell them `claude-switch --help` has these steps. Move on.
 
@@ -190,10 +214,10 @@ Since v0.8.18 the bundled `context-monitor.py` **writes the usage cache itself**
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p)) if os.path.exists(p) else {}
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 mon = os.path.expanduser("~/aios/hooks/claude-identity/context-monitor.py")
 d["statusLine"] = {"type": "command", "command": f"[ ! -f {mon} ] || python3 {mon}"}
-with open(p, "w") as f:
+with open(p, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2)
 print("statusLine wired:", d["statusLine"]["command"])
 PY
@@ -204,7 +228,7 @@ PY
 python3 - <<'PY'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
-d = json.load(open(p))
+d = json.load(open(p, encoding="utf-8"))
 existing = d["statusLine"]["command"]
 if "context-monitor.py" in existing or "claude-identity.sh cache" in existing:
     print("already feeds the cache; nothing changed")
@@ -212,7 +236,7 @@ else:
     cache_cmd = os.path.expanduser("~/aios/hooks/claude-identity/claude-identity.sh") + " cache"
     inner = f"tee >({cache_cmd} > /dev/null) | ({existing})"
     d["statusLine"]["command"] = "bash -c '" + inner.replace("'", "'\\''") + "'"   # survives quotes in yours
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=2)
     print("statusLine wired:", d["statusLine"]["command"])
 PY
@@ -249,7 +273,7 @@ If `quota-watch.log` still says `no cache yet — skip (is the Stop hook install
 | `claude-switch --availability` | Who can take you and why not, as JSON, for a surface or a script. It does not touch the credential store, and reads only the dates. Every row also carries `rotate_at` (the watcher's thresholds), `swap_offer_at` (where the App and Glass offer the swap button: each threshold minus `SWAP_OFFER_MARGIN_PCT` in `_watch.py`, 3), `rotation_paused_until` (your pause, or `null`) and `rotation_setting` (the stored setting below, with where each value comes from), so the surfaces hold no number of their own |
 | `claude-switch --order "a,b,c"` | Reorder the rotation, showing where you would fall before and after |
 | `claude-switch --enable {account}` / `--disable {account} [--reason why]` | Put an account in or out of rotation, keeping its identity |
-| `claude-switch --add {email} [--alias a] [--plan p] [--disabled] [--reason why]` | Add an account |
+| `claude-switch --add {email} [--alias a] [--org uuid] [--plan p] [--disabled] [--reason why]` | Add an account. `--org` only when two accounts share the email (see § Two accounts with one email) |
 | `claude-switch --help` | Swap-specific usage |
 | `claude-identity.sh cache` | Stop-hook entrypoint (reads stdin) |
 | `claude-identity.sh watch` | Launchd entrypoint (decides + swaps) |
@@ -354,7 +378,7 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 
 | Path | Purpose | Perms |
 |---|---|---|
-| `~/.claude/identities/{email}/keychain.json` | Full `Claude Code-credentials` blob | 600 |
+| `~/.claude/identities/{email}/keychain.json` | Full `Claude Code-credentials` blob. `{email}` is `email#org` for two accounts with one email | 600 |
 | `~/.claude/identities/{email}/oauthAccount.json` | Account metadata | 600 |
 | `~/.claude/identities/{email}/userID.txt` | 64-char user ID | 600 |
 | `~/.claude/identities/{email}/last-limits.json` | Last observed limits for that account — from the watcher, or from a token session | 600 |
@@ -369,6 +393,9 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 | `.switch-*.{lock,gen,pending}` (in `~/.claude/` on macOS, `$CLAUDE_CONFIG_DIR/.switch.*` elsewhere) | Switch lock, seat generation, interrupted-swap marker | 644 |
 | `~/.claude/quota-rotation.json` | The stored rotation setting: thresholds and on/off. Written only by `claude-identity.sh rotation --set` | 600 |
 | `~/.claude/quota-watch.paused` | **Operator-written** — future expiry that suspends rotation; ignored once past, never deleted by the watcher | 644 |
+| `~/.claude/rc-reconnect.lock` | Held by `rc-reconnect` for its whole run, so a second account change waits for the first re-attach instead of typing into the same sessions (#474) | 600 |
+| `~/.claude/rc-reconnect.sent.json` | Which sessions were sent `/remote-control` in the last 5 minutes, and for which account (a hash, not the address), so none is sent it twice for one drop (#474) | 600 |
+| `~/.claude/rc-reconnect.retry.json` | Sessions that lost Remote Control to a server-side drop (not an account change): tries so far and when the drop was seen, so a reconnect is retried at +0, +6, +15 and +60 min and then given up on with one notification. The operator's own disconnect, a logged-out session, an unknown reason and a loss older than the last time the session was seen connected are not reconnected (#478, #475) | 600 |
 | `~/.claude.json.bak-claude-switch` | Rollback snapshot of last swap | 644 |
 
 None of these should ever be committed — `~/.claude/` and `~/.aios/` are outside the vault by design.
@@ -387,6 +414,9 @@ None of these should ever be committed — `~/.claude/` and `~/.aios/` are outsi
 
 **Swap ran but my running Claude Code session seems stuck on the old account**
 → Claude Code caches the OAuth token in memory at session start. The Keychain swap affects NEW spawns. Restart your session (or wait for the token to refresh naturally).
+
+**A session stops on "This session belongs to another account" after a swap**
+→ The seat moved to an account pair Claude Code has not approved (lesson 10). Every `switch` now approves the pairs between your captured accounts of one organization, so this does not recur inside one organization. A dialog that is already open stays open until answered: pick **Continue, and don't ask again**. A move across organizations still asks, on purpose.
 
 **Keychain prompts every run, even after "Always Allow"**
 → Keychain Access > `Claude Code-credentials` > right-click > Access Control. Ensure the `security` binary is listed, or loosen to "Allow all applications".
@@ -451,4 +481,14 @@ For a few minutes after a rotation, a live session can report the OLD account's 
 ### 9. The destination depends on where you are standing
 
 "The first account in the list is where you fall" is only true until you are on it. The target is the first account that is not the active one and can take you, so a reorder has to be read from the seat you are on, and an order that is right only because some account is capped until a known hour stops being right at that hour, silently. That is why `--order` prints the fallback before and after instead of leaving it to be worked out.
+
+### 10. A session belongs to the account it started on
+
+Measured on Claude Code 2.1.339: each session records the account it began on (a `session-owner` line in its transcript). When the seat moves to another account, the session's next request checks the pair against `approvedAccountMoves` in `~/.claude.json`, keyed `login:<accountUuid>:<orgUuid>>login:<accountUuid>:<orgUuid>`. A pair that is not there opens "This session belongs to another account" (Exit, Change login, Copy to the new account, or Continue and don't ask again), and nothing is sent until someone answers. The dialog stays open even after the seat moves back. Meanwhile every background subagent's request fails with `invalid_request` and the same sentence, so its work is lost, not paused.
+
+That defeats rotation, whose whole point is that nobody is there to answer. So `switch` approves the pairs itself, in the same write that installs the new account, under three limits:
+
+- **One organization only.** Within an organization the history stays with the same owner, so the answer is always "continue". A move across organizations is a data decision, and it still asks.
+- **Captured accounts only.** The pairs come from `identities/*/oauthAccount.json`, which you made with `--capture`.
+- **Absent pairs only.** A pair set to `false` stays `false`. `AIOS_APPROVE_SAME_ORG_MOVES=0` in the environment turns the approvals off.
 

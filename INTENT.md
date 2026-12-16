@@ -32,7 +32,7 @@
 | *Financial decisions* | *ask* | |
 | *Content publishing* | *draft* | |
 | *Agent spawning* | *autonomous* | |
-| *Wearing agents (hats)* | *autonomous* | *`ask` to be asked first, or only for some agents, e.g. `ask: lawyer, accountant`* |
+| *Wearing agents (hats)* | *autonomous* | *`ask` to be asked first, or only for some agents, e.g. `ask: lawyer, accountant`. A mounted company's agent always asks unless named here, e.g. `autonomous: acme-forecaster` or `autonomous: acme/`* |
 | *Project note updates* | *autonomous* | |
 | *Observed context writes* | *autonomous* | |
 | *Git push (personal repo)* | *autonomous* | |

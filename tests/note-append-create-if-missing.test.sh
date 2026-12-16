@@ -23,7 +23,7 @@ ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; return 0; }
 
 HELPER="$PWD/hooks/vault/aios-note-append"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 [ -x "$HELPER" ] || { printf '  FAIL  %s missing\n' "$HELPER"; exit 1; }
 
 mkrepo(){ # $1 = dir name -> echoes repo path (one seed commit, no note)

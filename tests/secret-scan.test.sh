@@ -31,7 +31,7 @@ PYBIN=""; for _c in python3 python "py -3"; do $_c -c "import sys" >/dev/null 2>
 PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/secret-scan-test.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/secret-scan-test.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$TMP"' EXIT
 
 A=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA        # 40 filler chars
 H=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa        # 40 hex filler
@@ -134,7 +134,7 @@ else
 fi
 
 # --- size cap: files over the cap are scanned as text, NAMED, and a text token still blocks ----
-C=$(mktemp -d "${TMPDIR:-/tmp}/ss-cap.XXXXXX")
+C=$(mktemp -d "${TMPDIR:-/tmp}/ss-cap.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 printf 'plain text with ghp_%s inside\n' "$(printf 'a%.0s' $(seq 36))" > "$C/text.md"
 printf 'nothing here\n' > "$C/clean.md"
 out=$(AIOS_SECRET_SCAN_CAP_MB=0 bash "$SCAN" "$C/text.md" 2>&1); rc=$?

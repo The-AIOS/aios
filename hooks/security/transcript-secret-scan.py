@@ -37,7 +37,8 @@ import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 SCANNER = os.path.join(os.path.dirname(HERE), "git", "secret-scan.sh")
 NOTIFY_EVERY = 20 * 3600
 SCAN_VERSION = "1"      # bump when the matching rules change: every transcript is then read again

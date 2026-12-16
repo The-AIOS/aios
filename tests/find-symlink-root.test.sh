@@ -16,7 +16,7 @@ bad=$( { git grep -nE 'find +("?(\$HOME|~|\$\{HOME\})/aios"?)( |$)' -- ':!CHANGE
          grep -nE 'find +("?(\$HOME|~|\$\{HOME\})/aios"?)( |$)' "$U" | sed 's|^|update.md:|'; } 2>/dev/null)
 [ -z "$bad" ] && ok "no find is rooted at a bare ~/aios (each uses -H, -L or ~/aios/)" || no "find rooted at a bare ~/aios: $bad"
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/fsr.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/fsr.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 mkdir -p "$T/real" "$T/home"; ln -s "$T/real" "$T/home/aios"
 NL=$(printf '\nx'); NL=${NL%x}
 mkdir -p "$T/real/CHANGELOG.md${NL}CLAUDE.md${NL}hooks"

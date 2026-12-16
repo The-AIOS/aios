@@ -19,6 +19,14 @@ Position in `accounts` is rotation preference. Only `email` is required. A file
 that fails validation stops the tool with the reason: a guessed list would rotate
 to the wrong account, and that fails silently, weeks later.
 
+Two accounts with one email (#322): a seat in a company organization and a personal
+subscription can share an address. Each then carries `org`, the organizationUuid from
+its oauthAccount, and its key becomes `email#org`. The key is the account's name
+everywhere an email used to be: identities/<key>/, accounts-state.json, the rate-limit
+cache, the swap log, the rotation list. An account without `org` keeps its email as
+its key, so a list with unique emails reads and writes exactly as before. The alias
+is the readable name: `claude-switch work`, `claude-switch personal`.
+
 Migration: the first use on a machine with no data file imports the USER.md list,
 in order, and keeps that section's whole text in `history`. USER.md is never
 written. Once the file exists USER.md is not read for accounts.
@@ -55,7 +63,8 @@ CLI (driven by claude-identity.sh):
     order a,b,c --current C        reorder, showing where you would fall
     enable NAME --current C
     disable NAME [--reason R] --current C
-    add EMAIL [--alias A] [--plan P] [--disabled] [--reason R] --current C
+    add EMAIL [--alias A] [--org UUID] [--plan P] [--disabled] [--reason R] --current C
+    seat CLAUDE_JSON               the key of the account a .claude.json is logged in to
 """
 import contextlib
 import json
@@ -77,13 +86,29 @@ for _stream in (sys.stdout, sys.stderr):
             pass
 
 SCHEMA_VERSION = 1
-ACCOUNT_KEYS = {"email", "alias", "plan", "rotation", "reason"}
+ACCOUNT_KEYS = {"email", "alias", "org", "plan", "rotation", "reason"}
+ORG_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 HISTORY_KEYS = {"at", "note"}
 USER_MD_SECTION = "## Anthropic accounts"
 
 
 class AccountsError(Exception):
     """The account list cannot be trusted, or a change to it was refused."""
+
+
+def account_key(a: dict) -> str:
+    """The account's name in every file and list: its email, or `email#org` when the
+    entry names an organization (two accounts with one email)."""
+    org = a.get("org", "")
+    return f'{a["email"]}#{org.lower()}' if org else a["email"]
+
+
+def key_email(key: str) -> str:
+    return key.split("#", 1)[0]
+
+
+def key_org(key: str) -> str:
+    return key.split("#", 1)[1] if "#" in key else ""
 
 
 # ---- paths ------------------------------------------------------------------
@@ -137,6 +162,10 @@ def validate(data, source: str) -> dict:
     if not isinstance(accounts, list):
         bad("`accounts` must be a list")
     seen = set()
+    shared = {}
+    for a in accounts:
+        if isinstance(a, dict) and isinstance(a.get("email"), str):
+            shared[a["email"].lower()] = shared.get(a["email"].lower(), 0) + 1
     for i, a in enumerate(accounts, 1):
         where = f"account {i}"
         if not isinstance(a, dict):
@@ -151,13 +180,24 @@ def validate(data, source: str) -> dict:
             bad(f"{where} needs an `email`, found {email!r}")
         if not isinstance(a.get("rotation", True), bool):
             bad(f"{email}: `rotation` must be true or false")
-        for key in ("alias", "plan", "reason"):
+        for key in ("alias", "org", "plan", "reason"):
             if not isinstance(a.get(key, ""), str):
                 bad(f"{email}: `{key}` must be text")
         alias = a.get("alias", "")
         if alias.startswith("-") or re.search(r"[\x1f\t\r\n,]", alias):
             bad(f"{email}: alias {alias!r} cannot start with a dash, or hold a comma or a line break")
-        for name in filter(None, (email.lower(), alias.lower())):
+        # `org` becomes part of a folder name, so only a UUID is accepted.
+        org = a.get("org", "")
+        if org and not ORG_RE.fullmatch(org):
+            bad(f"{email}: `org` must be the organizationUuid from its oauthAccount, found {org!r}")
+        # Two entries with one email would share identities/<email>/: saving one would
+        # overwrite the other. Each needs its own organization to have a key of its own.
+        if shared[email.lower()] > 1 and not org:
+            bad(f"{email!r} appears twice. Two accounts with one email each need `org`, their "
+                "organizationUuid (claude-whoami shows it), and an alias to tell them apart")
+        if alias.lower() in shared:
+            bad(f"alias {alias!r} is an email")
+        for name in filter(None, (account_key(a).lower(), alias.lower())):
             if name in seen:
                 bad(f"{name!r} appears twice")
             seen.add(name)
@@ -337,20 +377,22 @@ def missing_list_problem() -> str:
 
 
 def rotation() -> list:
-    return [a["email"] for a in load()["accounts"] if a.get("rotation", True)]
+    """The keys in rotation, in order. A key is the email unless the entry has `org`."""
+    return [account_key(a) for a in load()["accounts"] if a.get("rotation", True)]
 
 
 def aliases() -> dict:
-    """{email: alias} for the statusline, which must render even with a broken file."""
+    """{key: alias} for the statusline, which must render even with a broken file."""
     try:
-        return {a["email"]: a["alias"] for a in load()["accounts"] if a.get("alias")}
+        return {account_key(a): a["alias"] for a in load()["accounts"] if a.get("alias")}
     except Exception:
         return {}
 
 
 def resolve(name: str, data: dict = None) -> str:
-    """The email for an alias or email; an unknown email passes through, because a
-    captured account does not have to be listed to be switched to by hand."""
+    """The key for an alias, key or email; an unknown email passes through, because a
+    captured account does not have to be listed to be switched to by hand. An email
+    that two accounts share names neither, so it is refused, never guessed."""
     try:
         accts = (data or load())["accounts"]
     except AccountsError:
@@ -358,11 +400,52 @@ def resolve(name: str, data: dict = None) -> str:
             return name  # a broken list must not block switching by email
         raise
     for a in accts:
-        if name.lower() in (a["email"].lower(), a.get("alias", "").lower()):
-            return a["email"]
+        if name.lower() in (account_key(a).lower(), a.get("alias", "").lower()):
+            return account_key(a)
+    same = [a for a in accts if a["email"].lower() == name.lower()]
+    if len(same) == 1:
+        return account_key(same[0])
+    if same:
+        names = ", ".join(a.get("alias") or account_key(a) for a in same)
+        raise AccountsError(f"{name} is {len(same)} accounts, one per organization. Name one: {names}")
     if "@" in name:
         return name
     raise AccountsError(f"no account or alias named {name!r}. See: claude-switch --list")
+
+
+def seat_key(oauth, data: dict = None) -> str:
+    """The key of the account an oauthAccount object belongs to, or "" when it names none.
+
+    The email alone, unless the list gives that email an `org`: then email#organizationUuid,
+    so a login to one organization is never filed under the other's key. A login to an
+    organization the list does not name gets a key of its own, outside the rotation. With
+    no organizationUuid to tell them apart it is "", and nothing is saved under a guess."""
+    if not isinstance(oauth, dict):
+        return ""
+    email = oauth.get("emailAddress") or ""
+    if not isinstance(email, str) or not email:
+        return ""
+    org = str(oauth.get("organizationUuid") or "").lower()
+    try:
+        accts = (data or load())["accounts"]
+    except AccountsError:
+        # A broken list still names a saved pair identity by its folder.
+        if org and os.path.isdir(os.path.join(identities_dir(), f"{email}#{org}")):
+            return f"{email}#{org}"
+        return email
+    same = [a for a in accts if a["email"].lower() == email.lower()]
+    if not any(a.get("org") for a in same):
+        return email
+    for a in same:
+        if org and a.get("org", "").lower() == org:
+            return account_key(a)
+    return f"{email}#{org}" if ORG_RE.fullmatch(org) else ""
+
+
+def seat_key_of_file(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return seat_key(d.get("oauthAccount") if isinstance(d, dict) else None)
 
 
 # ---- expiry -----------------------------------------------------------------
@@ -446,8 +529,8 @@ def record_weekly_renewal(email: str, ts) -> None:
 def sync_saved_expiry(current: str) -> None:
     """Store the saved copies' dates, leaving out the active account: its copy can be old."""
     for a in load()["accounts"]:
-        if a["email"] != current:
-            record_expiry(a["email"], saved_refresh_expiry(a["email"]), "saved")
+        if account_key(a) != current:
+            record_expiry(account_key(a), saved_refresh_expiry(account_key(a)), "saved")
 
 
 def next_for_manual_rotation(current: str) -> tuple:
@@ -493,11 +576,11 @@ def _apply(action: str, current: str, change, **log_fields) -> None:
     with _lock():
         data = _read_file() if os.path.exists(accounts_file()) else {
             "version": SCHEMA_VERSION, "accounts": [], "history": []}
-        before = [a["email"] for a in data["accounts"] if a.get("rotation", True)]
+        before = [account_key(a) for a in data["accounts"] if a.get("rotation", True)]
         change(data)
         validate(data, "the requested change")
         _write_file(data)
-        after = [a["email"] for a in data["accounts"] if a.get("rotation", True)]
+        after = [account_key(a) for a in data["accounts"] if a.get("rotation", True)]
     after_fall = _fall_target(current)
     _log({"action": action, "from": current, "before": before, "after": after,
           "fall_before": before_fall, "fall_after": after_fall, **log_fields})
@@ -511,7 +594,7 @@ def _apply(action: str, current: str, change, **log_fields) -> None:
 def _find(data: dict, name: str) -> dict:
     email = resolve(name, data)
     for a in data["accounts"]:
-        if a["email"] == email:
+        if account_key(a) == email:
             return a
     raise AccountsError(f"{name} is not in {accounts_file()}. Add it with: claude-switch --add {name}")
 
@@ -519,14 +602,14 @@ def _find(data: dict, name: str) -> dict:
 def cmd_order(names: list, current: str) -> None:
     def change(data):
         wanted = [resolve(n, data) for n in names]
-        enabled = [a["email"] for a in data["accounts"] if a.get("rotation", True)]
+        enabled = [account_key(a) for a in data["accounts"] if a.get("rotation", True)]
         if len(set(wanted)) != len(wanted) or set(wanted) != set(enabled):
             raise AccountsError(
                 "--order must name every account in rotation exactly once.\n"
                 f"  in rotation: {', '.join(enabled)}\n  given:       {', '.join(wanted)}\n"
                 "Use --enable or --disable to change who is in it."
             )
-        by_email = {a["email"]: a for a in data["accounts"]}
+        by_email = {account_key(a): a for a in data["accounts"]}
         rest = [a for a in data["accounts"] if not a.get("rotation", True)]
         data["accounts"] = [by_email[e] for e in wanted] + rest
     _apply("order", current, change)
@@ -554,17 +637,19 @@ def cmd_disable(name: str, reason: str, current: str) -> None:
     _apply("disable", current, change, account=name, reason=reason)
 
 
-def cmd_add(email: str, alias: str, plan: str, disabled: bool, reason: str, current: str) -> None:
+def cmd_add(email: str, alias: str, plan: str, disabled: bool, reason: str, current: str, org: str = "") -> None:
     def change(data):
         entry = {"email": email, "rotation": not disabled}
         if alias:
             entry["alias"] = alias
+        if org:
+            entry["org"] = org
         if plan:
             entry["plan"] = plan
         if reason:
             entry["reason"] = reason
         data["accounts"].append(entry)
-    _apply("add", current, change, account=email)
+    _apply("add", current, change, account=email, **({"org": org} if org else {}))
 
 
 # ---- CLI --------------------------------------------------------------------
@@ -599,10 +684,12 @@ def _cli(argv: list) -> None:
     a = sub.add_parser("add")
     a.add_argument("email")
     a.add_argument("--alias", default="")
+    a.add_argument("--org", default="")
     a.add_argument("--plan", default="")
     a.add_argument("--disabled", action="store_true")
     a.add_argument("--reason", default="")
     a.add_argument("--current", default="")
+    sub.add_parser("seat").add_argument("claude_json")
     args = p.parse_args(argv)
 
     if args.cmd == "rotation":
@@ -613,7 +700,7 @@ def _cli(argv: list) -> None:
         for a in data["accounts"]:
             # \x1f, not a tab: `read` collapses runs of a whitespace IFS, so an account
             # with no alias would shift every field after it.
-            print("\x1f".join([a["email"], a.get("alias", ""), "1" if a.get("rotation", True) else "0",
+            print("\x1f".join([account_key(a), a.get("alias", ""), "1" if a.get("rotation", True) else "0",
                                a.get("plan", ""), " ".join(a.get("reason", "").split())]))
     elif args.cmd == "resolve":
         print(resolve(args.name))
@@ -648,7 +735,9 @@ def _cli(argv: list) -> None:
     elif args.cmd == "disable":
         cmd_disable(args.name, args.reason, args.current)
     elif args.cmd == "add":
-        cmd_add(args.email, args.alias, args.plan, args.disabled, args.reason, args.current)
+        cmd_add(args.email, args.alias, args.plan, args.disabled, args.reason, args.current, args.org)
+    elif args.cmd == "seat":
+        print(seat_key_of_file(args.claude_json))
 
 
 if __name__ == "__main__":

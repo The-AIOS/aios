@@ -60,11 +60,11 @@ Then read the converted markdown. Supported formats: PDF, Word (.docx), Excel (.
 **Media enhancements (macOS — optional local upgrades; MarkItDown stays the cross-platform default).**
 MarkItDown is the universal converter and remains **primary for every format above** — documents, images, YouTube captions, and short audio all go through it, on every platform. Two *macOS-only* enhancements handle the exact two things MarkItDown can't; neither demotes it:
 
-1. **Long-form transcription — `hooks/media/transcribe.py` (macOS · mlx-whisper).** MarkItDown's audio path single-shots the whole file to Google Web Speech — fine for a sentence, useless for a 49-min talk. **On macOS**, route *long-form* local audio/video through the local transcriber instead:
+1. **Long-form transcription — `hooks/media/transcribe.py` (Apple Silicon Mac · mlx-whisper).** MarkItDown's audio path single-shots the whole file to Google Web Speech — fine for a sentence, useless for a 49-min talk. **On an Apple Silicon Mac** (`uname -m` prints `arm64`), route *long-form* local audio/video through the local transcriber instead:
    ```bash
    python3 ~/aios/hooks/media/transcribe.py <media-file-or-direct-URL> "$INGEST_DIR/transcript.txt"
    ```
-   `ffmpeg → mlx-whisper (large-v3-turbo)`, on-device, arbitrary length, no third party. **YouTube still goes through MarkItDown captions first** (faster); fall back to `transcribe.py` only if captions yield nothing. **Non-macOS:** MarkItDown handles it — the long-form-local-audio gap is MarkItDown's own, unchanged (a `faster-whisper` cross-platform build is future work).
+   `ffmpeg → mlx-whisper (large-v3-turbo)`, on-device, arbitrary length, no third party. **YouTube still goes through MarkItDown captions first** (faster); fall back to `transcribe.py` only if captions yield nothing. **Intel Mac (`uname -m` prints `x86_64`), Linux or Windows:** MarkItDown handles it, and say so before you start — `mlx-whisper` cannot run there, so `transcribe.py` would only stop with that message. The long-form-local-audio gap is MarkItDown's own, unchanged (a `faster-whisper` cross-platform build is future work).
 
 2. **Video screen-comprehension — `hooks/media/video-watch.py` (macOS · opt-in).** A transcript is audio-only — it discards everything *shown* (slides, code, diagrams, terminal, charts). When a video's on-screen content carries signal the narration doesn't, layer the frame reader **on top of** the transcript (from MarkItDown captions OR `transcribe.py`):
    ```bash
@@ -131,6 +131,7 @@ After confirmation:
 - Alternative: `00 - notes/ideas/{slug}.md` (for half-formed thoughts)
 - Alternative: directly into a project note's session notes (for project-specific sources)
 - Include frontmatter: `title`, `type: ingest`, `source`, `source-date`, `ingested-by`, `created`, `tags`
+- **Stamp outside material (#350).** Unless the source is the operator's own writing or recording, also include `provenance: external` and `sources: ["<kind>"]` (a JSON list: `"a web page"`, `"an email"`, `"a shared document"`, `"a PDF"`, `"a recording of other people"`). A later session reading the page is then told it holds outside content, and the context floor says so. Do this yourself even though the provenance hook also stamps notes written after outside content was read: a file you were handed, or a transcript you made, does not pass through a labelled connector. Never remove a stamp an existing page carries; only the operator does.
 - Include a `## Source` section with link/path to the raw source
 - End with a `## Couldn't confirm` section — each claim you could not verify and where you looked (the same list you showed in step 3). A source's own claims are not verified by being in the source; this is what separates what the vault now *knows* from what it was *told*.
 - Use `[[wiki-links]]` for all vault connections
@@ -192,6 +193,7 @@ Skip silently if the user declines, or if the source is too thin to merit either
 ## Rules
 
 - **Never modify raw sources.** The source is immutable. The vault pages are the LLM's layer.
+- **Outside words stay labelled.** A page saved from someone else's material carries `provenance: external` (step 4a); the stamp is sticky.
 - **Always discuss before filing.** Show the user what you extracted and where you'd put it. Don't silently update 15 files.
 - **Cross-reference aggressively.** Use `[[wiki-links]]` everywhere. The connections between pages are as valuable as the pages themselves.
 - **Flag contradictions, don't resolve them.** The user decides what's current.

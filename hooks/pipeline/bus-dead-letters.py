@@ -61,6 +61,19 @@ puts it back on its next recovery pass (at start and every 5 minutes), once the 
 the name is gone. When no such surface is running, this report is the only thing that
 says so.
 
+A FOURTH SHAPE: REPLACED BEFORE IT WAS READ (#266)
+---------------------------------------------------
+A held `send` can be retired unread because a newer send from the same sender replaced
+it: `_archive/<name>.json.superseded`, carrying `_superseded {by, at, surface, reason}`.
+From App 0.20.0 and Glass 0.6.0 that happens only when the newer send names it in
+`"replaces": "<its file name>"`, from the same sender to the same session (the boolean `true`
+replaces nothing); before them it happened to every waiting send from that sender, which
+is how distinct messages were lost with nobody told. Either way the receiver never read
+it, so each one archived in the last SUPERSEDED_WINDOW_S (a day: the morning and evening
+checks each see it, and it does not come back for the week the archive keeps it) is
+listed with its sender. A `.batched` request was DELIVERED, inside an older message from
+the same sender, and is never listed.
+
 THIS SCRIPT ONLY REPORTS. It never renames a claim back into the queue: a claimer that
 is merely paused publishes the hold when it resumes, and a request put back meanwhile
 would be fulfilled twice. Putting it back is the surfaces' job, and they do it only for
@@ -82,6 +95,8 @@ CONTRACT (relied on by the commands that call it)
   * anything printed from a request (a field, its file name, the error from reading
     it) stays on one line: control characters and line breaks become a space, so a
     request cannot forge a report line
+  * each replaced send   -> one `bus-superseded:` line with to / from / by / at, for
+                            `_archive/*.json.superseded` files of the last day
   * unreadable file      -> still reported BY NAME, with the reason why
   * exit code            -> always 0; finding nothing is not a failure
 
@@ -116,6 +131,8 @@ DEFAULT_INBOX = "~/.aios/spawn-inbox"
 # practice; 5 min is far outside that and far inside RETIRE_TTL_MS (10 min), so a
 # stuck request is raised BEFORE the protocol would retire it rather than after.
 UNCLAIMED_AFTER_S = 300
+
+SUPERSEDED_WINDOW_S = 24 * 3600
 
 
 # A claim is three filesystem calls, so one that has lasted minutes is not in progress.
@@ -177,7 +194,8 @@ def _pid_state(pid):
     if n <= 1:
         return "gone"
     try:
-        here = os.path.dirname(os.path.abspath(__file__))
+        # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
+        here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
         ident = os.path.join(os.path.dirname(here), "claude-identity")
         if ident not in sys.path:
             sys.path.insert(0, ident)
@@ -297,6 +315,30 @@ def unclaimed(inbox):
     return out
 
 
+def superseded(inbox):
+    """Sends replaced unread by a newer one from the same sender, archived in the last day."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(inbox, "_archive", "*.json.superseded"))):
+        secs = _age(path)
+        if secs is None or secs > SUPERSEDED_WINDOW_S:
+            continue
+        name = os.path.basename(path)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            if not isinstance(doc, dict):
+                raise ValueError("top level is %s, expected object" % type(doc).__name__)
+            sup = doc.get("_superseded") if isinstance(doc.get("_superseded"), dict) else {}
+            out.append(
+                "bus-superseded: to=%s from=%s by=%s at=%s"
+                % (_clean(doc.get("name", "?")), _clean(doc.get("from", "?")),
+                   _clean(sup.get("by", "?")), _clean(sup.get("at", "?")))
+            )
+        except Exception as exc:
+            out.append("bus-superseded: %s (unreadable: %s)" % (_clean(name), _clean(exc)))
+    return out
+
+
 def main(argv):
     inbox = os.path.expanduser(argv[1] if len(argv) > 1 else DEFAULT_INBOX)
     files = sorted(glob.glob(os.path.join(inbox, "*.undelivered")))
@@ -306,12 +348,16 @@ def main(argv):
     except Exception as exc:
         # The newest report must never cost the two older ones: say it failed and go on.
         taken = ["bus-claim-abandoned: (this check failed: %s)" % _clean(exc)]
+    try:
+        replaced = superseded(inbox)
+    except Exception as exc:
+        replaced = ["bus-superseded: (this check failed: %s)" % _clean(exc)]
 
-    if not files and not stuck and not taken:
+    if not files and not stuck and not taken and not replaced:
         print("bus-dead-letters: none")
         return 0
 
-    for line in stuck + taken:
+    for line in stuck + taken + replaced:
         print(line)
 
     for path in files:
