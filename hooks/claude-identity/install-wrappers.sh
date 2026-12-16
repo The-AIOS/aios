@@ -311,6 +311,16 @@ _claude_with_respawn() {
     esac
   fi
 
+  # The spawn preamble (#581). spawn() writes it to its own file beside the task, and it reaches the
+  # session as an addition to the system prompt, so the first message a surface shows is the task
+  # alone, as when the App starts a session. Unset, missing or a link -> no flag at all, so a
+  # session not started by spawn() is byte-identical to before. Passed on every launch, a respawn
+  # included: a system prompt belongs to the process, not to the transcript.
+  local -a preamble_args=()
+  if [ -n "${CLAUDE_SPAWN_PREAMBLE:-}" ] && [ -f "$CLAUDE_SPAWN_PREAMBLE" ] && [ ! -L "$CLAUDE_SPAWN_PREAMBLE" ]; then
+    preamble_args=(--append-system-prompt-file "$CLAUDE_SPAWN_PREAMBLE")
+  fi
+
   export CLAUDE_AGENT_NAME="$name"
   export CLAUDE_RESPAWN_CAPABLE=1
   # A spawned worker is an INDEPENDENT, named session — NOT a sub-agent child. But it
@@ -392,9 +402,9 @@ ADDDIRS
     # CLI — see detect_primary_session; this guard now covers only the explicit
     # "claude" session-name case.) Safe for all primary names.
     if [ -n "$bootstrap" ]; then
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
     else
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
     fi
     local exit_code=$?
 
@@ -485,8 +495,10 @@ _spawn_adj_animal() {
 }
 
 _spawn_task_preamble() {
-  # Printed at the top of every spawn task file. Generic on purpose: the paths are the
-  # framework's and the rule is the framework's — nothing here names an operator.
+  # Written to its own file by spawn() and passed with --append-system-prompt-file (#581), never into
+  # the task: the task file became the session's first message, so a surface showed this block as
+  # if the operator had typed it. Generic on purpose: the paths are the framework's and the rule is
+  # the framework's — nothing here names an operator.
   cat <<'PREAMBLE'
 # Before the task — three corpora, each read differently
 
@@ -860,12 +872,15 @@ ${1#*=}"; shift ;;
   # alone, never the run dir with every other session's task and the launchers in it.
   local handoff; handoff=$(_aios_handoff_dir "$run_dir") || { echo "⚠️  spawn: cannot create a private handoff folder in $run_dir" >&2; return 1; }
   local task_file="$handoff/aios-spawn-task-$name.md"
-  # The task file opens with the on-demand context preamble (see _spawn_task_preamble): a spawned
-  # worker otherwise boots with NO operator context — CLAUDE.md tells it to load context on demand
-  # and in practice it often skips that step entirely. The preamble hands it the map and the rule.
-  # CLAUDE.md § Identity & Greeting step 4 carries the same rule, so workers spawned by another
-  # surface (which never reads this file) get it too; this is the reinforcement on the wrapper path.
-  { _spawn_task_preamble; printf '%s\n' "$task"; } > "$task_file"
+  # The on-demand context preamble (see _spawn_task_preamble) goes to its OWN file, passed to claude
+  # with --append-system-prompt-file; the task file holds the task alone, because its text becomes
+  # the session's first message (#581). A spawned worker otherwise boots with no operator context —
+  # CLAUDE.md tells it to load context on demand and in practice it often skips that step. The
+  # preamble hands it the map and the rule. CLAUDE.md § Identity & Greeting step 4 carries the same
+  # rule, so workers spawned by another surface get it too; this is the reinforcement on this path.
+  local preamble_file="$handoff/aios-spawn-preamble-$name.md"
+  _spawn_task_preamble > "$preamble_file"
+  printf '%s\n' "$task" > "$task_file"
   if [ -n "$spawn_advisor" ]; then
     # (An --inherit-model worker has no spawn_model: its model is not known here, so no block.)
     case "$spawn_model" in *sonnet*|*haiku*) _spawn_advisor_block >> "$task_file" ;; esac
@@ -896,6 +911,7 @@ ${spawn_profile:+export CLAUDE_MCP_PROFILE='$spawn_profile'}
 ${spawn_effort:+export CLAUDE_EFFORT='$spawn_effort'}
 ${spawn_advisor:+export CLAUDE_ADVISOR_MODEL='$spawn_advisor'}
 ${add_dirs:+export CLAUDE_ADD_DIRS='$add_dirs'}
+export CLAUDE_SPAWN_PREAMBLE='$preamble_file'
 cd ~/aios 2>/dev/null
 _claude_with_respawn '$name' 'Read $task_file and follow the instructions inside.'
 LAUNCHER
@@ -1087,6 +1103,7 @@ APPLESCRIPT
       [ -n "$spawn_effort" ]  && export CLAUDE_EFFORT="$spawn_effort"
       [ -n "$spawn_advisor" ] && export CLAUDE_ADVISOR_MODEL="$spawn_advisor"
       [ -n "$add_dirs" ]      && export CLAUDE_ADD_DIRS="$add_dirs"
+      export CLAUDE_SPAWN_PREAMBLE="$preamble_file"
       _claude_with_respawn "$name" "Read $task_file and follow the instructions inside."
     )
   fi
