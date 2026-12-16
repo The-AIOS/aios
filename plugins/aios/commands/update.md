@@ -350,10 +350,19 @@ if [ ! -d "$CLONE/.git" ] && [ -d "$OLD_CLONE/.git" ]; then
   mkdir -p "$HOME/aios/.aios-run" && git -C "$OLD_CLONE" rev-parse --verify -q 'HEAD^{commit}' > "$P" \
     || { echo "FATAL: cannot read the commit this run began from; run Step 7's cleanup, then /aios:update again" >&2; exit 1; }
   echo "SWITCHED: run Step 1's block as written, then the pin block below, then this step"
+elif [ ! -d "$CLONE/.git" ] && [ ! -e "$CLONE.lock" ]; then
+  # A spec older than v0.6.0 removed its own clone at Step 2.5 and took no lock: nothing is left to read.
+  echo "NO CLONE: run Step 1's block as written, then this step"
+elif [ ! -d "$CLONE/.git" ] && [ -n "$(find "$CLONE.lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+  echo "FATAL: no clone at $CLONE, and its lock is older than 30 minutes (a crashed run); run Step 7's cleanup, then /aios:update again" >&2; exit 1
+elif [ ! -d "$CLONE/.git" ]; then
+  echo "FATAL: another /aios:update holds $CLONE.lock and has not cloned yet. Rerun when it finishes; do NOT run Step 7's cleanup, the clone and the lock are the other run's." >&2; exit 1
 else
   echo "clone in place"
 fi
 ```
+
+On `NO CLONE`, run Step 1's block as written (its lock, then its clone), then go on with this step at the new clone's `HEAD`. A spec older than v0.6.0 deletes its own clone when it switches at Step 2.5, so no older clone is left to say which commit it read; it also had no Step 2.4, so nothing was asked that a held clone would have to match. Step 2.4, run under this spec, asks about what this clone changes.
 
 On `SWITCHED`, run Step 1's block as written (its lock, then its clone), then hold the clone at the commit the older steps decided on, so Step 2 lists what Step 2.4 asked about. That commit must be in the origin-checked clone and must not be older than what this vault already has (when the stored hash is a commit there, it is an ancestor):
 
