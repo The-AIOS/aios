@@ -2175,6 +2175,11 @@ jobs:
         # It also reads the Python a hooks/ document shows (```python blocks, python3 - <<'PY' heredocs). (#512)
         run: python3 tests/lint-text-encoding.py
 
+      - name: files a session loads name a capability by its inbox contract, never by an App or Glass version
+        # CLAUDE.md, skills/ and plugins/aios/commands/. A session can read the contract its surface stamps,
+        # never the App's version; versions belong in the CHANGELOG's pairs: line. (#579)
+        run: python3 tests/lint-surface-versions.py --self-test && python3 tests/lint-surface-versions.py
+
       - name: hooks/.gitattributes alone gives every hook script an LF checkout (it ships to vaults)
         run: bash tests/hooks-gitattributes.test.sh
 

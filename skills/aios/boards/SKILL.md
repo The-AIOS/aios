@@ -7,7 +7,7 @@ description: >-
   for X", "show the queue in the App", "a card with what's waiting on me"), when a session or a scheduled
   job should surface live state there, or when an existing board looks stale, broken or needs to go.
   Covers the contract (folder, board.json, what the locked-down viewer allows and refuses), an atomic
-  writer, sizing for the sidebar, and removal. Requires AIOS App 0.15.0 or later; Glass does not show
+  writer, sizing for the sidebar, and removal. Shown by the AIOS App; Glass does not show
   boards. NOT for deliverables the operator opens on purpose (those are exports in 03 - export/) and NOT
   for interactive pages (a board never runs scripts).
 ---
@@ -22,7 +22,7 @@ A **board** is the sidebar's `custom/` slot. The App lists the folders under `~/
 - **Optional `board.json`** beside it: `{ "title": "Inbox queue", "valid_for": 600 }`.
   - `title` replaces the folder name on the card.
   - `valid_for` is in **seconds** (default `3600`). Unknown keys are ignored.
-  - `icon` (App 0.15.1+) picks the card header's icon from the App's own icon set: `{ "title": "Inbox queue", "valid_for": 600, "icon": "inbox" }`. Names that suit boards: `chart`, `inbox`, `calendar`, `users`, `rocket`, `megaphone`, `shield`, `brain`, `note`, `building`, `star`, `stack`. The full list is in the App's [`docs/rfcs/sidebar-boards.md`](https://github.com/The-AIOS/aios-app/blob/main/docs/rfcs/sidebar-boards.md). It is a name made of letters only, never a path, a URL or SVG. An unknown name, a wrong type or no key keeps the default board glyph, with no error line, and an App older than 0.15.1 ignores the key, so a board using it never breaks.
+  - `icon` picks the card header's icon from the App's own icon set: `{ "title": "Inbox queue", "valid_for": 600, "icon": "inbox" }`. Names that suit boards: `chart`, `inbox`, `calendar`, `users`, `rocket`, `megaphone`, `shield`, `brain`, `note`, `building`, `star`, `stack`. The full list is in the App's [`docs/rfcs/sidebar-boards.md`](https://github.com/The-AIOS/aios-app/blob/main/docs/rfcs/sidebar-boards.md). It is a name made of letters only, never a path, a URL or SVG. An unknown name, a wrong type or no key keeps the default board glyph, with no error line, and an
   - A malformed `board.json` shows an error line on the card; the board still renders. Fix the file rather than delete it.
 - **Static only.** The viewer is locked down, and each rule below is enforced in more than one place, so do not try to work around it:
   - **No scripts.** `<script>`, inline handlers and `javascript:` never run.
@@ -85,7 +85,7 @@ A **board** is the sidebar's `custom/` slot. The App lists the folders under `~/
 
 ## When it does not show
 
-- **No card:** check that `index.html` exists in its own folder directly under the boards root, that the folder name does not start with `.`, and that the App is 0.15.0 or later. Glass has no boards.
+- **No card:** check that `index.html` exists in its own folder directly under the boards root, and that the folder name does not start with `.`. Glass has no boards.
 - **Blank or unstyled card:** something the page needs was refused. Look for a script, a remote URL, a `file://` path, a file type outside the list above, or a symlink pointing outside the folder.
 - **Error line on the card:** `board.json` does not parse, or `title` / `valid_for` has the wrong type.
 - **Always dimmed:** the writer stopped, or `valid_for` is shorter than its interval.
