@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
-# The boards skill documents board.json's "icon" key (AIOS App 0.15.1) (#296)
+# The boards skill documents board.json's "icon" key (#296)
 #
 # WHAT IT HOLDS
 #   * the board.json bullet names `icon`, says an unknown name keeps the default glyph
-#     with no error, and that an older App ignores it
+#     with no error (every App this release pairs with draws icons; the skill names no App
+#     version, which tests/lint-surface-versions.py holds, #579)
 #   * the writer example writes an icon
 #   * every icon the skill suggests is one the App draws. The list below is copied from
 #     the App's docs/rfcs/sidebar-boards.md (from ICONS in renderer/app.js); update it
@@ -20,7 +21,6 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
 grep -E '^\s*- `icon`' "$F" >/dev/null && ok "the board.json bullet documents icon" || no "no icon entry under board.json"
 grep -i 'default board glyph' "$F" >/dev/null && ok "an unknown name keeps the default glyph" || no "the fallback is not described"
-grep -E 'older than 0\.15\.1' "$F" >/dev/null && ok "an older App ignores it" || no "older-App behaviour not stated"
 grep -F '"icon":' "$F" | grep -F 'write_text' >/dev/null && ok "the writer example writes an icon" || no "the writer example has no icon"
 sug=$(grep -E 'Names that suit boards' "$F" | sed -E 's/.*Names that suit boards: ([^.]*)\..*/\1/' | grep -oE '`[a-zA-Z]+`' | tr -d '`')
 [ -n "$sug" ] && ok "the skill suggests some names" || no "no suggested names found"

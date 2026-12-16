@@ -83,7 +83,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
   undeliverable at once.
 - **Oldest first, per target.** Held sends to the same session are delivered in `queuedAt` order;
   sends to other sessions never block each other.
-- **Nothing from one sender is lost (#266, App 0.20.0 · Glass 0.6.0).** When several held sends to
+- **Nothing from one sender is lost (#266; on a surface stamped contract 5).** When several held sends to
   one target carry the same `from` (never across senders, never across targets), the oldest goes at
   the target's next idle and **carries the newer ones**, oldest first, as one prompt.
   - **Order** is `_queuedAt`, the fulfiller's own first-seen time, never the file's mtime, which the
@@ -113,7 +113,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
   nothing; the send rides or waits as a plain one, and the refusal is logged. The replaced send is
   archived as `.superseded`, mode 0600, with `_superseded {by, replaced, at, surface, reason}`, and the
   dead-letter check lists it with its sender for a day. A carried part never runs a turn of its own, so
-  when one replaces a held send, the carrier retires that send as superseded before it delivers the merge. Surfaces before App 0.20.0 and Glass 0.6.0
+  when one replaces a held send, the carrier retires that send as superseded before it delivers the merge. Surfaces stamped contract 4 or lower
   replace an older send from the same `from` whether or not it names it; that listing is how such a
   loss is seen.
 - **Delivered with its age.** A send that waited more than **2 minutes** is typed as
