@@ -103,7 +103,7 @@ jobs:
         # "0 drift" — a sync that compared nothing and reported success. Every other suite
         # runs these blocks with bash, which has no such tie. zsh is required here.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
       - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
@@ -1092,7 +1092,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: aios-commit / aios-note-append / secret-scan regression test
         run: bash tests/aios-commit.test.sh
@@ -1206,7 +1206,7 @@ jobs:
       - name: /aios:update's reconcile lists a framework file missing from the vault, with the clone inside the vault
         # #568: Step 6.5 runs as written with HOME set to a fixture, in bash and zsh; a vault-only file is still dropped.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-reconcile-clone-side.test.sh
       - name: commits and the secret scanner fail closed
         # The commit message is scanned, a missing scanner refuses, a NUL byte does not hide a token, and a --vault sweep that cannot read the repo refuses — each reproduced against the previous hooks when the base commit is available.
@@ -1328,7 +1328,7 @@ jobs:
         # a mutation that must make it fail.
         # Section 3 runs the /today backup probe under bash AND zsh (the macOS session shell).
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/setup-operator-gates.test.sh
 
       - name: vendored sources match the pin they record, file by file
@@ -1509,7 +1509,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: unfinished-work reports open notes with no task, and is silent when one exists
         # /close-day runs this every evening, so the silent half carries a control per
@@ -1877,7 +1877,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: note-append --create-if-missing creates the note under the append lock
         # A missing note used to be created by each caller with its own write, outside
