@@ -450,7 +450,9 @@ def _session_label(r: dict) -> str:
 
 def judge_sessions(last: dict, readings: list, key: str) -> dict:
     """Split the sessions by what their readings say about the swap in `last`.
-    Returns {"lagging": [...], "adopted": [...], "no_data": [...], "judged_by": str}."""
+    Returns {"lagging": [...], "adopted": [...], "no_data": [...], "undetermined": [...],
+    "judged_by": str}. A manual swap has no trigger percentage to compare against, so
+    where the weekly reset cannot decide, its sessions are "undetermined"."""
     swap_ts = int(last.get("ts") or 0)
     old_reset = _num(last.get("seven_day_resets_at"))
     if old_reset is None:
@@ -463,7 +465,8 @@ def judge_sessions(last: dict, readings: list, key: str) -> dict:
     else:
         judged_by = "weekly reset"
     before = last.get(key) or 0
-    out = {"lagging": [], "adopted": [], "no_data": [], "judged_by": judged_by}
+    manual = (last.get("reason") or "") == "manual"
+    out = {"lagging": [], "adopted": [], "no_data": [], "undetermined": [], "judged_by": judged_by}
     for r in readings:
         if (_num(r.get("captured_at")) or 0) <= swap_ts:
             out["no_data"].append(r)
@@ -471,6 +474,9 @@ def judge_sessions(last: dict, readings: list, key: str) -> dict:
         reset = _num(r.get("seven_day_resets_at"))
         if judged_by == "weekly reset" and reset is not None:
             on_old = _same_reset(reset, old_reset)
+        elif manual:
+            out["undetermined"].append(r)
+            continue
         else:
             on_old = not ((_num(r.get(key)) or 0) < before - ADOPTION_DROP_PTS)
         out["lagging" if on_old else "adopted"].append(r)
@@ -502,10 +508,9 @@ def check_adoption(cache: dict) -> None:
     # target's 5h sat at 21-35% because the operator was using it — eleven
     # "adoption failed" alerts in six minutes while the 7d had gone 98% -> 17%.
     reason = last.get("reason") or ""
-    # A manual swap carries no trigger metric to compare against, so there is
-    # no "did it fall?" question to ask of it.
-    if reason == "manual":
-        return
+    # A manual swap carries no trigger metric, so there is no "did it fall?"
+    # question to ask of it. Only the weekly reset can judge one (below).
+    manual = reason == "manual"
     if reason.startswith("7d"):
         key, label = "seven_day_pct", "7d"
     else:
@@ -518,6 +523,8 @@ def check_adoption(cache: dict) -> None:
     readings = session_readings()
     if readings:
         j = judge_sessions(last, readings, key)
+        if manual and j["judged_by"] != "weekly reset":
+            return
         if not j["lagging"]:
             # Nobody still reports the old account. Sessions with no reading since
             # the swap are not a failure: they have not made a request yet.
@@ -540,7 +547,7 @@ def check_adoption(cache: dict) -> None:
         # No per-session readings: the shared one is all there is. It must be
         # NEWER than the swap, or we are reading the old photo and would report a
         # failure that has not had a chance to happen yet.
-        if (cache.get("captured_at") or 0) <= swap_ts:
+        if manual or (cache.get("captured_at") or 0) <= swap_ts:
             return
         if current < before - ADOPTION_DROP_PTS:
             # It fell: adopted. Clear any previous alert so a recovered system does

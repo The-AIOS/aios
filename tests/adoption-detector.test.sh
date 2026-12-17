@@ -20,16 +20,17 @@ fi
 #
 # This guards the one premise the autopilot cannot enforce. Rotating the
 # credential is our code; a RUNNING session adopting it is Claude Code's own
-# behaviour — it stat()s the credential store on the API request path and purges
-# its token caches when mtime changes. Measured, but not a contract we control.
+# behaviour, not a contract we control, and not the same on every platform or
+# for every session (hooks/claude-identity/README.md, lesson 4).
 #
-# If an upstream change removed it, the failure would be MUTE: the swap succeeds,
-# the log says "rotated", and the session keeps burning the capped account until
+# When a session does not pick it up, the failure is MUTE: the swap succeeds,
+# the log says "rotated", and that session keeps burning the capped account until
 # it hits the exact wall the autopilot exists to prevent. Nothing would go red.
 #
-# The signal is cheap: we only rotate to an account with real capacity, so the
-# reported percentage MUST fall after a successful swap. Still high minutes
-# later means it never landed.
+# Scenarios 1-8 cover the shared reading: we only rotate to an account with real
+# capacity, so the reported percentage MUST fall after a successful swap; still
+# high minutes later means some session never adopted. Scenarios 9-15 cover the
+# per-session readings, which say WHICH sessions did not.
 #
 # Scenario 4 is the one that keeps this honest in the other direction — a cache
 # older than the swap must NOT raise, or the detector fires on every rotation
@@ -256,6 +257,89 @@ run_check 5 4
 if ! alert_exists; then ok "a session whose process is dead is not named"; else
   no "a session whose process is dead is not named" "$(show_alert)"; fi
 rm -rf "$S" "$WORK/.claude.json"
+
+# 15. The rotate row records the weekly reset of the account being left: that is
+#     what 9-14 recognise the old account by. Drives main() with a stand-in
+#     `switch` (a script that exits 0); nothing touches a credential.
+rm -f "$WORK/swap-log.jsonl"
+FAKE="$WORK/fake-switch.sh"; printf '#!/bin/sh\nexit 0\n' > "$FAKE"; chmod +x "$FAKE"
+CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 - "$WATCH" "$FAKE" <<'PYEOF'
+import importlib.util, json, sys, time
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+with open(w.CACHE, "w", encoding="utf-8") as f:
+    json.dump({"captured_at": time.time(), "email": "old@example.com", "five_hour_pct": 10,
+               "seven_day_pct": 99, "seven_day_resets_at": 2000000000}, f)
+w.reconnect_if_account_changed = lambda *a, **k: None
+w.paused_until = lambda: 0
+w._read_active_email = lambda: "old@example.com"
+w.last_actual_swap = lambda: {}
+w.check_adoption = lambda c: None
+w.recently_swapped = lambda: (False, 0)
+w.record_state = lambda e, c: None
+w.confirm_or_arm = lambda *a, **k: True
+w.pick_target = lambda *a, **k: ("new@example.com", "test")
+w.main(sys.argv[2])
+PYEOF
+row="$($PYBIN -c 'import json,sys;rows=[json.loads(l) for l in open(sys.argv[1])];r=rows[-1];print(r.get("action"), r.get("rc"), r.get("seven_day_resets_at"))' "$WORK/swap-log.jsonl" 2>/dev/null)"
+if [ "$row" = "rotate 0 2000000000" ]; then ok "the rotate row records the left account's weekly reset"; else
+  no "the rotate row records the left account's weekly reset" "row: ${row:-none}"; fi
+
+# 16. A MANUAL rotation has no trigger percentage, but the weekly reset can still
+#     judge it: the old account's reset comes from its pre-swap recorded state.
+#     Without that state there is nothing to judge by, and it stays silent.
+manual_swap(){
+  $PYBIN - "$WORK/swap-log.jsonl" "$1" <<'PYEOF'
+import json, sys, time
+open(sys.argv[1], "w").write(json.dumps({"ts": int(time.time()) - int(sys.argv[2]), "from": "old@example.com",
+     "to": "new@example.com", "action": "rotate", "reason": "manual", "rc": 0}) + "\n")
+PYEOF
+}
+per_session_reset; manual_swap 300
+state old@example.com 600 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading stuck 10 "$OLD_RESET" 97
+run_check 5 4
+if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ]; then
+  ok "a manual rotation is judged by weekly reset and names the lagging session"
+else
+  no "a manual rotation is judged by weekly reset and names the lagging session" "$(show_alert)"; fi
+per_session_reset; manual_swap 300
+reading stuck 10 "$OLD_RESET" 97
+run_check 5 97
+if ! alert_exists; then ok "a manual rotation with no known weekly reset stays silent"; else
+  no "a manual rotation with no known weekly reset stays silent" "$(show_alert)"; fi
+
+# 17. adoption-table.py: one row per session, the same verdicts, an open session
+#     with no reading listed as "no data", and nothing written anywhere.
+TABLE="$ROOT/hooks/claude-identity/adoption-table.py"
+per_session_reset; swap7 300 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading stuck 10 "$OLD_RESET" 97
+reading idle 600 "$OLD_RESET" 97
+mkdir -p "$WORK/sessions"
+printf '{"pid":%s,"sessionId":"never-read","name":"quiet-one"}' "$$" > "$WORK/sessions/$$.json"
+before_ls="$(cd "$WORK" && find . -type f | sort | xargs cksum)"
+out="$(CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 "$TABLE")"
+after_ls="$(cd "$WORK" && find . -type f | sort | xargs cksum)"
+v(){ printf '%s\n' "$out" | awk -v s="$1" '$1==s {print $NF; exit}'; }
+vs(){ printf '%s\n' "$out" | awk -v s="$1" '$1==s {print $4; exit}'; }   # name, date, time, VS ROTATION
+if [ "$(v stuck)" = "lagging" ] && [ "$(v moved)" = "adopted" ] && [ "$(v idle)" = "data" ] \
+   && [ "$(vs stuck)" = "after" ] && [ "$(vs idle)" = "before" ] \
+   && printf '%s\n' "$out" | grep -q '^quiet-one .*no reading *no data$' \
+   && printf '%s\n' "$out" | grep -q 'judged by weekly reset' \
+   && printf '%s\n' "$out" | grep -q 'adopted: 1  lagging: 1  no data: 2'; then
+  ok "adoption-table prints each session's verdict, and open sessions with no reading"
+else
+  no "adoption-table prints each session's verdict, and open sessions with no reading" "$out"; fi
+if [ "$before_ls" = "$after_ls" ]; then ok "adoption-table writes nothing"; else
+  no "adoption-table writes nothing" "the config dir changed"; fi
+j="$(CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 "$TABLE" --json | $PYBIN -c 'import json,sys;d=json.load(sys.stdin);print(sorted((r["session"],r["verdict"]) for r in d["rows"]))')"
+if [ "$j" = "[('idle', 'no data'), ('moved', 'adopted'), ('quiet-one', 'no data'), ('stuck', 'lagging')]" ]; then
+  ok "adoption-table --json carries the same verdicts"
+else
+  no "adoption-table --json carries the same verdicts" "$j"; fi
+rm -rf "$S" "$WORK/sessions" "$WORK/.claude.json"
 
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
