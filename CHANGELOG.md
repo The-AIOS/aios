@@ -59,11 +59,11 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-16 — A spawned session opens on its task, and every computer sharing a vault runs its own update steps
+## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a reconnect after an account change no longer answers its own name
 
-`hash: 1a0f547` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)
+`hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)
 
-> **What you can now do.** Spawn a worker with a task and see that task, and only that, as its first message, as when the App starts a session. The context instructions every spawned worker follows still reach it, now through its system prompt. Use one vault on two computers and have each one run its own setup steps when the vault updates.
+> **What you can now do.** Spawn a worker with a task and see that task, and only that, as its first message, as when the App starts a session. The context instructions every spawned worker follows still reach it, now through its system prompt. Use one vault on two computers and have each one run its own setup steps when the vault updates. Change accounts and have every session get Remote Control back without a stray message in its conversation.
 
 **A spawned session opens on its task** (#581, since 0.8.25). `spawn <name> "<task>"` used to put the context preamble ahead of the task in the worker's first message, so its transcript and the surface opened on that preamble rather than on what you asked. `spawn` now writes the preamble to a file of its own, outside every folder the worker is granted: `~/.aios/run/spawn-preamble-<name>.md` on macOS and Linux, `%TEMP%\aios-spawn-preamble-<name>.md` on Windows. It passes that file with `--append-system-prompt-file` on every launch, respawns included. The preamble's text is unchanged, and a session not started by `spawn` gets no new flag.
 
