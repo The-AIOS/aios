@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-17 — The update finds your scripts' old hook paths however the code writes them
+
+`hash: `
+
+> **What you can now do.** Update a vault whose own scripts build hook paths in code, and be told about each one before the old file goes.
+
+**Paths built from parts are found** (since 0.8.24). Before `/aios:update` deletes an old file, `hooks/install/self-running.py callers` names each script that still runs it. It matched the path only where it was written whole (`hooks/clip`), so a script that wrote `ROOT / "hooks" / "clip"` or `os.path.join(root, "hooks", "clip")` was missed, and stopped working when the file went. Both forms are now named, with the new path.
+
+**Action required** — none.
+
 ## 2026-12-13 — Every message one session sends another arrives, a key in a tool's output stays out of the conversation, and a note saved from outside content keeps its label
 
 `hash: 8277462 · 586525c` · [#345](https://github.com/The-AIOS/aios/issues/345) · [#356](https://github.com/The-AIOS/aios/issues/356) · [#350](https://github.com/The-AIOS/aios/issues/350) · [#358](https://github.com/The-AIOS/aios/issues/358) · [#341](https://github.com/The-AIOS/aios/issues/341) · [#312](https://github.com/The-AIOS/aios/issues/312) · [#322](https://github.com/The-AIOS/aios/issues/322) · [#546](https://github.com/The-AIOS/aios/issues/546) · [#544](https://github.com/The-AIOS/aios/issues/544) · [#542](https://github.com/The-AIOS/aios/issues/542) · [#545](https://github.com/The-AIOS/aios/issues/545) · [#566](https://github.com/The-AIOS/aios/pull/566) · [#567](https://github.com/The-AIOS/aios/pull/567) · [#571](https://github.com/The-AIOS/aios/issues/571) · [#569](https://github.com/The-AIOS/aios/issues/569) · [#568](https://github.com/The-AIOS/aios/issues/568) · [#577](https://github.com/The-AIOS/aios/pull/577) · [aios-app#266](https://github.com/The-AIOS/aios-app/issues/266)

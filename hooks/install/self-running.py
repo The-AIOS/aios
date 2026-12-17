@@ -233,6 +233,11 @@ def callers(vault, gone, settings):
     (path, new path or "-", where). A source that cannot be read raises FailClosed: the caller
     must then treat every path as still called."""
     pats = {g: re.compile(r"(?<![\w.-])" + re.escape(g).replace("/", r"[/\\]") + r"(?![\w.-])") for g in gone}
+    # The same path built from its parts in code, each a string of its own: `ROOT / "hooks" / "clip"`,
+    # `os.path.join(root, "hooks", "clip")`. Only whole adjacent parts count, so a path on the new
+    # folder (`"hooks" / "media" / "clip"`) does not match.
+    joined = {g: re.compile(r"(?<![\w./\\-])" + r"[\"']\s*[/,]\s*[\"']".join(re.escape(x) for x in g.split("/")) + r"(?=[\"'])")
+              for g in gone if "/" in g}
     sources = [(p, c) for p in settings if os.path.exists(p) for c in commands([p])]
     sources += job_sources(vault) + [("crontab", l) for l in crontab_lines()]
     texts = list(sources)
@@ -271,7 +276,7 @@ def callers(vault, gone, settings):
         except OSError:
             pass
         for where, text in texts:
-            if rx.search(slashed(text)) or rx.search(text):
+            if rx.search(slashed(text)) or rx.search(text) or (g in joined and joined[g].search(text)):
                 out.add((g, new, where))
     return sorted(out)
 
