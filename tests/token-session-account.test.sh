@@ -203,6 +203,33 @@ out="$(PAYLOAD="$PAYLOAD_SID" cache 2>&1)"; rc=$?
   && ok "a failing per-session write never breaks the turn or the shared reading" \
   || no "per-session write failure leaked" "rc=$rc out=$out"
 
+echo "-- 8b. the reading records when the API last ANSWERED the session (from its transcript) --"
+TR="$TMP/transcript.jsonl"
+{ printf '{"type":"user","timestamp":"2026-12-01T10:00:00.000Z"}\n'
+  printf '{"type":"assistant","timestamp":"2026-12-01T10:00:05.000Z","message":{"model":"claude-x"}}\n'
+  printf '{"type":"assistant","timestamp":"2026-12-01T11:00:00.000Z","message":{"model":"<synthetic>"}}\n'
+  printf '{"type":"assistant","timestamp":"2026-12-01T11:30:00.000Z","isApiErrorMessage":true,"message":{"model":"claude-x"}}\n'
+  printf '{"type":"user","timestamp":"2026-12-01T12:00:00.000Z"}\n'; } > "$TR"
+PAYLOAD_TR="${PAYLOAD_SID%\}}"',"transcript_path":"'"$TR"'"}'
+fresh; quiet; PAYLOAD="$PAYLOAD_TR" cache
+[ "$(field "$R" last_response_at)" = "$(python3 -c 'import calendar;print(calendar.timegm((2026,12,1,10,0,5,0,0,0)))')" ] \
+  && ok "last_response_at is the newest real assistant entry (client-written ones skipped)" \
+  || no "last_response_at wrong" "$(field "$R" last_response_at)"
+python3 - "$R" <<'PYEOF'   # same transcript: the stored value is reused, not re-read
+import json, sys; d = json.load(open(sys.argv[1])); d["last_response_at"] = 123; json.dump(d, open(sys.argv[1], "w"))
+PYEOF
+PAYLOAD="$PAYLOAD_TR" cache
+[ "$(field "$R" last_response_at)" = "123" ] && ok "an unchanged transcript is not re-read" \
+  || no "unchanged transcript re-read" "every render would pay for a tail read"
+printf '{"type":"assistant","timestamp":"2026-12-01T13:00:00.000Z","message":{"model":"claude-x"}}\n' >> "$TR"
+PAYLOAD="$PAYLOAD_TR" cache
+[ "$(field "$R" last_response_at)" = "$(python3 -c 'import calendar;print(calendar.timegm((2026,12,1,13,0,0,0,0,0)))')" ] \
+  && ok "a new response in the transcript moves last_response_at" \
+  || no "new response not picked up" "$(field "$R" last_response_at)"
+fresh; quiet; PAYLOAD="$PAYLOAD_SID" cache
+[ "$(field "$R" last_response_at)" = "None" ] && ok "no transcript: last_response_at stays empty (no data, never guessed)" \
+  || no "last_response_at invented without a transcript" "$(field "$R" last_response_at)"
+
 echo "-- 9. pruning: a known dead pid goes; an EMPTY pid goes only with age --"
 fresh; P="$TMP/cfg/rate-limit-sessions"; mkdir -p "$P"
 DEAD=$(python3 -c 'import subprocess,sys;p=subprocess.Popen([sys.executable,"-c","0"]);p.wait();print(p.pid)')

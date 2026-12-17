@@ -6,15 +6,18 @@ Read-only. Reads each session's own usage reading (rate-limit-sessions/, written
 _cache.py from the status line), the session registry and the swap log, and prints
 one row per session:
 
-    SESSION   LAST READING   VS ROTATION   VERDICT
+    SESSION   LAST RESPONSE   VS ROTATION   VERDICT
 
 VERDICT is judged the same way the watcher's adoption check judges it (one
 implementation, _watch.judge_sessions):
 
-    adopted       a reading after the rotation, on the new account
-    lagging       a reading after the rotation, still on the previous account
-    no data       no reading since the rotation (the session has not made a request
-                  yet, or has no reading at all) — not the same as lagging
+    adopted       answered by the API after the rotation, on the new account
+    lagging       answered after the rotation, still on the previous account
+    no data       no API response since the rotation (the session has not made a
+                  request yet, or has no reading at all) — not the same as lagging
+
+LAST RESPONSE is when the API last answered the session (from its transcript), not
+when the status line last refreshed: a refresh repeats the last response's numbers.
     undetermined  a manual rotation whose accounts the weekly reset cannot tell apart
 
 Usage:  adoption-table.py [--json]
@@ -62,12 +65,12 @@ def build(w) -> dict:
 
     out_rows = []
     for verdict, r in rows:
-        at = w._num(r.get("captured_at")) or 0
+        at = w._num(r.get("last_response_at")) or 0
         out_rows.append({
             "session": w._session_label(r),
             "session_id": r.get("session_id") or "",
-            "last_reading": int(at) if at else None,
-            "vs_rotation": ("after" if at > swap_ts else "before") if swap_ts else "no rotation",
+            "last_response": int(at) if at else None,
+            "vs_rotation": ("after" if w.answered_after(r, swap_ts) else "before") if swap_ts else "no rotation",
             "verdict": verdict,
             "seven_day_resets_at": w._num(r.get("seven_day_resets_at")),
         })
@@ -78,7 +81,7 @@ def build(w) -> dict:
         sid = entry.get("sessionId") or ""
         if sid and sid in seen:
             continue
-        out_rows.append({"session": name, "session_id": sid, "last_reading": None,
+        out_rows.append({"session": name, "session_id": sid, "last_response": None,
                          "vs_rotation": "no reading", "verdict": "no data",
                          "seven_day_resets_at": None})
 
@@ -100,9 +103,9 @@ def render(t: dict) -> str:
         lines.append("no rotation in the swap log: every session is 'no data'")
     rows = t["rows"]
     w1 = max([len("SESSION")] + [len(r["session"]) for r in rows])
-    lines.append(f"{'SESSION':<{w1}}  {'LAST READING':<19}  {'VS ROTATION':<11}  VERDICT")
+    lines.append(f"{'SESSION':<{w1}}  {'LAST RESPONSE':<19}  {'VS ROTATION':<11}  VERDICT")
     for r in rows:
-        lines.append(f"{r['session']:<{w1}}  {_clock(r['last_reading']):<19}  "
+        lines.append(f"{r['session']:<{w1}}  {_clock(r['last_response']):<19}  "
                      f"{r['vs_rotation']:<11}  {r['verdict']}")
     counts = {}
     for r in rows:

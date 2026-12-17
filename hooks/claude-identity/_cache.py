@@ -223,6 +223,78 @@ def _registry_entry(cfg: str, sid: str) -> dict:
     return {}
 
 
+# The status line refreshes on its own (typing, a timer) and every refresh repeats the
+# rate limits of the session's LAST API response, however old. So when the reading was
+# written says nothing about which account answered: a session idle since before a
+# rotation re-reports the old account's numbers forever. What dates the numbers is the
+# last response itself -- the newest assistant entry in the session's transcript.
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
+
+def _iso_epoch(ts):
+    """ISO-8601 UTC ('2026-01-02T03:04:05.678Z') to epoch seconds, or None."""
+    if not isinstance(ts, str) or len(ts) < 19:
+        return None
+    import calendar
+    try:
+        base = time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return None
+    if not ts.endswith("Z") and "+" not in ts[19:]:
+        return None  # only UTC is written there; anything else is not guessed at
+    return calendar.timegm(base)
+
+
+def last_response_at(path, prev: dict = None):
+    """When the session last got an API response: the timestamp of the newest
+    `assistant` entry in its transcript, read from the file's tail only. Reuses
+    the previous reading's value while the transcript is unchanged, so most renders
+    cost one stat. None when there is no transcript or no response in its tail."""
+    prev = prev or {}
+    if not isinstance(path, str) or not path:
+        return None, None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, None
+    stamp = f"{st.st_size}:{st.st_mtime_ns}"
+    if prev.get("transcript_stamp") == stamp:
+        return prev.get("last_response_at"), stamp
+    # Backwards in growing steps: the newest response is almost always in the last
+    # few kilobytes, and this runs on every render while a turn writes the file.
+    step = 16 * 1024
+    while True:
+        want = min(step, st.st_size, TRANSCRIPT_TAIL_BYTES)
+        try:
+            with open(path, "rb") as f:
+                f.seek(st.st_size - want)
+                tail = f.read(want)
+        except OSError:
+            return None, None
+        lines = tail.split(b"\n")
+        if want < st.st_size:
+            lines = lines[1:]  # the first line of a partial tail is cut
+        for raw in reversed(lines):
+            # Transcripts are compact JSON; only an assistant row is worth parsing.
+            if b'"type":"assistant"' not in raw:
+                continue
+            try:
+                row = json.loads(raw)
+            except Exception:
+                continue
+            if not isinstance(row, dict) or row.get("type") != "assistant":
+                continue
+            msg = row.get("message") if isinstance(row.get("message"), dict) else {}
+            if msg.get("model") == "<synthetic>" or row.get("isApiErrorMessage"):
+                continue  # written by the client, not answered by the API
+            at = _iso_epoch(row.get("timestamp"))
+            if at is not None:
+                return at, stamp
+        if want >= st.st_size or want >= TRANSCRIPT_TAIL_BYTES:
+            return None, stamp
+        step *= 4
+
+
 def record_session_reading(data: dict, gen, out: dict) -> None:
     """Write this session's last reading to rate-limit-sessions/<session_id>.json.
     No session id in the payload: nothing is written (a reading nobody can name is
@@ -240,12 +312,23 @@ def record_session_reading(data: dict, gen, out: dict) -> None:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from _fs import write_json_atomic
     readings = os.path.join(cfg, SESSION_READINGS_DIR)
-    write_json_atomic(os.path.join(readings, sid + ".json"), {
+    dst = os.path.join(readings, sid + ".json")
+    try:
+        with open(dst, encoding="utf-8") as f:
+            prev = json.load(f)
+        prev = prev if isinstance(prev, dict) else {}
+    except Exception:
+        prev = {}
+    responded, stamp = last_response_at(data.get("transcript_path"), prev)
+    write_json_atomic(dst, {
         "session_id": sid,
         "name": name if isinstance(name, str) else "",
         "pid": pid,
         "seat_gen": gen,
         "captured_at": out["captured_at"],
+        # When the API last answered this session: what dates the numbers below.
+        "last_response_at": responded,
+        "transcript_stamp": stamp,
         "five_hour_pct": out["five_hour_pct"],
         "five_hour_resets_at": out["five_hour_resets_at"],
         "seven_day_pct": out["seven_day_pct"],

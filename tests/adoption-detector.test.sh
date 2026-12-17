@@ -158,16 +158,22 @@ if sys.argv[3]:
 open(sys.argv[1], "w").write(json.dumps(row) + "\n")
 PYEOF
 }
-# reading <name> <secs_ago> <seven_day_resets_at> <seven_day_pct> [pid]
+# reading <name> <secs_ago> <seven_day_resets_at> <seven_day_pct> [pid] [response_secs_ago|none]
+#   The API's last answer defaults to the reading's own time; "none" leaves it out.
 reading(){
   mkdir -p "$S"
-  $PYBIN - "$S/$1.json" "$1" "$2" "$3" "$4" "${5:-}" <<'PYEOF'
+  $PYBIN - "$S/$1.json" "$1" "$2" "$3" "$4" "${5:-}" "${6:-}" <<'PYEOF'
 import json, sys, time
-_, path, name, ago, reset, pct, pid = sys.argv
-json.dump({"session_id": name, "name": name, "pid": int(pid) if pid else None,
-           "captured_at": int(time.time()) - int(ago), "five_hour_pct": 5,
+_, path, name, ago, reset, pct, pid, resp = sys.argv
+now = int(time.time())
+row = {"session_id": name, "name": name, "pid": int(pid) if pid else None,
+       "captured_at": now - int(ago)}
+if resp != "none":
+    row["last_response_at"] = now - int(resp or ago)
+row.update({"five_hour_pct": 5,
            "five_hour_resets_at": 1900000000, "seven_day_pct": float(pct),
-           "seven_day_resets_at": int(reset)}, open(path, "w"))
+           "seven_day_resets_at": int(reset)})
+json.dump(row, open(path, "w"))
 PYEOF
 }
 # state <email> <recorded_secs_ago> <seven_day_resets_at>  — an account's last-limits.json
@@ -345,6 +351,31 @@ out="$(CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 "$TABLE")"
 if [ "$(v stuck)" = "undetermined" ]; then ok "adoption-table: a manual rotation with no known weekly reset is undetermined, not lagging"; else
   no "adoption-table: a manual rotation with no known weekly reset is undetermined, not lagging" "$out"; fi
 rm -rf "$S" "$WORK/sessions" "$WORK/.claude.json"
+
+# 18. A status line REFRESHED after the swap repeats the numbers of the session's last
+#     API response. A session idle since before the swap (reading written 10 s ago,
+#     last response 600 s ago, old account's reset) is no data, never lagging --
+#     for the watcher AND the table. Same for a reading that does not say when the
+#     API last answered.
+per_session_reset; swap7 300 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading quiet 10 "$OLD_RESET" 97 "" 600
+reading unknown 10 "$OLD_RESET" 97 "" none
+run_check 5 4
+if ! alert_exists; then ok "a refresh after the swap with no response after it is not called lagging"; else
+  no "a refresh after the swap with no response after it is not called lagging" "$(show_alert)"; fi
+out="$(CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 "$TABLE")"
+if [ "$(v quiet)" = "data" ] && [ "$(vs quiet)" = "before" ] && [ "$(v unknown)" = "data" ] && [ "$(v moved)" = "adopted" ]; then
+  ok "adoption-table: no response since the swap is no data, by the same criterion"
+else
+  no "adoption-table: no response since the swap is no data, by the same criterion" "$out"; fi
+reading quiet 10 "$OLD_RESET" 97 "" 5
+run_check 5 4
+if alert_exists && [ "$(alert_field stale_sessions)" = '["quiet"]' ]; then
+  ok "the same session is named once the API answers it after the swap (control)"
+else
+  no "the same session is named once the API answers it after the swap (control)" "$(show_alert)"; fi
+rm -rf "$S" "$WORK/.claude.json"
 
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

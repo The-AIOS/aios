@@ -380,7 +380,10 @@ def _read_active_email() -> str:
 #   last reading carries the weekly reset time of the account it is really
 #   drawing from, and that time differs per account. A reading taken after the
 #   swap whose weekly reset is still the old account's names a session that did
-#   not adopt. A session with no reading since the swap is "no data", never
+#   not adopt. "After the swap" means the API ANSWERED the session after it
+#   (last_response_at, from its transcript), not that the reading was written
+#   after it: the status line repeats the last response's numbers on every
+#   refresh. A session with no response since the swap is "no data", never
 #   "lagging": it simply has not made a request yet.
 # - THE SHARED READING (rate-limit-cache.json), when no session has a reading of
 #   its own. We only rotate to an account with real capacity (pick_target), so
@@ -442,6 +445,17 @@ def _same_reset(a, b) -> bool:
     return a is not None and b is not None and abs(a - b) <= RESET_MATCH_SECS
 
 
+def answered_after(r: dict, swap_ts: float) -> bool:
+    """Did the API answer this session AFTER the swap? Only then do its numbers say
+    which account it is on. When the reading was written does not count: the status
+    line repeats the last response's numbers on every refresh, so a session idle
+    since before the swap re-reports the old account indefinitely. A reading without
+    `last_response_at` (no transcript, or written by an older version) is never
+    "after": it is no data, not a lagging session."""
+    at = _num(r.get("last_response_at"))
+    return at is not None and at > swap_ts
+
+
 def _session_label(r: dict) -> str:
     # Quotes and backslashes dropped: the label ends up inside the notifier's string.
     name = "".join(c for c in str(r.get("name") or "") if c not in '"\\').strip()
@@ -468,7 +482,7 @@ def judge_sessions(last: dict, readings: list, key: str) -> dict:
     manual = (last.get("reason") or "") == "manual"
     out = {"lagging": [], "adopted": [], "no_data": [], "undetermined": [], "judged_by": judged_by}
     for r in readings:
-        if (_num(r.get("captured_at")) or 0) <= swap_ts:
+        if not answered_after(r, swap_ts):
             out["no_data"].append(r)
             continue
         reset = _num(r.get("seven_day_resets_at"))
