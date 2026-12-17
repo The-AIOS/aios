@@ -59,7 +59,7 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a reconnect after an account change no longer answers its own name
+## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
 `hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)
 
