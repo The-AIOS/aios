@@ -365,26 +365,129 @@ def _read_active_email() -> str:
         return ""
 
 
-# ── did the live session actually adopt the swap? ───────────────────────────
+# ── did the live sessions actually adopt the swap? ──────────────────────────
 # The one hole this design cannot close by itself. Rotating the credential is
-# our code; a RUNNING session picking it up is Claude Code's internal behaviour
-# (it stat()s the credential store on the API request path and purges its token
-# caches when mtime changes). That was measured, but it is not a contract we
-# control — an upstream change could remove it, and the failure would be MUTE:
-# the swap succeeds, the log says "rotated", and the session keeps burning the
-# capped account until it hits the wall the autopilot exists to avoid.
+# our code; a RUNNING session picking it up is Claude Code's internal behaviour,
+# not a contract we control, and it is not the same on every platform or for
+# every session (see README, lesson 4). When a session does not pick it up the
+# failure is MUTE: the swap succeeds, the log says "rotated", and that session
+# keeps burning the capped account until it hits the wall the autopilot exists
+# to avoid.
 #
-# The detector is cheap because we only ever rotate to an account with real
-# capacity (pick_target). So after a successful swap the reported percentage
-# MUST fall. If it is still high minutes later, the session never adopted.
+# Two ways to judge it, best first:
+#
+# - PER SESSION (rate-limit-sessions/, written by _cache.py). Each session's
+#   last reading carries the weekly reset time of the account it is really
+#   drawing from, and that time differs per account. A reading taken after the
+#   swap whose weekly reset is still the old account's names a session that did
+#   not adopt. A session with no reading since the swap is "no data", never
+#   "lagging": it simply has not made a request yet.
+# - THE SHARED READING (rate-limit-cache.json), when no session has a reading of
+#   its own. We only rotate to an account with real capacity (pick_target), so
+#   the reported percentage MUST fall; still high minutes later means some
+#   session never adopted. It cannot say which.
+#
+# When the weekly reset cannot tell the accounts apart (unknown for the old
+# account, or the new one shares it), each session falls back to the percentage
+# test, and the warning says so.
 ADOPTION_GRACE_SECS = 120   # let the session make its next request
 ADOPTION_WINDOW_SECS = 900  # past this, stop looking
 ADOPTION_DROP_PTS = 3       # minimum fall that counts as adoption
+RESET_MATCH_SECS = 300      # two weekly resets this close are the same account's
 ALERT_FILE = os.path.join(CONFIG_DIR, "rotation-alert.json")
+SESSION_READINGS = os.path.join(CONFIG_DIR, "rate-limit-sessions")
+
+
+def session_readings() -> list:
+    """Each session's last reading. A reading whose pid is known and dead is left
+    out (that session is gone); one with no pid is kept, since a missing registry
+    row says nothing about whether the session is alive."""
+    out = []
+    try:
+        names = os.listdir(SESSION_READINGS)
+    except OSError:
+        return out
+    for fn in sorted(names):
+        if not fn.endswith(".json") or fn.startswith("."):
+            continue
+        try:
+            with open(os.path.join(SESSION_READINGS, fn), encoding="utf-8") as f:
+                r = json.load(f)
+        except Exception:
+            continue
+        if not isinstance(r, dict):
+            continue
+        try:
+            pid = int(r.get("pid") or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if pid > 0 and not _pid_alive(pid):
+            continue
+        out.append(r)
+    return out
+
+
+def _weekly_reset_before(email: str, swap_ts: int):
+    """The account's weekly reset as recorded BEFORE the swap, or None. A state
+    written after it may carry a lagging session's numbers under the new seat."""
+    if not email:
+        return None
+    s = _read_state(email)
+    if not s or not s.get("recorded_at") or s["recorded_at"] > swap_ts:
+        return None
+    return s.get("seven_day_resets_at")
+
+
+def _same_reset(a, b) -> bool:
+    return a is not None and b is not None and abs(a - b) <= RESET_MATCH_SECS
+
+
+def _session_label(r: dict) -> str:
+    # Quotes and backslashes dropped: the label ends up inside the notifier's string.
+    name = "".join(c for c in str(r.get("name") or "") if c not in '"\\').strip()
+    return name or f"session {str(r.get('session_id') or '?')[:8]}"
+
+
+def judge_sessions(last: dict, readings: list, key: str) -> dict:
+    """Split the sessions by what their readings say about the swap in `last`.
+    Returns {"lagging": [...], "adopted": [...], "no_data": [...], "judged_by": str}."""
+    swap_ts = int(last.get("ts") or 0)
+    old_reset = _num(last.get("seven_day_resets_at"))
+    if old_reset is None:
+        old_reset = _weekly_reset_before(last.get("from") or "", swap_ts)
+    new_reset = _weekly_reset_before(_read_active_email(), swap_ts)
+    if old_reset is None:
+        judged_by = "percentage (the previous account's weekly reset is unknown)"
+    elif _same_reset(old_reset, new_reset):
+        judged_by = "percentage (both accounts share the same weekly reset)"
+    else:
+        judged_by = "weekly reset"
+    before = last.get(key) or 0
+    out = {"lagging": [], "adopted": [], "no_data": [], "judged_by": judged_by}
+    for r in readings:
+        if (_num(r.get("captured_at")) or 0) <= swap_ts:
+            out["no_data"].append(r)
+            continue
+        reset = _num(r.get("seven_day_resets_at"))
+        if judged_by == "weekly reset" and reset is not None:
+            on_old = _same_reset(reset, old_reset)
+        else:
+            on_old = not ((_num(r.get(key)) or 0) < before - ADOPTION_DROP_PTS)
+        out["lagging" if on_old else "adopted"].append(r)
+    return out
+
+
+def _clear_alert() -> None:
+    if os.path.exists(ALERT_FILE):
+        try:
+            os.remove(ALERT_FILE)
+        except OSError:
+            pass
 
 
 def check_adoption(cache: dict) -> None:
-    """Warn if a completed rotation never reached the running session."""
+    """Warn if a completed rotation never reached the running sessions, naming them
+    when each session's own reading can say which."""
     last = last_actual_swap()
     if not last:
         return
@@ -392,15 +495,11 @@ def check_adoption(cache: dict) -> None:
     elapsed = now - (last.get("ts") or 0)
     if elapsed < ADOPTION_GRACE_SECS or elapsed > ADOPTION_WINDOW_SECS:
         return
-    # The cache must be NEWER than the swap, or we are reading the old photo and
-    # would report a failure that has not had a chance to happen yet.
-    if (cache.get("captured_at") or 0) <= (last.get("ts") or 0):
-        return
     # Compare the metric that TRIGGERED the rotation, not always the 5h window.
     # A swap fired by the 7d cap lands on an account whose 5h baseline has nothing
     # to do with the source's, so "5h did not fall" is not evidence of anything.
-    # Measured 2026-09-08: gmail rotated to sovra on 7d 98%; gmail's 5h was 7%,
-    # sovra's own 5h sat at 21-35% because the operator was using it — eleven
+    # Measured: an account rotated away on 7d 98% with its own 5h at 7%, while the
+    # target's 5h sat at 21-35% because the operator was using it — eleven
     # "adoption failed" alerts in six minutes while the 7d had gone 98% -> 17%.
     reason = last.get("reason") or ""
     # A manual swap carries no trigger metric to compare against, so there is
@@ -413,23 +512,48 @@ def check_adoption(cache: dict) -> None:
         key, label = "five_hour_pct", "5h"
     before = last.get(key) or 0
     current = cache.get(key) or 0
-    if current < before - ADOPTION_DROP_PTS:
-        # It fell: adopted. Clear any previous alert so a recovered system does
-        # not keep showing a stale warning.
-        if os.path.exists(ALERT_FILE):
-            try:
-                os.remove(ALERT_FILE)
-            except OSError:
-                pass
-        return
     swap_ts = int(last.get("ts") or 0)
-    msg = (
-        f"rotation to {_read_active_email()} happened {int(elapsed)}s ago but {label} usage "
-        f"is still {round(current)}% (was {round(before)}% before the swap). The live "
-        f"session did not adopt the new credential — most likely Claude Code stopped "
-        f"re-reading the credential store. Restart open sessions and check whether an "
-        f"update changed that behaviour."
-    )
+    target = _read_active_email()
+
+    readings = session_readings()
+    if readings:
+        j = judge_sessions(last, readings, key)
+        if not j["lagging"]:
+            # Nobody still reports the old account. Sessions with no reading since
+            # the swap are not a failure: they have not made a request yet.
+            _clear_alert()
+            return
+        names = [_session_label(r) for r in j["lagging"]]
+        n_lag, n_none = len(names), len(j["no_data"])
+        msg = (
+            f"rotation to {target} happened {int(elapsed)}s ago but "
+            f"{n_lag} session{'s' if n_lag != 1 else ''} did not adopt the new credential "
+            f"and still report the previous account: {', '.join(names)}. "
+            f"{n_none} other session{'s' if n_none != 1 else ''} "
+            f"{'have' if n_none != 1 else 'has'} no reading since the rotation (no data yet). "
+            f"Judged by {j['judged_by']}. Only the sessions named are affected; "
+            f"restarting or resuming them makes them read the current credential."
+        )
+        extra = {"stale_sessions": names, "no_data": n_none,
+                 "adopted": len(j["adopted"]), "judged_by": j["judged_by"]}
+    else:
+        # No per-session readings: the shared one is all there is. It must be
+        # NEWER than the swap, or we are reading the old photo and would report a
+        # failure that has not had a chance to happen yet.
+        if (cache.get("captured_at") or 0) <= swap_ts:
+            return
+        if current < before - ADOPTION_DROP_PTS:
+            # It fell: adopted. Clear any previous alert so a recovered system does
+            # not keep showing a stale warning.
+            _clear_alert()
+            return
+        msg = (
+            f"rotation to {target} happened {int(elapsed)}s ago but {label} usage "
+            f"is still {round(current)}% (was {round(before)}% before the swap). At least one "
+            f"live session did not adopt the new credential. Which ones cannot be told: "
+            f"no session has a reading of its own yet (rate-limit-sessions/ is empty)."
+        )
+        extra = {}
     log(f"ADOPTION FAILED: {msg}")
     # Notify ONCE per rotation. This runs on every tick (30 s, 3 s in the hot
     # zone) and a failed adoption is a STATE, not an event: the log carries every
@@ -452,6 +576,7 @@ def check_adoption(cache: dict) -> None:
                 "message": msg,
                 "pct_before": before,
                 "pct_now": current,
+                **extra,
             })
     except Exception as e:
         log(f"alert write failed: {type(e).__name__}: {e}")
@@ -1584,6 +1709,9 @@ def main(self_path: str) -> None:
             "reason": reason,
             "five_hour_pct": pct5,
             "seven_day_pct": pct7,
+            # The account being left, by its weekly reset: what check_adoption
+            # recognises it by in each session's later readings.
+            "seven_day_resets_at": cache.get("seven_day_resets_at"),
             "rc": r.returncode,
         })
 

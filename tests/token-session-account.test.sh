@@ -158,6 +158,67 @@ banner CLAUDE_CODE_OAUTH_TOKEN=x | grep "🔄" >/dev/null \
   && no "token session shows the seat-swap banner" "that session did not change account" \
   || ok "token session does not show the seat-swap banner"
 
+echo "-- 8. one reading per session, beside the shared one (which stays exactly as it was) --"
+SID=0b1e2c3d-aaaa-4bbb-8ccc-123456789abc
+PAYLOAD_SID='{"session_id":"'"$SID"'","rate_limits":{"five_hour":{"used_percentage":42,"resets_at":1900000000},"seven_day":{"used_percentage":7,"resets_at":2000000000}}}'
+R="$TMP/cfg/rate-limit-sessions/$SID.json"
+reg() {  # a registry row for $SID, owned by a live pid (this shell)
+  mkdir -p "$TMP/cfg/sessions"
+  printf '{"pid":%s,"sessionId":"%s","name":"worker-one"}' "$$" "$SID" > "$TMP/cfg/sessions/$$.json"
+}
+fresh; quiet; reg; PAYLOAD="$PAYLOAD_SID" cache
+python3 - "$TMP/cfg/rate-limit-cache.json" <<'PYEOF' && ok "the shared reading is written exactly as before" || no "the shared reading changed shape" "other readers depend on its seven keys"
+import json, sys
+d = json.load(open(sys.argv[1]))
+want = {"email", "seat_gen", "captured_at", "five_hour_pct", "five_hour_resets_at", "seven_day_pct", "seven_day_resets_at"}
+assert set(d) == want, sorted(d)
+assert (d["email"], d["five_hour_pct"], d["five_hour_resets_at"], d["seven_day_pct"], d["seven_day_resets_at"]) == \
+       ("seat@example.com", 42, 1900000000, 7, 2000000000), d
+PYEOF
+[ "$(field "$R" session_id) $(field "$R" name) $(field "$R" pid) $(field "$R" seven_day_resets_at) $(field "$R" seven_day_pct) $(field "$R" five_hour_pct)" \
+  = "$SID worker-one $$ 2000000000 7 42" ] \
+  && ok "the session's own reading carries its id, registry name and pid, and its limits" \
+  || no "per-session reading missing or incomplete" "$(cat "$R" 2>/dev/null || echo 'no file')"
+python3 -c 'import json,sys;sys.exit("email" in json.load(open(sys.argv[1])))' "$R" \
+  && ok "the per-session reading names no account (the seat is not the session's account)" \
+  || no "per-session reading carries an account" "it would be read as the session's account, which is the bug"
+
+fresh; quiet; PAYLOAD="${PAYLOAD_SID%\}}"',"session_name":"renamed"}' cache
+[ "$(field "$R" name) $(field "$R" pid)" = "renamed None" ] \
+  && ok "no registry row: the payload's session_name is used, the pid stays empty" \
+  || no "session_name / missing registry row handled wrong" "$(cat "$R" 2>/dev/null || echo 'no file')"
+
+fresh; quiet; cache
+[ -e "$TMP/cfg/rate-limit-cache.json" ] && [ ! -e "$TMP/cfg/rate-limit-sessions" ] \
+  && ok "no session_id in the payload: shared reading only" \
+  || no "a reading was filed without a session id" "nobody could tell which session it was"
+
+fresh; PAYLOAD="$PAYLOAD_SID" cache CLAUDE_CODE_OAUTH_TOKEN=x AIOS_ACCOUNT_EMAIL="$TOK"
+[ ! -e "$TMP/cfg/rate-limit-sessions" ] && ok "a token session files no per-session reading" \
+  || no "token session wrote a per-session reading" "its numbers are its token account's, not the seat's"
+
+fresh; quiet; : > "$TMP/cfg/rate-limit-sessions"   # a FILE where the folder goes: every write there fails
+out="$(PAYLOAD="$PAYLOAD_SID" cache 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$TMP/cfg/rate-limit-cache.json" ] \
+  && ok "a failing per-session write never breaks the turn or the shared reading" \
+  || no "per-session write failure leaked" "rc=$rc out=$out"
+
+echo "-- 9. pruning: a known dead pid goes; an EMPTY pid goes only with age --"
+fresh; P="$TMP/cfg/rate-limit-sessions"; mkdir -p "$P"
+DEAD=$(python3 -c 'import subprocess,sys;p=subprocess.Popen([sys.executable,"-c","0"]);p.wait();print(p.pid)')
+now=$(date +%s)
+mk() { printf '{"session_id":"%s","pid":%s,"captured_at":%s}' "$1" "$2" "$3" > "$P/$1.json"; }
+mk alive "$$" "$now"; mk dead "$DEAD" "$now"; mk nopid-new null "$now"; mk nopid-old null $((now - 8*86400)); mk alive-old "$$" $((now - 8*86400))
+probe CLAUDE_CONFIG_DIR="$TMP/cfg" "$D/_cache.py" "m.prune_session_readings('$P', force=True)" >/dev/null
+left="$(cd "$P" && ls *.json | tr '\n' ' ')"
+[ "$left" = "alive.json nopid-new.json " ] \
+  && ok "prune keeps live and pid-less recent readings, drops dead pids and week-old ones" \
+  || no "prune kept the wrong set" "left: $left"
+mk dead "$DEAD" "$now"
+probe CLAUDE_CONFIG_DIR="$TMP/cfg" "$D/_cache.py" "m.prune_session_readings('$P')" >/dev/null
+[ -e "$P/dead.json" ] && ok "prune runs at most once an hour" \
+  || no "prune ran again inside the hour" "it would list the folder on every status-line render"
+
 echo
 echo "-- $PASS passed, $FAIL failed --"
 [ "$FAIL" -eq 0 ]

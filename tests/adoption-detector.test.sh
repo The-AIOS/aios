@@ -137,5 +137,125 @@ else
   no "notify picks a notifier per platform instead of assuming osascript" \
      "off macOS every notification is silently dropped"; fi
 
+# ── per session: WHICH sessions stayed on the old account ───────────────────
+# With one reading per session (rate-limit-sessions/, written by _cache.py) the
+# detector names the sessions still on the previous account, recognised by that
+# account's weekly reset time. A session with no reading since the swap is "no
+# data", never "lagging".
+OLD_RESET=2000000000; NEW_RESET=2000300000
+S="$WORK/rate-limit-sessions"
+
+# swap7 <secs_ago> [old_reset|""]  — a 7d-triggered rotation, old account's reset on the row
+swap7(){
+  $PYBIN - "$WORK/swap-log.jsonl" "$1" "${2-}" <<'PYEOF'
+import json, sys, time
+row = {"ts": int(time.time()) - int(sys.argv[2]), "action": "rotate", "rc": 0,
+       "from": "old@example.com", "reason": "7d at 98% (>= 98%)",
+       "five_hour_pct": 10, "seven_day_pct": 98}
+if sys.argv[3]:
+    row["seven_day_resets_at"] = int(sys.argv[3])
+open(sys.argv[1], "w").write(json.dumps(row) + "\n")
+PYEOF
+}
+# reading <name> <secs_ago> <seven_day_resets_at> <seven_day_pct> [pid]
+reading(){
+  mkdir -p "$S"
+  $PYBIN - "$S/$1.json" "$1" "$2" "$3" "$4" "${5:-}" <<'PYEOF'
+import json, sys, time
+_, path, name, ago, reset, pct, pid = sys.argv
+json.dump({"session_id": name, "name": name, "pid": int(pid) if pid else None,
+           "captured_at": int(time.time()) - int(ago), "five_hour_pct": 5,
+           "five_hour_resets_at": 1900000000, "seven_day_pct": float(pct),
+           "seven_day_resets_at": int(reset)}, open(path, "w"))
+PYEOF
+}
+# state <email> <recorded_secs_ago> <seven_day_resets_at>  — an account's last-limits.json
+state(){
+  mkdir -p "$WORK/identities/$1"
+  $PYBIN - "$WORK/identities/$1/last-limits.json" "$2" "$3" <<'PYEOF'
+import json, sys, time
+json.dump({"recorded_at": int(time.time()) - int(sys.argv[2]), "seven_day_pct": 5,
+           "seven_day_resets_at": int(sys.argv[3])}, open(sys.argv[1], "w"))
+PYEOF
+}
+alert_field(){ $PYBIN -c 'import json,sys;print(json.dumps(json.load(open(sys.argv[1])).get(sys.argv[2])))' "$WORK/rotation-alert.json" "$1" 2>/dev/null; }
+per_session_reset(){ rm -rf "$S" "$WORK/identities"; printf '{"oauthAccount":{"emailAddress":"new@example.com"}}' > "$WORK/.claude.json"; }
+show_alert(){ [ -f "$WORK/rotation-alert.json" ] && cat "$WORK/rotation-alert.json" || echo 'no alert file'; }
+
+# 9. Two sessions read after the swap: one on the new account, one still on the
+#    old. Only the second is named — even though the SHARED reading fell.
+per_session_reset; swap7 300 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading stuck 10 "$OLD_RESET" 97
+run_check 5 4
+if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
+   && ! grep -q 'moved' "$WORK/rotation-alert.json" \
+   && grep -q 'did not adopt' "$WORK/rotation-alert.json" \
+   && [ "$(alert_field judged_by)" = '"weekly reset"' ]; then
+  ok "names only the session still on the old account, by weekly reset"
+else
+  no "names only the session still on the old account, by weekly reset" "$(show_alert)"; fi
+
+# 10. The weekly reset decides, not the percentage: a lagging session whose old
+#     account happens to read LOW is still named.
+per_session_reset; swap7 300 "$OLD_RESET"
+reading stuck 10 "$OLD_RESET" 2
+run_check 5 2
+if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ]; then
+  ok "the weekly reset decides, not the percentage"
+else
+  no "the weekly reset decides, not the percentage" "$(show_alert)"; fi
+
+# 11. A session with no reading since the swap is "no data", never "lagging".
+per_session_reset; swap7 300 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading idle 600 "$OLD_RESET" 97
+run_check 5 4
+if ! alert_exists; then ok "a session with no reading since the swap is not called lagging"; else
+  no "a session with no reading since the swap is not called lagging" "$(show_alert)"; fi
+reading stuck 10 "$OLD_RESET" 97
+run_check 5 4
+if alert_exists && [ "$(alert_field no_data)" = '1' ] && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
+   && grep -q '1 other session has no reading since the rotation' "$WORK/rotation-alert.json"; then
+  ok "the warning counts the sessions with no data"
+else
+  no "the warning counts the sessions with no data" "$(show_alert)"; fi
+
+# 12. Both accounts share the weekly reset: it cannot tell them apart, so each
+#     session falls back to the percentage test, and the warning says so.
+per_session_reset; swap7 300 "$OLD_RESET"
+state new@example.com 3600 "$OLD_RESET"
+reading moved 10 "$OLD_RESET" 4
+reading stuck 10 "$OLD_RESET" 97
+run_check 5 4
+if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
+   && grep -q 'share the same weekly reset' "$WORK/rotation-alert.json"; then
+  ok "shared weekly reset falls back to the percentage, and says so"
+else
+  no "shared weekly reset falls back to the percentage, and says so" "$(show_alert)"; fi
+
+# 13. A swap row without the reset (written before the field existed) takes the
+#     old account's from its pre-swap last-limits.json.
+per_session_reset; swap7 300 ""
+state old@example.com 600 "$OLD_RESET"
+reading moved 10 "$NEW_RESET" 4
+reading stuck 10 "$OLD_RESET" 2
+run_check 5 4
+if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
+   && [ "$(alert_field judged_by)" = '"weekly reset"' ]; then
+  ok "old account's reset falls back to its pre-swap recorded state"
+else
+  no "old account's reset falls back to its pre-swap recorded state" "$(show_alert)"; fi
+
+# 14. A session whose pid is known and dead is gone: never named.
+per_session_reset; swap7 300 "$OLD_RESET"
+DEAD=$($PYBIN -c 'import subprocess,sys;p=subprocess.Popen([sys.executable,"-c","0"]);p.wait();print(p.pid)')
+reading gone 10 "$OLD_RESET" 97 "$DEAD"
+reading moved 10 "$NEW_RESET" 4
+run_check 5 4
+if ! alert_exists; then ok "a session whose process is dead is not named"; else
+  no "a session whose process is dead is not named" "$(show_alert)"; fi
+rm -rf "$S" "$WORK/.claude.json"
+
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
