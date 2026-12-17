@@ -622,6 +622,55 @@ else
   bad "control produced $unlocked -- the race did not reproduce, so case 9 proves nothing"
 fi
 
+echo "== 10. from Claude Code 2.1.347 the command is sent bare: the name never arrives as a prompt (#593) =="
+# 2.1.347 changed `/remote-control <text>`: the text is now a MESSAGE sent to Claude, and a
+# session is named by --name or /rename. Typed with the name, a session reconnected and then
+# received its own name as a typed prompt, and answered it (three sightings, 17 Dec). Each
+# session's version comes from its own registry entry.
+clear_reqs
+$PYBIN -c "
+import json,sys; json.dump({'pid':int(sys.argv[1])}, open(sys.argv[2],'w'))
+" "$$" "$AIOS_HOME/surfaces/app.json"
+mkv() {   # $1 name, $2 version ('' = no version key); dropped (no bridgeSessionId), live, idle
+  $PYBIN -c "
+import json,sys
+d={'name':sys.argv[1],'pid':int(sys.argv[2]),'status':'idle','kind':'interactive','sessionId':'sid-'+sys.argv[1]}
+if sys.argv[3]: d['version']=sys.argv[3]
+json.dump(d, open(sys.argv[4],'w'))
+" "$1" "$LIVE_PID" "$2" "$CLAUDE_CONFIG_DIR/sessions/$1.json"
+}
+prompt_of() { $PYBIN -c "
+import json,sys,glob
+for f in glob.glob(sys.argv[1]+'/*.json'):
+    d=json.load(open(f))
+    if d.get('name')==sys.argv[2]: print(d.get('prompt')); break
+" "$AIOS_HOME/spawn-inbox" "$1"; }
+mkv v351 2.1.351; mkv v347 2.1.347; mkv v346 2.1.346; mkv v3x 3.0.0; mkv vnone ""; mkv vjunk "next"
+record v351 v347 v346 v3x vnone vjunk
+"$SCRIPT" >/dev/null 2>&1; chk "exits 0" "$?" "0"
+chk "six dropped sessions -> six requests" "$(reqs)" "6"
+chk "2.1.351: the command alone"                     "$(prompt_of v351)"  "/remote-control"
+chk "2.1.347, the first release with the change: the command alone" "$(prompt_of v347)" "/remote-control"
+chk "a later major (3.0.0): the command alone"       "$(prompt_of v3x)"   "/remote-control"
+chk "2.1.346: the name, as the command still took it" "$(prompt_of v346)" "/remote-control v346"
+chk "no version in the registry: the name, as before" "$(prompt_of vnone)" "/remote-control vnone"
+chk "a version it cannot read: the name, as before"   "$(prompt_of vjunk)" "/remote-control vjunk"
+# The effect, not the request: under 2.1.347's rule everything after the command is a message.
+# So for every session on 2.1.347 or later, nothing may follow the command.
+stray=$($PYBIN -c "
+import json,sys,glob,re
+bad=[]
+for f in glob.glob(sys.argv[1]+'/*.json'):
+    d=json.load(open(f)); p=d.get('prompt') or ''
+    s=json.load(open(sys.argv[2]+'/'+d['name']+'.json'))
+    m=re.match(r'^(\d+)\.(\d+)\.(\d+)', s.get('version') or '')
+    if m and tuple(map(int,m.groups()))>=(2,1,347) and p.strip()!='/remote-control':
+        bad.append(d['name']+': '+repr(p[len('/remote-control'):].strip()))
+print(' '.join(bad))
+" "$AIOS_HOME/spawn-inbox" "$CLAUDE_CONFIG_DIR/sessions")
+chk "no session on 2.1.347+ is sent text that would arrive as a prompt" "$stray" ""
+for s in v351 v347 v346 v3x vnone vjunk; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json"; done; clear_reqs
+
 kill "$LIVE_PID" 2>/dev/null
 echo
 echo "RESULT: $pass passed, $fail failed"

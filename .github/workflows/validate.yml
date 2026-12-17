@@ -1757,6 +1757,12 @@ jobs:
         # stopped the run (#316). Step 2 also runs here against a read-only clone.
         run: bash tests/update-sandbox-writes.test.sh
 
+      - name: /aios:update runs each computer's own steps, from a record kept on that computer
+        # On a vault shared by two computers, the one that ran the update committed hash= and the
+        # other read "current", so its settings, wrappers and plugin cache stayed a release behind
+        # (#587). Step 2.1's block runs here against a fixture: no record, at HEAD, lagging, unresolvable.
+        run: bash tests/update-machine-record.test.sh
+
       - name: no find is rooted at a bare ~/aios, which may be a symlink
         # find lists only the link itself, so a search there finds nothing and says nothing (#319).
         run: bash tests/find-symlink-root.test.sh
