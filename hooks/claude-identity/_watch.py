@@ -1375,7 +1375,7 @@ def _drops_due(rec: dict, dropped: dict, now: int) -> list:
                 st["tries"], st["last_try"] = tries + 1, now
         elif not st.get("gave_up") and now >= (st.get("last_try") or now) + give_up_after:
             st["gave_up"] = True
-            msg = f"Remote Control: {n} gave up after {len(delays)} tries ({detail}); run /remote-control {n} there"
+            msg = f"Remote Control: {n} gave up after {len(delays)} tries ({detail}); run /remote-control there (on Claude Code before 2.1.347: /remote-control {n})"
             log(msg)
             notify(msg)
         retry[n] = st
