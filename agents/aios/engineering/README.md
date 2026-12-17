@@ -27,9 +27,9 @@ The roster above shows *who + when*; this is the **operational view** — how yo
 | **Prototype** (pre-PMF) | [[technical-cofounder]] *(prototype mode)* | `spawn technical-cofounder "prototype X — throwaway, fast"` | `brainstorming`, `using-git-worktrees`, `team-archetypes` |
 | **Build to production** | [[technical-cofounder]], [[aios-builder]] | `spawn technical-cofounder "build X end-to-end"` | `writing-plans`→`executing-plans`→`subagent-driven-development`, `test-driven-development`, `architecture/api/error-patterns`, `verification-before-completion`, `finishing-a-development-branch` |
 | **Review & ship** | [[code-reviewer]] | `/code-review`, or `spawn code-reviewer "review this PR"` | `requesting/receiving-code-review`, `systematic-debugging`, `verification-before-completion` |
-| **Grow** (find PMF) | [[growth-engineer]] | `spawn growth-engineer "signups don't return — why?"` | `data-presentation`, `writing-plans`, `team-archetypes` |
+| **Grow** (find PMF) | [[growth-engineer]] | `spawn growth-engineer "signups don't return — why?"` | `writing-plans`, `team-archetypes` |
 | **Sweep / simplify** | [[refactor-engineer]] (+ [[code-reviewer]], `/simplify`) | `spawn refactor-engineer "simplify/unship/optimize X"`, or `/simplify` | `test-driven-development` (characterization), `systematic-debugging`, `using-git-worktrees`, `verification-before-completion`, `finishing-a-development-branch` |
-| **Maintain at scale** | [[security-engineer]], [[bug-triager]], [[code-documenter]] | `spawn security-engineer …`, `spawn bug-triager …` (weekly), `spawn code-documenter …` | `systematic-debugging`, `verification-before-completion`, `pci-compliance`, `explain-code`, `obsidian-markdown` |
+| **Maintain at scale** | [[security-engineer]], [[bug-triager]], [[code-documenter]] | `spawn security-engineer …`, `spawn bug-triager …` (weekly), `spawn code-documenter …` | `systematic-debugging`, `verification-before-completion`, `pci-compliance`, `obsidian-markdown` |
 
 **How to use it:**
 - **Name the stage, then pick the archetype.** A pre-PMF product wants Prototyper+Builder; a scaling one wants Sweeper+Grower+Maintainer. Staffing the wrong posture for the stage is the most common waste (e.g. polishing/maintaining a product that hasn't found fit).

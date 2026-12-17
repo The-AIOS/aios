@@ -59,6 +59,17 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-17 — Three skills that only copied removed ones are gone
+
+`hash: ` · [#584](https://github.com/The-AIOS/aios/issues/584)
+
+> **What you can now do.** Start every session with three fewer skill descriptions loaded, none of which taught Claude anything it did not already know. The agents that named them work as before with their other skills.
+
+**Three bundled skills are removed** (#584). `python-best-practices`, `react-nextjs-patterns` and `data-presentation` held word-for-word copies of nine skills the 2026-05-21 cleanup folded into them: generic Python, React and charting material. The nine agents that named one keep their other skills. TOOLS.md and the engineering agents' README also stop naming `explain-code` and `code-review-excellence`, removed in that cleanup; TOOLS.md points to the `/code-review` command instead.
+
+**Action required** — check first; do only what applies.
+1. **Only if `~/.claude/skills/`, or the AIOS folder's `.claude/skills/`, holds a link named `python-best-practices`, `react-nextjs-patterns` or `data-presentation` whose target no longer exists:** remove that link, never a folder or a link that still resolves, and name what you removed. The skills registrar adds links but never removes them, so these three stay behind as broken links.
+
 ## 2026-12-16 — A spawned session opens on its task, and every computer sharing a vault runs its own update steps
 
 `hash: 1a0f547` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587)
