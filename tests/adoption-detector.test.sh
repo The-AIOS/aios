@@ -332,9 +332,9 @@ v(){ printf '%s\n' "$out" | awk -v s="$1" '$1==s {print $NF; exit}'; }
 vs(){ printf '%s\n' "$out" | awk -v s="$1" '$1==s {print $4; exit}'; }   # name, date, time, VS ROTATION
 if [ "$(v stuck)" = "lagging" ] && [ "$(v moved)" = "adopted" ] && [ "$(v idle)" = "data" ] \
    && [ "$(vs stuck)" = "after" ] && [ "$(vs idle)" = "before" ] \
-   && printf '%s\n' "$out" | grep -q '^quiet-one .*no reading *no data$' \
-   && printf '%s\n' "$out" | grep -q 'judged by weekly reset' \
-   && printf '%s\n' "$out" | grep -q 'adopted: 1  lagging: 1  no data: 2'; then
+   && printf '%s\n' "$out" | grep '^quiet-one .*no reading *no data$' >/dev/null \
+   && printf '%s\n' "$out" | grep 'judged by weekly reset' >/dev/null \
+   && printf '%s\n' "$out" | grep 'adopted: 1  lagging: 1  no data: 2' >/dev/null; then
   ok "adoption-table prints each session's verdict, and open sessions with no reading"
 else
   no "adoption-table prints each session's verdict, and open sessions with no reading" "$out"; fi
