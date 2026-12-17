@@ -523,8 +523,6 @@ def check_adoption(cache: dict) -> None:
     readings = session_readings()
     if readings:
         j = judge_sessions(last, readings, key)
-        if manual and j["judged_by"] != "weekly reset":
-            return
         if not j["lagging"]:
             # Nobody still reports the old account. Sessions with no reading since
             # the swap are not a failure: they have not made a request yet.

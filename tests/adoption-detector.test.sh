@@ -339,6 +339,11 @@ if [ "$j" = "[('idle', 'no data'), ('moved', 'adopted'), ('quiet-one', 'no data'
   ok "adoption-table --json carries the same verdicts"
 else
   no "adoption-table --json carries the same verdicts" "$j"; fi
+per_session_reset; manual_swap 300
+reading stuck 10 "$OLD_RESET" 97
+out="$(CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 "$TABLE")"
+if [ "$(v stuck)" = "undetermined" ]; then ok "adoption-table: a manual rotation with no known weekly reset is undetermined, not lagging"; else
+  no "adoption-table: a manual rotation with no known weekly reset is undetermined, not lagging" "$out"; fi
 rm -rf "$S" "$WORK/sessions" "$WORK/.claude.json"
 
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"
