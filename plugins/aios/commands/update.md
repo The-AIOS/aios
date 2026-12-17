@@ -271,6 +271,18 @@ ref={optional: a branch other than the default this vault is testing}
 
 If the file doesn't exist, create it with `repo=https://github.com/The-AIOS/aios.git` and ask the operator once to confirm. Set `hash=initial` (forces full comparison on first run).
 
+### The machine record: what THIS computer has run (#587)
+
+`.aios-update` travels with the vault, but part of what an update does belongs to one computer: Claude Code's settings (`install-settings.py`), the shell wrappers (`install-wrappers.sh` / `.ps1`), the git hooks, the registered skills and the plugin cache. When two computers share a vault, the one that runs the update commits `hash=`. The other pulls it and reads *current*. Its own settings, wrappers, connectors and plugin cache stay on the previous release, and nothing says so. So each computer keeps its own record:
+
+```
+~/aios/.aios-run/update-machine
+hash={the commit whose machine steps last ran on this computer}
+at={date}
+```
+
+`.aios-run/` is gitignored, so the record never leaves the computer, and a sandboxed session can write it. **Only this command writes it** (Step 7), and SETUP writes it once at install. Step 2.1 reads it: the machine steps that are due are those whose files changed between the record and HEAD. **No record, or a hash the clone cannot resolve, means this computer has no baseline: every machine step runs once.** That is the case of a second computer on the first update that carries this record, and of any computer whose record was deleted. `freshness-probe.sh` reports `BEHIND (… machine=…)` when the record lags the vault's `hash=`, so `/today` on that computer starts the update even though the vault reads current.
+
 ## Steps
 
 ### 1. Clone and check for changes
@@ -334,9 +346,16 @@ fi
 ) || { echo "FATAL: the clone into $CLONE did not complete; nothing was read from it. Fix the cause, then rerun. Run Step 7's cleanup (this run holds the lock)." >&2; exit 1; }
 # A list left by an earlier run must never stand in for this run's (Step 2 writes a fresh one).
 rm -f "$HOME/aios/.aios-run/update-files"
+rm -f "$HOME/aios/.aios-run/update-machine-files"   # Step 2.1 writes a fresh one
 ```
 
-If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git@github.com:org/repo` → `https://github.com/org/repo`). Get current HEAD: `git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD`. If HEAD matches stored hash → run the **completeness reconcile** (§ Step 6.5 — catches drift even when the tracker says "current") → if also clean, **stamp `synced={today}` (leave `hash=` alone — it is already correct), delete any `ref=` line, and commit just the tracker**, then report "Your vault infrastructure is current (synced {date})." → clean up → done. **Write the tracker only if the date is not already today or a `ref=` line is present**, so repeated runs in one day produce one commit, not one per run, while a stale test marker is still cleared. If the reconcile finds drift, this path does not apply: recover it per § Step 6.5 and advance nothing until it is clean.
+If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git@github.com:org/repo` → `https://github.com/org/repo`). Get current HEAD: `git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD`. If HEAD matches stored hash, **first run Step 2.1's block** (this computer's machine record). If it reports machine steps due (no record, or any file listed), this run is a **machine pass**: the vault already has every file, but this computer has not run that release's steps. Do these, then continue below:
+
+1. Step 1.5, with the scan's `{stored_hash}` replaced by the record's hash: present only each new entry's **Action required**, as check-then-act. With no record, skip this and say so in one line; every machine step runs anyway.
+2. Step 4 for the files Step 2.1 listed, each under the execution-disclosure protocol. With no record, ask once for the whole set: *"This computer has no record of running AIOS's setup steps for the release your vault is on, so its settings, shell wrappers and plugin cache may be on an older one. Run them now?"* **Recommended: yes.** Then Steps 6.85, 6.86 and 6.88, which this path used to skip.
+3. Step 7's machine-record write, on its conditions.
+
+Then run the **completeness reconcile** (§ Step 6.5 — catches drift even when the tracker says "current") → if also clean, **stamp `synced={today}` (leave `hash=` alone — it is already correct), delete any `ref=` line, and commit just the tracker**, then report "Your vault infrastructure is current (synced {date})." → clean up → done. **Write the tracker only if the date is not already today or a `ref=` line is present**, so repeated runs in one day produce one commit, not one per run, while a stale test marker is still cleared. If the reconcile finds drift, this path does not apply: recover it per § Step 6.5 and advance nothing until it is clean.
 
 ### 1.5. Show changelog context
 
@@ -569,6 +588,30 @@ git -C "$CLONE" diff --no-renames {stored_hash}..HEAD --name-only -- \
 > ⚠️ **If you touch `TIER0_DENY`, you are changing what ships to every operator vault.** `.github/workflows/validate.yml` fails the build if `tests` or `.github` leave that list — deliberately, because this is the one edit whose blast radius is every vault at once.
 
 If no Tier 1 files changed in the tracker-diff → **still run the completeness reconcile (§ Step 6.5)** before declaring "current." The tracker-diff (`stored..HEAD`) is an *optimization*, NOT the source of truth — if the stored hash over-claims (e.g. a prior manual edit, or a previous run that advanced the tracker without fully applying), genuinely-missing files are *ancestors* of stored and invisible to this diff. The reconcile is the tracker-independent backstop. Only advance the tracker after the reconcile is clean.
+
+### 2.1. What this computer has not run yet: read from its machine record (#587)
+
+Step 2's list is what the **vault** lacks (`stored..HEAD`). Step 4 runs the machine steps, and those are due for whatever **this computer** has not run, which can be more: another computer may have advanced the vault's `hash=`. So Step 4 is gated on this list, never on Step 2's. Run it on every path, the already-current one included (Step 1).
+
+```bash
+CLONE="$HOME/aios/.aios-run/update-check"; MR="$HOME/aios/.aios-run/update-machine"; MF="$HOME/aios/.aios-run/update-machine-files"
+mkdir -p "$HOME/aios/.aios-run"
+M=$(grep '^hash=' "$MR" 2>/dev/null | head -1 | cut -d= -f2 | tr -d '\r ')
+# The files whose change makes a machine step due (§ Post-replace auto-execution): the installers,
+# the git hooks, the bundled skills and the plugin's commands and manifest. custom/ is the operator's.
+if [ -n "$M" ] && git -C "$CLONE" cat-file -e "$M^{commit}" 2>/dev/null; then
+  git -C "$CLONE" diff --no-renames --name-only "$M" HEAD -- hooks/claude-identity hooks/install hooks/git skills plugins/aios \
+    ':(exclude)*/custom/**' > "$MF" || { echo "FATAL: could not list this computer's machine steps" >&2; exit 1; }
+  echo "machine record: $(printf '%.7s' "$M"); machine steps due for $(grep -c . "$MF") file(s)"
+else
+  # No record, or one the clone cannot resolve: no baseline, so every machine step is due once.
+  git -C "$CLONE" ls-files -- hooks/claude-identity hooks/install hooks/git skills plugins/aios \
+    ':(exclude)*/custom/**' > "$MF" || { echo "FATAL: could not list this computer's machine steps" >&2; exit 1; }
+  echo "machine record: none; every machine step runs once ($(grep -c . "$MF") file(s))"
+fi
+```
+
+The record equal to HEAD lists nothing, and the already-current path then stays as it was. The list lives beside Step 2's in `.aios-run/`, never committed; Step 7 removes it.
 
 ### 2.4. What runs by itself: decided by the INSTALLED classifier, before anything is applied (#347, #452)
 
@@ -903,7 +946,7 @@ The block removes what it finds (each is empty by construction, so there is noth
 
 ### 4. Auto-execute post-replace scripts
 
-See § Post-replace auto-execution above. For each script that was updated in step 3, run it now. Wait for it to finish, capture output, report success/failure.
+See § Post-replace auto-execution above. A step is due when its file is in **Step 2.1's list** (`~/aios/.aios-run/update-machine-files`), not only when Step 3 applied it: this computer may not have run what another computer applied. Read each rule's *"X updated"* as *"X in that list"*. Skip a file Step 2.4 held. Run each due step now, wait for it to finish, capture its output and report success or failure. Nobody present: run only what the execution-disclosure protocol lets run unattended, and record the rest as owed, so Step 7 leaves the machine record where it was.
 
 ### 5. Duplicate cleanup — OPT-IN only (`--cleanup`), report-first
 
@@ -1283,6 +1326,13 @@ On the answer:
 
 **Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 
+**The machine record (§ The machine record) advances on its own condition, not `hash=`'s.** Write it to HEAD when every step Step 4 found due on this computer ran, was already satisfied, or was declined by the operator, and nothing is held (`update-held.json` absent). A decline counts: the protocol asks again when that script next changes, never sooner. Do not write it when a due step failed, or was left owed because nobody was present. The next run then lists it again, and `freshness-probe.sh` keeps reporting this computer as behind until someone is present. On a run whose Step 3 apply failed, the record does not move either: the steps it gates read files that did not land.
+
+```bash
+printf 'hash=%s\nat=%s\n' "$(git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD)" "$(date +%F)" > "$HOME/aios/.aios-run/update-machine.tmp" \
+  && mv "$HOME/aios/.aios-run/update-machine.tmp" "$HOME/aios/.aios-run/update-machine"
+```
+
 **Then commit the framework-sync to the vault repo — the atomic apply→advance→commit that leaves the vault clean and pushable.** Without this, the vault sits *applied-but-uncommitted* after every update: un-pushable, and drifting from canonical for anyone who pulls the vault (e.g. a teammate on plain `git pull`). Commit **exactly the Tier-1 paths this run applied** (from Steps 3 + 6.5, plus `plugins/aios/commands/update.md` when Step 2.5 applied it, held or not: it is on disk either way, and left out it stays modified and uncommitted until a later release changes it again) plus `.aios-update`, via `aios-commit` — scoped, so the operator's in-flight vault *content* is untouched, and `aios-commit`'s plumbing bypasses the pre-commit guard by design:
 ```bash
 # Carry canonical's exec bit. With core.fileMode=false (the Git for Windows default) git cannot
@@ -1306,7 +1356,7 @@ cd ~/aios && ~/aios/hooks/vault/aios-commit -m "sync: framework → {short-HEAD}
 ```
 `EXEC` also repairs scripts an earlier sync already committed as 100644 — a mode-only change, carried in this same framework-sync commit. On macOS/Linux it stays empty: `cp` preserved the mode and git saw it.
 
-If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update`. **Framework-sync commits stay DISTINCT from operator session-work commits** (clean attribution), and a session's own commit (its named paths) or `/close-day`'s `--vault` sweep stays scoped to vault *content* — never framework infra, which is THIS command's domain. Finally `rm -f "$HOME/aios/.aios-run/update-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"` — list, then clone, lock last — unless Step 1's lock refused this run (then neither is this run's to remove).
+If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update`. **Framework-sync commits stay DISTINCT from operator session-work commits** (clean attribution), and a session's own commit (its named paths) or `/close-day`'s `--vault` sweep stays scoped to vault *content* — never framework infra, which is THIS command's domain. Finally `rm -f "$HOME/aios/.aios-run/update-files" "$HOME/aios/.aios-run/update-machine-files"; rm -rf "$HOME/aios/.aios-run/update-check" "$HOME/aios/.aios-run/update-check.lock"` — list, then clone, lock last — unless Step 1's lock refused this run (then neither is this run's to remove).
 
 **A run that switched from an older spec** (Step 1.5's first block wrote `update-switched-from`) also owns the older steps' clone and lock, so the same cleanup removes them: `[ -f "$HOME/aios/.aios-run/update-switched-from" ] && rm -rf /tmp/aios-update-check /tmp/aios-update-check.lock "$HOME/aios/.aios-run/update-switched-from"`.
 
@@ -1316,6 +1366,9 @@ If only the tracker advanced (no Tier-1 file changed), commit just `.aios-update
 
 **If current (tracker matches AND reconcile clean):**
 > Your vault infrastructure is current (verified {today}, hash {hash}). Completeness reconcile: clean.
+
+**If the tracker was current but this computer had not run its steps (a machine pass, Step 1):**
+> Your vault was already current ({hash}), but this computer had not run that release's setup steps{, and had no record of any}. Ran: {each step, one line each}. {Declined or owed: …}
 
 **If the tracker said current but the reconcile recovered drift (the self-heal case):**
 > Tracker claimed current, but the completeness reconcile found + recovered {N} framework file(s) the tracker-diff missed: {brief list}. Tracker was over-claiming; now reconciled to HEAD. (See antifragile #65 — this is the orphan-recovery backstop working.)

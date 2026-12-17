@@ -104,7 +104,9 @@ TIP=$(git -C "$TB/w" rev-parse HEAD)
 git -C "$TB/w" push -q "$TB/remote.git" "$DEF" rel 2>/dev/null
 git -C "$TB/remote.git" symbolic-ref HEAD "refs/heads/$DEF"
 mkdir -p "$TB/v"
-tracker(){ printf 'repo=%s\nhash=%s\n' "$TB/remote.git" "$1" > "$TB/v/.aios-update"; [ -n "${2:-}" ] && printf 'ref=%s\n' "$2" >> "$TB/v/.aios-update"; :; }
+# The tracker AND this computer's machine record at the same hash: the machine has run its steps.
+tracker(){ printf 'repo=%s\nhash=%s\n' "$TB/remote.git" "$1" > "$TB/v/.aios-update"; [ -n "${2:-}" ] && printf 'ref=%s\n' "$2" >> "$TB/v/.aios-update"
+  mkdir -p "$TB/v/.aios-run"; printf 'hash=%s\nat=2026-12-16\n' "$1" > "$TB/v/.aios-run/update-machine"; :; }
 run(){ AIOS_ROOT="$TB/v" bash "$S" --aios-update; }
 tracker "$MAIN"; expect "on the default branch's head: synced" "$(run)" "aios-update: synced"
 tracker "$TIP"; out=$(run); case "$out" in "aios-update: BEHIND "*) ok "another branch's tip WITHOUT ref= reads BEHIND (TESTING is never inferred)" ;; *) no "TESTING inferred from a branch tip: $out" ;; esac
@@ -119,6 +121,22 @@ tracker "$MAIN" rel; expect "ref= of a deleted branch on main's head: synced" "$
 tracker 0123456789012345678901234567890123456789 rel; out=$(PATH="$T/bin:$PATH" AIOS_ROOT="$TB/v" bash -c 'sed -i.bak "s#^repo=.*#repo=https://offline.invalid/x.git#" "$AIOS_ROOT/.aios-update"; bash "$0" --aios-update' "$S"); case "$out" in "aios-update: unreachable"*) ok "offline with ref=: unreachable, not a guess" ;; *) no "offline ref= read as: $out" ;; esac
 tracker 0123456789012345678901234567890123456789; out=$(run); case "$out" in "aios-update: BEHIND "*) ok "control: an old default-branch hash still reads BEHIND" ;; *) no "control broke: $out" ;; esac
 tracker 0123456789012345678901234567890123456789 main; out=$(run); case "$out" in "aios-update: BEHIND "*) ok "ref=main is not a test" ;; *) no "ref=main read as: $out" ;; esac
+echo "-- a vault at HEAD on a computer that never ran its own steps is BEHIND (#587) --"
+# Two computers share a vault: one ran /aios:update and committed hash=, the other pulled it. The
+# tracker reads current on both, but only the first ran the settings, wrapper and plugin steps.
+tracker "$MAIN"; rm -f "$TB/v/.aios-run/update-machine"
+expect "synced vault, no machine record: BEHIND machine=none (the second-computer case)" "$(run)" "aios-update: BEHIND (local=${MAIN:0:7} remote=${MAIN:0:7} machine=none)"
+tracker "$MAIN"; printf 'hash=%s\n' 0123456789012345678901234567890123456789 > "$TB/v/.aios-run/update-machine"
+expect "synced vault, older machine record: BEHIND machine=<record>" "$(run)" "aios-update: BEHIND (local=${MAIN:0:7} remote=${MAIN:0:7} machine=0123456)"
+tracker "$MAIN"; printf 'hash=%s\r\nat=2026-12-16\r\n' "$MAIN" > "$TB/v/.aios-run/update-machine"
+expect "a CRLF machine record at the vault's hash: synced" "$(run)" "aios-update: synced"
+tracker 0123456789012345678901234567890123456789; rm -f "$TB/v/.aios-run/update-machine"
+expect "a vault behind the remote stays the plain BEHIND line" "$(run)" "aios-update: BEHIND (local=0123456 remote=${MAIN:0:7})"
+git -C "$TB/w" push -q "$TB/remote.git" rel 2>/dev/null   # the branch was deleted above; a live test branch again
+tracker "$TIP" rel; rm -f "$TB/v/.aios-run/update-machine"; out=$(run)
+case "$out" in "aios-update: TESTING rel "*) ok "a test branch with no machine record stays TESTING (never auto-updated)" ;; *) no "TESTING lost to the machine check: $out" ;; esac
+grep -F 'machine=' plugins/aios/commands/today.md >/dev/null && ok "/today renders the machine case" || no "/today has no rule for BEHIND machine="
+grep -F 'machine=' plugins/aios/commands/close-day.md >/dev/null && ok "/close-day renders the machine case" || no "/close-day has no rule for BEHIND machine="
 rm -rf "$TB"
 grep -F '`TESTING <branch>`' plugins/aios/commands/today.md >/dev/null && grep -F 'Never auto-fire' plugins/aios/commands/today.md >/dev/null \
   && ok "/today renders TESTING and never auto-updates on it" || no "/today has no TESTING rule"
