@@ -35,7 +35,7 @@ grep -q '> "$HOME/aios/.aios-run/update-machine.tmp"' "$U" && grep -q 'mv "$HOME
   && ok "Step 7 writes the record through a temp file" || no "Step 7 does not write the record"
 grep -q 'Do not write it when a due step failed, or was left owed because nobody was present' "$U" \
   && ok "an owed or failed step leaves the record where it was" || no "the record's write conditions are not stated"
-grep -q 'rm -f "$HOME/aios/.aios-run/update-files" "$HOME/aios/.aios-run/update-machine-files"' "$U" \
+grep -q "Step 2.1's list is removed with them, on the same condition: \`rm -f \"\$HOME/aios/.aios-run/update-machine-files\"\`" "$U" \
   && ok "Step 7 removes the list" || no "Step 7 leaves update-machine-files behind"
 grep -q '^rm -f "$HOME/aios/.aios-run/update-machine-files"' "$U" \
   && ok "Step 1 removes a list an earlier run left" || no "a stale machine list could stand in for this run's"
