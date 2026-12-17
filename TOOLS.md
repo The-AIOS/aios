@@ -219,7 +219,7 @@ These run independently from the terminal — no command or skill required.
 
 ### `claude-identity` — multi-account quota autopilot (macOS, Linux, Windows)
 
-Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions move to the new account on their next request, so transcripts continue uninterrupted; restarting them on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
+Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted. Most take the new account on their next request, but not all do (on macOS some keep the previous account for hours), so after a rotation the watcher names the sessions still on the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
 
 ```bash
 ~/aios/hooks/claude-identity/claude-identity.sh whoami    # current + next in rotation
