@@ -157,8 +157,9 @@ def update(payload: str, gen=None) -> None:
 
     # The same numbers again, filed under the session that reported them. The file
     # above holds ONE reading for every session on the machine; after a rotation it
-    # alternates between the sessions that moved and the ones still on the old
-    # account, and nothing in it says which is which. Never allowed to cost a turn.
+    # alternates between sessions, some repeating numbers from before the rotation,
+    # and nothing in it says which session wrote it or how old its numbers are.
+    # Never allowed to cost a turn.
     try:
         record_session_reading(data, gen, out)
     except Exception as e:
@@ -178,8 +179,8 @@ def update(payload: str, gen=None) -> None:
 # ── one reading per session ─────────────────────────────────────────────────
 # rate-limit-cache.json is the seat's single, shared reading and stays exactly as
 # it was (the watcher rotates on it). Beside it, each session keeps its own last
-# reading, so that after a rotation the watcher can tell WHICH sessions still
-# report the old account. One file per session, not one shared file: dozens of
+# reading, so that after a rotation the watcher can tell, session by session,
+# which account last answered it. One file per session, not one shared file: dozens of
 # sessions rewriting a single JSON several times a turn would lose readings to
 # each other. The weekly reset time is what identifies the account a session is
 # really drawing from (it differs per account); the percentages ride along.

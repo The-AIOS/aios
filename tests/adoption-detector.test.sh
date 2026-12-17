@@ -29,8 +29,8 @@ fi
 #
 # Scenarios 1-8 cover the shared reading: we only rotate to an account with real
 # capacity, so the reported percentage MUST fall after a successful swap; still
-# high minutes later means some session never adopted. Scenarios 9-15 cover the
-# per-session readings, which say WHICH sessions did not.
+# high minutes later is reported, though the shared reading cannot say whose it
+# is or how old. Scenarios 9-18 cover the per-session readings, which can.
 #
 # Scenario 4 is the one that keeps this honest in the other direction — a cache
 # older than the swap must NOT raise, or the detector fires on every rotation
@@ -90,7 +90,7 @@ if ! alert_exists; then ok "no alert when usage fell after the swap"; else
 # 3. Past grace, usage still high -> the session never adopted.
 swap_at 300 99
 run_check 5 99
-if alert_exists && grep -q "did not adopt" "$WORK/rotation-alert.json"; then
+if alert_exists && grep -q "still .*shared reading\|shared reading is still" "$WORK/rotation-alert.json"; then
   ok "alerts when usage did not fall after the swap"
 else
   no "alerts when usage did not fall after the swap" \
@@ -197,7 +197,7 @@ reading stuck 10 "$OLD_RESET" 97
 run_check 5 4
 if alert_exists && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
    && ! grep -q 'moved' "$WORK/rotation-alert.json" \
-   && grep -q 'did not adopt' "$WORK/rotation-alert.json" \
+   && grep -q 'answered by the API after it still reports the previous account: stuck' "$WORK/rotation-alert.json" \
    && [ "$(alert_field judged_by)" = '"weekly reset"' ]; then
   ok "names only the session still on the old account, by weekly reset"
 else
@@ -223,7 +223,7 @@ if ! alert_exists; then ok "a session with no reading since the swap is not call
 reading stuck 10 "$OLD_RESET" 97
 run_check 5 4
 if alert_exists && [ "$(alert_field no_data)" = '1' ] && [ "$(alert_field stale_sessions)" = '["stuck"]' ] \
-   && grep -q '1 other session has no reading since the rotation' "$WORK/rotation-alert.json"; then
+   && grep -q '1 other session has had no API response since the rotation' "$WORK/rotation-alert.json"; then
   ok "the warning counts the sessions with no data"
 else
   no "the warning counts the sessions with no data" "$(show_alert)"; fi

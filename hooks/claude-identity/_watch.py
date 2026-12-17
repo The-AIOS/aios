@@ -545,13 +545,12 @@ def check_adoption(cache: dict) -> None:
         names = [_session_label(r) for r in j["lagging"]]
         n_lag, n_none = len(names), len(j["no_data"])
         msg = (
-            f"rotation to {target} happened {int(elapsed)}s ago but "
-            f"{n_lag} session{'s' if n_lag != 1 else ''} did not adopt the new credential "
-            f"and still report the previous account: {', '.join(names)}. "
+            f"rotation to {target} happened {int(elapsed)}s ago; "
+            f"{n_lag} session{'s' if n_lag != 1 else ''} answered by the API after it "
+            f"still report{'' if n_lag != 1 else 's'} the previous account: {', '.join(names)}. "
             f"{n_none} other session{'s' if n_none != 1 else ''} "
-            f"{'have' if n_none != 1 else 'has'} no reading since the rotation (no data yet). "
-            f"Judged by {j['judged_by']}. Only the sessions named are affected; "
-            f"restarting or resuming them makes them read the current credential."
+            f"{'have' if n_none != 1 else 'has'} had no API response since the rotation (no data). "
+            f"Judged by {j['judged_by']}."
         )
         extra = {"stale_sessions": names, "no_data": n_none,
                  "adopted": len(j["adopted"]), "judged_by": j["judged_by"]}
@@ -567,10 +566,12 @@ def check_adoption(cache: dict) -> None:
             _clear_alert()
             return
         msg = (
-            f"rotation to {target} happened {int(elapsed)}s ago but {label} usage "
-            f"is still {round(current)}% (was {round(before)}% before the swap). At least one "
-            f"live session did not adopt the new credential. Which ones cannot be told: "
-            f"no session has a reading of its own yet (rate-limit-sessions/ is empty)."
+            f"rotation to {target} happened {int(elapsed)}s ago but {label} usage in the "
+            f"shared reading is still {round(current)}% (was {round(before)}% before the swap). "
+            f"That reading does not say which session it came from or when its numbers were "
+            f"answered, so it may be a session that has made no request since the rotation. "
+            f"No session has a reading of its own yet (rate-limit-sessions/ is empty), so it "
+            f"cannot be told which, or whether any session is really on the previous account."
         )
         extra = {}
     log(f"ADOPTION FAILED: {msg}")

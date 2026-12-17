@@ -28,8 +28,8 @@ Usually focus: the IDE wasn't frontmost and `set frontmost to true` couldn't pul
 **"Spawn works when I run it, fails when Claude spawns from a background session."**
 Same focus class — fixed by `set frontmost to true`. If still failing, the Accessibility-permission check above is the next suspect.
 
-**"After an account rotation, some sessions still report the previous account."**
-Not a spawn problem. Whether a running session takes the new credential depends on the client and the platform (README, lesson 4). Read the `ADOPTION FAILED` line in `quota-watch.log`, or `stale_sessions` in `~/.claude/rotation-alert.json`: they name the sessions whose own usage readings still carry the previous account's weekly reset. `python3 hooks/claude-identity/adoption-table.py` prints every open session's verdict (read-only). Restart or resume only those named; sessions counted as *no data* have not made a request since the rotation. Do not restart every open session.
+**"The watcher says a rotation was not adopted."**
+Not a spawn problem. Read the `ADOPTION FAILED` line in `quota-watch.log`, or `stale_sessions` in `~/.claude/rotation-alert.json`. It names only sessions the API answered after the rotation whose usage readings still carry the previous account's weekly reset. `python3 hooks/claude-identity/adoption-table.py` prints every open session's verdict (read-only). Restart or resume only the sessions named. Sessions counted as *no data* have made no request since the rotation; their numbers are stale, not evidence. Do not restart every open session (README, lesson 4).
 
 ## Verifying a fix
 Run a throwaway spawn and confirm a named session launched, then kill it:
