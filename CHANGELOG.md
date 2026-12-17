@@ -59,6 +59,18 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-16 — A spawned session opens on its task
+
+`hash: 1a0f547` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582)
+
+> **What you can now do.** Spawn a worker with a task and see that task, and only that, as its first message, as when the App starts a session. The context instructions every spawned worker follows still reach it, now through its system prompt.
+
+**A spawned session opens on its task** (#581, since 0.8.25). `spawn <name> "<task>"` used to put the context preamble ahead of the task in the worker's first message, so its transcript and the surface opened on that preamble rather than on what you asked. `spawn` now writes the preamble to a file of its own, outside every folder the worker is granted: `~/.aios/run/spawn-preamble-<name>.md` on macOS and Linux, `%TEMP%\aios-spawn-preamble-<name>.md` on Windows. It passes that file with `--append-system-prompt-file` on every launch, respawns included. The preamble's text is unchanged, and a session not started by `spawn` gets no new flag.
+
+**Action required** — check first; do only what applies.
+1. **Only if your installed `spawn` predates this.** Check: `grep -c append-system-prompt-file ~/.zshrc` (`~/.bashrc` for bash; on Windows `Select-String -Path $PROFILE -Pattern append-system-prompt-file`) finds nothing. Then `hooks/claude-identity/install-wrappers.sh` (`.ps1` on Windows) is a modified installer the operator has run before. It writes `~/.zshrc` (or `~/.bashrc`, or the PowerShell profile), backing it up first, and the `spawn` it installs writes one new file per spawn, named above. Show its diff and ask once: *"This update changes how `spawn` hands a worker its instructions: they move from the first message into the system prompt, and each spawn writes them to one file in AIOS's run folder. Run the wrapper installer?"* **Recommended: yes**, so your installation does not drift from the framework. **Nobody present:** leave it for `/today`.
+2. **Last, if item 1 ran:** shells that were already open keep the old `spawn` until `source ~/.zshrc` (`. $PROFILE` on Windows) or a new terminal.
+
 ## 2026-12-13 — Every message one session sends another arrives, a key in a tool's output stays out of the conversation, and a note saved from outside content keeps its label
 
 `hash: 8277462 · 586525c` · [#345](https://github.com/The-AIOS/aios/issues/345) · [#356](https://github.com/The-AIOS/aios/issues/356) · [#350](https://github.com/The-AIOS/aios/issues/350) · [#358](https://github.com/The-AIOS/aios/issues/358) · [#341](https://github.com/The-AIOS/aios/issues/341) · [#312](https://github.com/The-AIOS/aios/issues/312) · [#322](https://github.com/The-AIOS/aios/issues/322) · [#546](https://github.com/The-AIOS/aios/issues/546) · [#544](https://github.com/The-AIOS/aios/issues/544) · [#542](https://github.com/The-AIOS/aios/issues/542) · [#545](https://github.com/The-AIOS/aios/issues/545) · [#566](https://github.com/The-AIOS/aios/pull/566) · [#567](https://github.com/The-AIOS/aios/pull/567) · [#571](https://github.com/The-AIOS/aios/issues/571) · [#569](https://github.com/The-AIOS/aios/issues/569) · [#568](https://github.com/The-AIOS/aios/issues/568) · [#577](https://github.com/The-AIOS/aios/pull/577) · [aios-app#266](https://github.com/The-AIOS/aios-app/issues/266)
