@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-17 — An update removes the files canonical deleted without stopping for approval
+
+`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602)
+
+> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer.
+
+**The update's deletion step runs in Claude Code again** (#602). Claude Code refuses an `rm` whose target starts with a variable, because an empty variable would point it at the top of the disk, and that refusal can only be approved by a person, never allowed in settings. Step 3's removal of files canonical deleted was written that way, so the step stopped and the files stayed. It and the seven other `rm` lines in `/aios:update` that start with a variable now write `${VAR:?}`, which stops the shell on an empty value instead of running `rm`. A new check in CI keeps every command's `rm` targets in that form.
+
+**No action required.** The next update runs the new step.
+
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
 `hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)
