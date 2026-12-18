@@ -86,14 +86,19 @@ rmdir "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
 [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'started at' && ok "within the hour, recover leaves an update that may continue in a new session" || no "recover re-raised an update still in its hour" "$OUT"
 python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; OUT=$(df --recover)
 [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "an update lowered over an hour ago: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
-# 7b. The lowering is tied to the update's session: alive keeps it, gone re-raises at once (no hour).
+# 7b. The lowering names no session; only the update session that adopts it does. A '!'-style
+# lowering, typed in a session that stays open, is still re-raised after the hour.
 fresh; mkdir -p "$H/.claude/sessions"; printf '{"sessionId":"live-1","pid":%d}' $$ > "$H/.claude/sessions/1.json"
 df --set raised >/dev/null; SID=live-1 df --update-lower --yes >/dev/null
-js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx live-1 && ok "the marker names the session that lowered for the update" || no "the marker does not name its session"
-OUT=$(df --recover); [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'still running' && ok "while the update's session runs, recover leaves it lowered" || no "recover raised a running update" "$OUT"
-SID=next-2 df --update-adopt >/dev/null; js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx next-2 \
-  && ok "a new session continuing the update takes the marker over" || no "adopt did not move the marker"
-OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "the update's session gone: recover re-raises at once, inside the hour" || no "recover waited for a dead session" "$OUT"
+[ "$(js "$H/.claude/aios-defenses-update.json" 'd["session"]')" = "" ] && ok "the lowering records no session, even typed inside one" || no "the lowering pinned the session it was typed in"
+age(){ python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; }
+age; OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' \
+  && ok "an unadopted lowering is re-raised after the hour while the session it was typed in stays open" || no "a '!' lowering outlived the hour" "$OUT"
+df --update-lower --yes >/dev/null; SID=live-1 df --update-adopt >/dev/null
+js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx live-1 && ok "the update session that adopts it pins the marker" || no "adopt did not pin the marker"
+age; OUT=$(df --recover); [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'still running' && ok "while the adopting session runs, recover leaves it lowered, past the hour" || no "recover raised a running update" "$OUT"
+rm "$H/.claude/sessions/1.json"; OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' \
+  && ok "the adopting session gone: recover re-raises at once" || no "recover waited for a dead update session" "$OUT"
 grep -q 'defenses.py"), "--recover"' "$ROOT/hooks/context/floor-at-start.py" && ok "every session start runs --recover (outside the sandbox)" || no "the session start does not recover"
 fresh; OUT=$(df --update-lower --yes); [ "$(level)" = standard ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "an update on Standard lowers nothing and leaves no marker" || no "an update lowered Standard" "$OUT"
 # 8. Connectors are found by their command, whatever name the operator gave them.

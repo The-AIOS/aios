@@ -473,8 +473,11 @@ def main():
                 return
             if not a.yes:
                 set_standard(False)
+            # No session yet: the operator runs this (with `!`, in a terminal, or from the App), so the
+            # session it might inherit is the sandboxed one that stays open. Only the update session's
+            # --update-adopt pins one; an unadopted lowering is re-raised after the hour.
             save_json(UPDATE_MARK, {"from": "raised", "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-                                    "session": os.environ.get("CLAUDE_CODE_SESSION_ID", "")})
+                                    "session": ""})
             plan = set_standard(True)
             print("Lowered to Standard for this update; back to Raised when it ends. Loosened:")
             print("\n".join(plan))
