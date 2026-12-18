@@ -2182,6 +2182,12 @@ jobs:
         # lint refuses each form. (#602)
         run: python3 tests/lint-rm-variable-target.py && bash tests/lint-rm-variable-target.test.sh
 
+      - name: every hook run by its name has its exec bit and a shebang
+        # hooks/git/* and the extensionless hooks are run by name; a script added from Windows
+        # lands as 100644 and does nothing on Linux or macOS. Library scripts run through an
+        # interpreter stay 100644 on purpose. Its own test proves each form. (#362)
+        run: python3 tests/lint-exec-bits.py && bash tests/lint-exec-bits.test.sh
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
