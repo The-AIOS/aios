@@ -1197,6 +1197,13 @@ jobs:
         # produces the downgrade on the same inputs.
         run: bash tests/update-local-ahead.test.sh
 
+      - name: /aios:update carries an edit across a file canonical moved, only when asked
+        # A move left the operator's change at a deleted path or in a backup, where no later
+        # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:
+        # nothing is written unasked, no conflict marker reaches the vault, an unattended run holds
+        # the pair in its own record, and a mutant without the stub check fails the copy case. (#362)
+        run: bash tests/update-moved-carry.test.sh
+
       - name: an update applies only a release signed by a key the vault already trusts
         # verify-release.py against fixture upstreams with throwaway SSH keys: a good signature,
         # unsigned, another key, a release adding its own key, rotation, a renamed tag, a stored hash

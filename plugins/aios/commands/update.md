@@ -750,6 +750,119 @@ Report to operator at the end: *"`/aios:update` self-updated and continued under
 
 **Why a one-shot guard and not the content-compare alone.** The content IS the state, and on a clean re-invocation local matches upstream so Case A fires — that self-termination is real, **but it holds only while the compare is reliable.** An indeterminate compare that keeps answering "not identical" is the one input that could loop this command, and a compare *can* fail (an unreadable file, a missing hashing tool, a sandbox denial). `AIOS_UPDATE_REINVOKED` moves at-most-once out of the measurement and into the control flow: an inconclusive compare then biases toward **landing the new spec** rather than aborting, and still cannot recurse.
 
+### 2.6. Edits to files canonical moved: measured before Step 3 changes anything (#362)
+
+When canonical moves a file you edited, from `old` to `new`, Step 3 alone would put canonical's version at `new` and leave your change somewhere nothing runs it: at a path canonical deleted, or in a backup when `old` became a forwarding stub. The three-way compare never sees that change again, so it silently stops applying. This step finds those pairs and tries your change on top of canonical's `new`, **in a scratch folder only**. Step 3.8 decides what happens to them, after Step 3 has applied everything else.
+
+It is not the merge § Rules declines. A file canonical edited in place is still never merged. Carrying a change across a move only puts it back where the three-way compare reads it, so from the next run on, `new` is an ordinary local edit (kept as AHEAD, or backed up when canonical changes it again).
+
+- A pair counts when both paths are in Step 2's list, canonical deleted `old` (git reports `R`), **or** `old` at HEAD is the forwarding stub naming `new` (git reports `C`, and `old` holds the line `Moved to <new>`). Your `old` must differ from both its version at the stored hash (you edited it) and its version at HEAD (it is not already canonical's stub).
+- A move rewritten past git's 50% similarity isn't found, and the run behaves as before.
+- Pairs an earlier run held (`~/aios/.aios-run/update-moved.json`, Step 3.8) come first, with your saved copy as your side. A recorded pair wins over the same `old` found again.
+- **Output:**
+  - one `carry` line per pair whose change merges cleanly;
+  - one `conflict` line per pair whose change doesn't merge;
+  - `gone` when a recorded `new` no longer exists at HEAD;
+  - `moved-record unreadable` or `moved-record refused` when the record, or an entry in it, fails the checks in Step 3.8. It's reported and dropped, never applied.
+  Nothing in the vault changes here.
+
+```bash
+CLONE="$HOME/aios/.aios-run/update-check" S="{stored_hash}" python3 - <<'PY'
+import json, os, shutil, subprocess, sys
+H = os.path.expanduser("~"); V = os.path.join(H, "aios"); R = os.path.join(V, ".aios-run")
+CLONE, S = os.environ["CLONE"], os.environ["S"]
+L, MR, M = os.path.join(R, "update-files"), os.path.join(R, "update-moved.json"), os.path.join(R, "update-moves")
+if not os.path.isfile(L):
+    sys.exit("FATAL: Step 2's saved list is missing. Run Step 2's block (it saves the list), then this step again.")
+listed = {l.rstrip("\n") for l in open(L, encoding="utf-8") if l.strip()}
+def show(rev_path):   # bytes of a blob in the clone, or None if it does not exist
+    p = subprocess.run(["git", "-C", CLONE, "show", rev_path], capture_output=True)
+    return p.stdout if p.returncode == 0 else None
+def norm(b):          # the CRLF-blind compare every check in this command uses
+    return None if b is None else b.replace(b"\r", b"")
+shutil.rmtree(M, ignore_errors=True); os.makedirs(M)
+def moves(base):      # {old: new} for every move git shows from base to HEAD, by the one rule
+    d = subprocess.run(["git", "-C", CLONE, "-c", "core.quotePath=false", "diff", "-M", "-C",
+                        "--diff-filter=RC", "--name-status", base, "HEAD"], capture_output=True, text=True)
+    out = {}
+    for line in d.stdout.splitlines():
+        st, old, new = (line.split("\t") + ["", ""])[:3]
+        if not new or old not in listed or new not in listed:
+            continue                               # both paths in Step 2's list: Tier 1, custom/ excluded
+        at_head = show("HEAD:" + old)
+        if st.startswith("C") and (at_head is None or ("Moved to " + new).encode() not in at_head):
+            continue                               # a copy counts only when old is the stub naming new
+        out[old] = new
+    return out
+def tier1(p):         # a relative framework path: no absolute path, no '..', nothing under custom/
+    parts = p.replace("\\", "/").split("/")
+    return bool(p) and not os.path.isabs(p) and ".." not in parts and "custom" not in parts and p in listed
+BK = os.path.realpath(os.path.join(V, "vault", "04 - backups"))
+def in_backups(p):    # inside a dated aios-update-* folder of the vault's backups, by realpath
+    r = os.path.realpath(p)
+    rel = os.path.relpath(r, BK) if r.startswith(BK + os.sep) else ""
+    return rel.count(os.sep) == 1 and rel.split(os.sep)[0].startswith("aios-update-") and os.path.isfile(r)
+MAIN = subprocess.run(["git", "-C", CLONE, "rev-parse", "--verify", "-q", "refs/remotes/origin/HEAD"],
+                      capture_output=True, text=True).stdout.strip() or "HEAD"
+pairs = []            # (old, new, base, ours-bytes, source, saved)
+# The record lives where a session can write, and it says what a later run writes where: it is a
+# hint. Every field is checked again here; anything that fails is reported and dropped, never
+# applied, and never left to hold hash= (a planted record must not freeze updates).
+if os.path.exists(MR):
+    try:
+        entries = json.load(open(MR, encoding="utf-8"))["moved"]
+        assert isinstance(entries, list)
+    except Exception:
+        entries = None
+        print("moved-record\tunreadable\t%s (removed; nothing in it was applied)" % MR)
+    for e in entries or []:
+        try:
+            old, new, base, saved = e["old"], e["new"], e["base"], e["saved"]
+            ok = (isinstance(base, str) and len(base) == 40 and all(c in "0123456789abcdef" for c in base)
+                  and subprocess.run(["git", "-C", CLONE, "merge-base", "--is-ancestor", base, MAIN]).returncode == 0)
+            why = None if ok else "base %s is not a commit of the default branch" % str(base)[:12]
+            why = why or (None if tier1(old) and tier1(new) else "%s -> %s is not a framework path pair" % (old, new))
+            why = why or (None if moves(base).get(old) == new else "git shows no move %s -> %s since %s" % (old, new, base[:7]))
+            why = why or (None if in_backups(saved) else "the saved copy %s is not in the update backups" % saved)
+        except Exception:
+            why = "an entry is malformed"
+        if why:
+            print("moved-record\trefused\t%s (dropped; nothing applied)" % why); continue
+        pairs.append((old, new, base, open(saved, "rb").read(), "recorded", saved))
+    os.remove(MR)                                  # rebuilt by Step 3.8 from what passed, if still held
+seen = {p[0] for p in pairs}
+for old, new in moves(S).items():
+    if old in seen:
+        continue
+    at_head = show("HEAD:" + old)
+    local = os.path.join(V, old)
+    if not os.path.isfile(local):
+        continue
+    ours = open(local, "rb").read()
+    if norm(ours) == norm(show(S + ":" + old)) or (at_head is not None and norm(ours) == norm(at_head)):
+        continue                                   # never edited, or already canonical's stub
+    pairs.append((old, new, S, ours, "found", "")); seen.add(old)
+olds = []
+for i, (old, new, base, ours, source, saved) in enumerate(pairs, 1):
+    k = os.path.join(M, str(i)); os.makedirs(k)
+    theirs, b = show("HEAD:" + new), show(base + ":" + old)
+    meta = {"old": old, "new": new, "base": base, "source": source, "saved": saved}
+    open(os.path.join(k, "ours"), "wb").write(ours)
+    if theirs is None or b is None:
+        meta["state"] = "gone"
+    else:
+        open(os.path.join(k, "theirs"), "wb").write(theirs); open(os.path.join(k, "base"), "wb").write(b)
+        r = subprocess.run(["git", "merge-file", "-p", os.path.join(k, "theirs"), os.path.join(k, "base"),
+                            os.path.join(k, "ours")], capture_output=True)
+        meta["state"] = "carry" if r.returncode == 0 else "conflict"
+        if r.returncode == 0:
+            open(os.path.join(k, "carry"), "wb").write(r.stdout)
+    json.dump(meta, open(os.path.join(k, "meta.json"), "w", encoding="utf-8"))
+    olds.append(old); print("%s\t%s\t%s" % (meta["state"], old, new))
+open(os.path.join(M, "olds"), "w", encoding="utf-8").write("".join(o + "\n" for o in olds))
+PY
+```
+
 ### 3. Apply ALL Tier 1 changes (auto-apply)
 
 > **Iterate the file list SAFELY — the session's shell may be zsh, and `for f in $LIST` does not word-split there.** The changed-file list comes from `git diff --name-only` (Step 2), i.e. **newline-separated paths**. On macOS the session's shell is **zsh**, which — unlike bash — performs **no word splitting on unquoted parameter expansion**. So the intuitive `for f in $FILES` hands the *entire list* to the body as ONE string, and the `mkdir -p "$(dirname "$f")"` below then creates a single directory whose name contains literal newlines:
@@ -923,6 +1036,7 @@ For each changed Tier 1 file (skipping held ones):
    cat "$L" | while IFS= read -r f; do
      [ -n "$f" ] || continue
      [ -e "$CLONE/$f" ] && continue            # still in canonical — not a deletion
+     grep -qxF "$f" "$HOME/aios/.aios-run/update-moves/olds" 2>/dev/null && continue   # a moved file you edited: Step 3.8 decides
      [ -e "$V/$f" ] || continue                # already gone locally
      grep -qxF "$f" "$HOME/aios/.aios-run/update-keep" 2>/dev/null && { echo "kept	$f"; continue; }   # still run by a job (above)
      LOCAL=$(h_file "$V/$f") || LOCAL=""; BASE=$(h_git "$S:$f") || BASE=""
@@ -938,6 +1052,79 @@ For each changed Tier 1 file (skipping held ones):
    - **`kept`** lines → already reported above; nothing to do.
    - **`yours`** lines → keep every one, and ask **once**, listing them: *"Canonical removed these, but your copy differs from the last version you synced (or there is no baseline to compare): {list}. Delete them too? [yes/keep]"* Default keep — this is the case the old rule was right about.
    - Do not remove directories, only files; an emptied directory is harmless and `git` does not track it.
+
+### 3.8. Carry your edit across a move: asked once, never written unasked (#362)
+
+This uses Step 2.6's lines. With none, skip it. Step 3 has already put canonical's version at each `new`. Step 3.4 left each pair's `old` alone. When `old` is a forwarding stub, the three-way compare backed your copy up before writing the stub.
+
+- **Someone present, `carry` pairs:** **one question for the whole set**, per the protocol in `CHANGELOG.md`'s header. Name each pair, `old` → `new`, and show what your change does to canonical's `new`: `diff -u "$HOME/aios/.aios-run/update-moves/{n}/theirs" "$HOME/aios/.aios-run/update-moves/{n}/carry"`. Ask: *"Canonical moved these files, and you had changed them. Carry your changes to the new paths? [yes/no]"*
+  - **Yes:** run the block with `ANSWER=yes`. It writes each carried `new` and removes an `old` canonical deleted. Report *"Carried your change from {old} to {new}"*, and add each written and removed path to Step 7's commit list.
+  - **No:** `ANSWER=no`. Nothing is written. Report, for each pair: *"Your change to {old} no longer applies: canonical moved the file to {new}. Your copy and a patch of your change are in {backup}."*
+- **Someone present, `conflict` or `gone` pairs:** nothing is merged into a live file, and no conflict markers are written into the vault. Run the block with `ANSWER=no`. It saves your copy and a patch. Report, for each pair: *"Your change to {old} doesn't apply cleanly to {new}, canonical's new version; it needs a hand. Your copy and the patch are in {backup}."* Then ask once whether to delete `old` when canonical deleted it (default keep), as Step 3.4 asks.
+- **Nobody present** (the same test as Step 6.9): `ANSWER=hold`. Nothing is carried. Your copy and its patch are saved, and each pair goes into `~/aios/.aios-run/update-moved.json`. While that record exists, Step 7 keeps `hash=` where it is, and `/today` and `/close-day` show it in one line. The next run with someone present starts from the record, and the question above removes each pair's entry whatever the answer.
+
+Only this command writes and removes the record. This block writes it from the pairs Step 2.6 checked in this run. `ANSWER=yes` and `ANSWER=no` answer every pair, so the file goes. The record sits where a session can write, so Step 2.6 treats it as a hint. On every read it checks each field again:
+- `base` is a commit of the default branch;
+- git still shows the move from `base` by the same rule;
+- `old` and `new` are relative framework paths in Step 2's list;
+- `saved` resolves, by real path, inside a dated `04 - backups/aios-update-*` folder.
+
+An entry that fails is reported (`moved-record refused`) and dropped, never applied. An unreadable record is reported and removed. Neither is left holding `hash=`, so a planted file can't freeze updates.
+
+```bash
+ANSWER="{yes|no|hold}" python3 - <<'PY'
+import difflib, json, os, sys, time
+H = os.path.expanduser("~"); V = os.path.join(H, "aios"); R = os.path.join(V, ".aios-run")
+M, MR, A = os.path.join(R, "update-moves"), os.path.join(R, "update-moved.json"), os.environ["ANSWER"]
+if A not in ("yes", "no", "hold"):
+    sys.exit("FATAL: ANSWER must be yes, no or hold")
+B = os.path.join(V, "vault", "04 - backups", "aios-update-" + time.strftime("%Y-%m-%d"))
+# The record is rebuilt from the pairs Step 2.6 checked in this run, never read back here.
+moved = {}
+def rel_ok(p):        # a relative path inside the vault, no '..', nothing under custom/
+    parts = p.replace("\\", "/").split("/")
+    return bool(p) and not os.path.isabs(p) and ".." not in parts and "custom" not in parts
+def save(meta, k):      # your copy and a patch of your change, beside the other backups
+    os.makedirs(B, exist_ok=True)
+    flat = "moved__" + meta["old"].replace("/", "__")
+    copy, patch = os.path.join(B, flat), os.path.join(B, flat + ".patch")
+    ours = open(os.path.join(k, "ours"), "rb").read()
+    open(copy, "wb").write(ours)
+    base = open(os.path.join(k, "base"), "rb").read() if os.path.exists(os.path.join(k, "base")) else b""
+    d = difflib.unified_diff(base.decode("utf-8", "replace").splitlines(True), ours.decode("utf-8", "replace").splitlines(True),
+                             "a/" + meta["old"], "b/" + meta["old"])
+    open(patch, "w", encoding="utf-8").write("".join(d))
+    return copy, patch
+for n in sorted(os.listdir(M) if os.path.isdir(M) else [], key=lambda x: (len(x), x)):
+    k = os.path.join(M, n)
+    if not os.path.isfile(os.path.join(k, "meta.json")):
+        continue
+    meta = json.load(open(os.path.join(k, "meta.json"), encoding="utf-8"))
+    old, new, state = meta["old"], meta["new"], meta["state"]
+    if not (rel_ok(old) and rel_ok(new)):
+        print("refused\t%s\t%s\tnot a framework path pair" % (old, new)); continue
+    if A == "hold":
+        copy, patch = (meta["saved"], meta["saved"] + ".patch") if meta["saved"] else save(meta, k)
+        moved[old] = {"old": old, "new": new, "base": meta["base"], "saved": copy}
+        print("held\t%s\t%s\t%s" % (old, new, copy)); continue
+    if A == "yes" and state == "carry":
+        dst = os.path.join(V, new); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        open(dst, "wb").write(open(os.path.join(k, "carry"), "rb").read())
+        print("carried\t%s\t%s" % (old, new))
+        if not os.path.exists(os.path.join(R, "update-check", old)) and os.path.isfile(os.path.join(V, old)):
+            os.remove(os.path.join(V, old)); print("removed\t%s" % old)
+    else:
+        copy, patch = save(meta, k)
+        print("%s\t%s\t%s\t%s\t%s" % ("declined" if state == "carry" else state, old, new, copy, patch))
+if moved:
+    rec = {"moved": sorted(moved.values(), key=lambda e: e["old"]), "at": time.strftime("%Y-%m-%d %H:%M")}
+    with open(MR + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(rec, fh, indent=1)
+    os.replace(MR + ".tmp", MR)
+elif os.path.exists(MR):
+    os.remove(MR)
+PY
+```
 
 ### 3.9. Sweep for split-residue directories — the prose rule needs a check behind it
 
@@ -1351,7 +1538,7 @@ On the answer:
 
 ### 7. Advance tracker (only on a clean, fully-applied run) and clean up
 
-**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new. If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
+**Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new; and (d) **no moved-file edit is waiting**: `~/aios/.aios-run/update-moved.json` does not exist (Step 3.8 removes it once every pair in it is answered; Step 2.6 drops a record or an entry that fails its checks, so a planted record never holds). If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 
 **The machine record (§ The machine record) advances on its own condition, not `hash=`'s.** Write it to HEAD when every step Step 4 found due on this computer ran, was already satisfied, or was declined by the operator, and nothing is held (`update-held.json` absent). A decline counts: the protocol asks again when that script next changes, never sooner. Do not write it when a due step failed, or was left owed because nobody was present. The next run then lists it again, and `freshness-probe.sh` keeps reporting this computer as behind until someone is present. On a run whose Step 3 apply failed, the record does not move either: the steps it gates read files that did not land.
 

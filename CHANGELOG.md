@@ -61,13 +61,15 @@
 
 ## 2026-12-17 — An update removes the files canonical deleted without stopping for approval, and a vault commit pushes from a sandboxed session
 
-`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586)
+`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586) · [#362](https://github.com/The-AIOS/aios/issues/362)
 
-> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer. Call `aios-commit` from any folder with `-C ~/aios`, and with the Bash sandbox on, have vault commits pushed over HTTPS with one allowlist entry.
+> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer. Call `aios-commit` from any folder with `-C ~/aios`, and with the Bash sandbox on, have vault commits pushed over HTTPS with one allowlist entry. Keep a change you made to a framework file when canonical moves that file: the update shows your change on the new path and carries it there if you say yes.
 
 **The update's deletion step runs in Claude Code again** (#602). Claude Code refuses an `rm` whose target starts with a variable, because an empty variable would point it at the top of the disk, and that refusal can only be approved by a person, never allowed in settings. Step 3's removal of files canonical deleted was written that way, so the step stopped and the files stayed. It and the seven other `rm` lines in `/aios:update` that start with a variable now write `${VAR:?}`, which stops the shell on an empty value instead of running `rm`. A new check in CI keeps every command's `rm` targets in that form.
 
 **`aios-commit` takes `-C <folder>`, and every command calls it as `~/aios/hooks/vault/aios-commit -C ~/aios …`**, one command with no `cd` in front (#586). Called from outside any repo without `-C`, it uses the repo its own file is in; inside another repo, that repo still wins. A sandboxed session pushes over HTTPS once `github.com` is in `sandbox.network.allowedDomains`. An SSH remote can't be reached from inside the sandbox, so for SSH, `aios-commit` now names the two routes that work: switch to HTTPS, or push from your own terminal.
+
+**An update asks before carrying your change across a moved file** (#362). When canonical moves a file you had changed, the update now tries your change on the new path in a scratch folder, shows it, and asks once. Yes writes it there; no, or a change that doesn't apply cleanly, leaves canonical's file and saves your copy and a patch in the backups. Conflict markers never reach your vault. An update with nobody present carries nothing: it saves your copy, keeps its place, and `/today` and `/close-day` say an update is waiting until you run `/aios:update` yourself.
 
 **Action required** — check first; do only what applies.
 1. **Only if a `sandbox.excludedCommands` entry** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names a file under `~/aios`** (by `~/aios/…` or its absolute path, with or without a `cd ~/aios &&` in front): remove that entry, and name what you removed. Vault scripts run inside the sandbox.
