@@ -30,6 +30,8 @@ OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --chec
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
+js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
+  && ok "the uv cache sandboxed sessions use is never write-denied (the floor runs under Raised)" || no "denyWrite covers .aios-run"
 js "$S" '"~/.config/gh" in d["sandbox"]["filesystem"]["denyRead"] and "~/aios/mcps/playwright-mcp/auth" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
   && ok "reads are denied to the gh token and the browser-login folder" || no "denyRead lacks the gh token or the browser login"
 js "$S" '"Edit(~/aios/hooks/**)" in d["permissions"]["ask"] and "Edit(~/.claude/settings.json)" in d["permissions"]["ask"]' | grep -q True \
