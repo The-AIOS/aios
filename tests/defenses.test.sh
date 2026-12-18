@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# hooks/install/defenses.py (#346): the defense switch merges into Claude Code's settings and never
+# claims a level that is not in force. Every case runs under a scratch HOME with fixture settings.
+# (The rules are proven to FIRE by tests/defenses-probe.sh, which needs a live Claude Code session.)
+# Usage: bash tests/defenses.test.sh [repo-root]. Written for bash 3.2.
+set -u
+ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+DF="$ROOT/hooks/install/defenses.py"
+pass=0; fail=0
+ok(){ pass=$((pass+1)); echo "  ok   $1"; }
+no(){ fail=$((fail+1)); echo "  FAIL $1"; [ $# -gt 1 ] && echo "       $2"; return 0; }
+echo "defenses"
+T=$(mktemp -d "${TMPDIR:-/tmp}/dfs.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+fresh(){ rm -rf "${T:?}/h"; mkdir -p "$T/h/.claude" "$T/h/aios/.claude" "$T/h/aios/hooks"; H="$T/h"; S="$H/.claude/settings.json"; }
+df(){ HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" "$@"; }
+level(){ df --check --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["level"])'; }
+js(){ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$@"; }
+
+# 1. Nothing written yet: Standard.
+fresh; [ "$(level)" = standard ] && ok "no rules of the switch: Standard" || no "an empty settings file is not Standard"
+# 2. Raise; the operator's own rules survive a round trip to Standard.
+fresh; cat > "$S" <<'EOF'
+{"model": "opus", "permissions": {"allow": ["Bash(ls *)"], "deny": ["Bash(sh)"]},
+ "sandbox": {"enabled": false}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}}
+EOF
+cp "$S" "$T/orig.json"
+OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --check: raised" || no "--set raised did not read back as raised" "$OUT"
+[ "$(js "$S" 'd["sandbox"]["enabled"]')" = True ] && [ "$(js "$S" 'd["sandbox"]["autoAllowBashIfSandboxed"]')" = True ] \
+  && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
+js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
+  && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
+js "$S" '"~/.config/gh" in d["sandbox"]["filesystem"]["denyRead"] and "~/aios/mcps/playwright-mcp/auth" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && ok "reads are denied to the gh token and the browser-login folder" || no "denyRead lacks the gh token or the browser login"
+js "$S" '"Edit(~/aios/hooks/**)" in d["permissions"]["ask"] and "Edit(~/.claude/settings.json)" in d["permissions"]["ask"]' | grep -q True \
+  && ok "the file tools ask before editing hooks/ and the settings" || no "Edit asks missing"
+js "$S" 'not any("github.com" in json.dumps(v) for v in [d.get("sandbox",{}).get("network",{})])' | grep -q True \
+  && ok "no github.com is allowed to sandboxed commands" || no "github.com was allowed"
+[ -d "$H/.aios/spawn-inbox" ] && [ -d "$H/.aios/bus-payloads" ] && ok "the allow-listed bus folders exist (a missing path has no effect on Linux)" || no "bus folders not created"
+[ -f "$H/.claude/aios-defenses.json" ] && ok "the ledger is in ~/.claude, outside the vault" || no "no ledger"
+[ "$(js "$S" 'd["permissions"]["deny"].count("Bash(sh)")')" = 1 ] && ok "a rule the operator already had is not doubled" || no "an existing rule was added twice"
+df --set standard --yes >/dev/null
+python3 - "$T/orig.json" "$S" <<'PY' && ok "--set standard restores the operator's settings exactly (their deny rule kept)" || no "Standard did not restore the operator's settings"
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+sys.exit(0 if a == b else 1)
+PY
+[ ! -f "$H/.claude/aios-defenses.json" ] && ok "the ledger goes with the rules" || no "the ledger stayed"
+# 3. A hand-deleted rule reads custom and names the rule.
+fresh; df --set raised >/dev/null
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["permissions"]["deny"].remove("Bash(gh auth token)"); json.dump(d, open(sys.argv[1], "w"))
+PY
+OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && printf '%s' "$OUT" | grep -q 'Bash(gh auth token)' \
+  && ok "one rule removed by hand: custom, naming the rule" || no "a missing rule was not reported" "$OUT"
+# 4. Lowering without --yes changes nothing and lists what it would loosen.
+fresh; df --set raised >/dev/null; cp "$S" "$T/raised.json"; OUT=$(df --set standard); RC=$?
+[ "$RC" = 3 ] && cmp -s "$S" "$T/raised.json" && printf '%s' "$OUT" | grep -q 'denyWrite' \
+  && ok "lowering without --yes lists what it loosens and writes nothing" || no "an unconfirmed lowering acted" "rc=$RC"
+# 5. A project file that turns the sandbox off makes the level custom (it outranks the user file).
+printf '{"sandbox": {"enabled": false}}' > "$H/aios/.claude/settings.json"
+OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && printf '%s' "$OUT" | grep -q 'aios/.claude/settings.json' \
+  && ok "a project settings file turning the sandbox off reads custom, naming the file" || no "a project override was missed" "$OUT"
+# 6. Without a ledger, Standard removes only what Raised writes, and says so.
+fresh; printf '{"permissions": {"ask": ["Bash(git push *)"]}}' > "$S"; df --set raised >/dev/null; rm "$H/.claude/aios-defenses.json"
+OUT=$(df --set standard --yes); [ "$(js "$S" 'd["permissions"]["ask"]')" = "['Bash(git push *)']" ] && printf '%s' "$OUT" | grep -q 'no ledger' \
+  && ok "lost ledger: Standard removes only the switch's own rules, and says so" || no "a lost ledger removed the wrong rules" "$OUT"
+# 7. The update flow: lowered while it runs, back to Raised after, re-raised if it died.
+fresh; df --set raised >/dev/null; df --update-lower --yes >/dev/null
+[ "$(level)" = lowered ] && ok "during an update the level reads lowered, never raised" || no "a lowered update read as $(level)"
+df --update-restore >/dev/null; [ "$(level)" = raised ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "after the update: Raised again, marker gone" || no "the update did not restore Raised"
+df --update-lower --yes >/dev/null; mkdir -p "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
+[ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'holds its lock' && ok "recover leaves a running update alone" || no "recover raised during a live update" "$OUT"
+rmdir "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
+[ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "a session that died mid-update: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
+fresh; OUT=$(df --update-lower --yes); [ "$(level)" = standard ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "an update on Standard lowers nothing and leaves no marker" || no "an update lowered Standard" "$OUT"
+# 8. Connectors are found by their command, whatever name the operator gave them.
+fresh; cat > "$H/.claude.json" <<'EOF'
+{"mcpServers": {"my-slack": {"command": "npx", "args": ["-y", "@jtalk22/slack-mcp@5.0.0"]},
+                "google-workspace": {"command": "uvx", "args": ["--from", "workspace-mcp==2.8.0", "workspace-mcp"]},
+                "notes": {"command": "node", "args": ["notes.js"]}}}
+EOF
+df --set raised >/dev/null
+js "$S" '"mcp__my-slack__slack_send_message" in d["permissions"]["ask"] and "mcp__google-workspace__send_gmail_message" in d["permissions"]["ask"] and not any(x.startswith("mcp__notes__") for x in d["permissions"]["ask"])' | grep -q True \
+  && ok "sending tools ask, matched by the connector's command, unrelated servers untouched" || no "connector rules wrong" "$(js "$S" '[x for x in d["permissions"]["ask"] if x.startswith("mcp__")]')"
+# 9. An excludedCommands entry is shown as a hole; pending pushes are counted.
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["excludedCommands"] = ["docker *"]; json.dump(d, open(sys.argv[1], "w"))
+PY
+df --check | grep -q 'hole: sandbox.excludedCommands runs docker' && ok "an excludedCommands entry is reported as a hole" || no "an excluded command was not reported"
+# 10. A linked settings file stays a link; a linked AIOS folder is protected under both spellings.
+fresh; mkdir -p "$T/real"; printf '{}' > "$T/real/settings.json"; ln -s "$T/real/settings.json" "$S"
+df --set raised >/dev/null; [ -L "$S" ] && grep -q denyWrite "$T/real/settings.json" && ok "a linked settings.json stays a link; its target holds the rules" || no "the link was replaced"
+fresh; mkdir -p "$T/vault"; rm -rf "$H/aios"; ln -s "$T/vault" "$H/aios"; df --set raised >/dev/null
+js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and any(x.endswith("vault/hooks") and not x.startswith("~/aios") for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
+  && ok "a linked AIOS folder is write-denied under both spellings" || no "the real path of a linked AIOS folder is not protected"
+# 11. Settings that are not valid JSON: nothing written.
+fresh; printf '{broken' > "$S"; OUT=$(df --set raised 2>&1); RC=$?
+[ "$RC" = 1 ] && [ "$(cat "$S")" = '{broken' ] && ok "unreadable settings: exit 1, nothing written" || no "a broken settings file was written over" "rc=$RC $OUT"
+printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

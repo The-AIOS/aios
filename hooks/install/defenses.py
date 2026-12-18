@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""defenses.py: how guarded this AIOS is, Standard or Raised, enforced by Claude Code's own settings (#346).
+
+USAGE
+  defenses.py --check [--json]          the level actually in force, read from the live settings
+  defenses.py --set raised              raise it (no confirmation: raising only adds rules)
+  defenses.py --set standard [--yes]    lower it: without --yes, prints what would be loosened and exits 3
+  defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
+  defenses.py --update-restore          /aios:update only: back to Raised after the update, on every way out
+  defenses.py --recover                 a session start or /today: re-raise after an update that died lowered
+
+WHAT RAISED WRITES into ~/.claude/settings.json (merged, never replacing an operator's own rules):
+  * the Bash sandbox on, with sandboxed commands allowed without a prompt (ask and deny rules still apply);
+  * writes allowed to the session bus folders (~/.aios/spawn-inbox, ~/.aios/bus-payloads), nothing else extra;
+  * writes DENIED to the folders whose code runs outside the sandbox: the AIOS's hooks/, mcps/, plugins/,
+    .claude/, .git/hooks and .git/config. The file tools ask before editing them, and before editing the
+    settings files and this switch's own ledger;
+  * reads denied to the credential files the AIOS's connectors keep (SECURITY.md's uninstall list), the
+    browser-login folder under mcps/, and the gh token;
+  * ask first for connector tools that send, post, share or change who can see something;
+  * a short deny list that catches common accidents (pipe-to-shell, rm -rf of / or ~, printing a token).
+No github.com: under Raised, vault commits wait for a push from your own terminal.
+
+THE LEDGER (~/.claude/aios-defenses.json, outside the vault) records exactly what --set raised added, so
+--set standard removes that and nothing else. Without a ledger, Standard removes only rules Raised would
+have written, and says so. The level is never read from the ledger: --check derives it from the settings.
+Exit: 0 ok · 1 settings unreadable or not writable (nothing written) · 2 the write did not verify · 3 a
+lowering needs --yes (the list is printed).
+"""
+import argparse
+import copy
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+HOME = os.path.expanduser("~")
+ROOT = os.environ.get("AIOS_ROOT") or os.path.join(HOME, "aios")
+CLAUDE = os.path.join(HOME, ".claude")
+SETTINGS = os.path.join(CLAUDE, "settings.json")
+LEDGER = os.path.join(CLAUDE, "aios-defenses.json")
+UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
+UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
+ABSENT = "__absent__"
+
+# Connector tools that send, post, share or change access, by the connector they belong to. A server is
+# recognised by its registered name or by the package in its command, so any name an operator chose works.
+CONNECTORS = [
+    ("Google Workspace", ("google-workspace", "workspace-mcp"),
+     ["send_gmail_message", "set_drive_file_permissions", "manage_drive_access", "set_publish_settings", "manage_event"]),
+    ("Slack", ("slack", "@jtalk22/slack-mcp", "slack-mcp"),
+     ["slack_send_message", "slack_add_reaction", "slack_remove_reaction", "slack_workflow_save"]),
+    ("the Forum", ("forum", "forum/mcp/dist/cli.js"),
+     ["forum_send_message", "forum_send_didcomm", "forum_offer_entry", "forum_request_join",
+      "forum_present_credential", "forum_delete_room", "forum_leave_room"]),
+    ("browser automation", ("playwright", "@playwright/mcp", "playwright-mcp"), ["*"]),
+]
+
+
+def tilde(p):
+    return "~/" + os.path.relpath(p, HOME) if p.startswith(HOME + os.sep) else p
+
+
+def roots():
+    """The AIOS folder as sessions spell it (~/aios) and, when it is a link, where it really is."""
+    out = [tilde(ROOT)]
+    real = os.path.realpath(ROOT)
+    if real != os.path.abspath(ROOT):
+        out.append(tilde(real))
+    return out
+
+
+def registered_servers():
+    try:
+        with open(os.path.join(HOME, ".claude.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    found = dict(d.get("mcpServers") or {})
+    for proj in (d.get("projects") or {}).values():
+        found.update((proj or {}).get("mcpServers") or {})
+    return found
+
+
+def connector_rules():
+    rules, names = [], []
+    for name, cfg in sorted(registered_servers().items()):
+        cmd = " ".join([str(cfg.get("command", ""))] + [str(a) for a in cfg.get("args") or []]) if isinstance(cfg, dict) else ""
+        for label, marks, tools in CONNECTORS:
+            if name in marks or any(m in cmd for m in marks if "/" in m or "-" in m):
+                names.append("%s (%s)" % (label, name))
+                rules += ["mcp__%s__%s" % (name, t) for t in tools]
+                break
+    return rules, names
+
+
+def raised():
+    """Every rule Raised writes, as {dotted key: value} for scalars and {dotted key: [items]} for lists."""
+    rs = roots()
+    protected = [r + "/" + p for r in rs for p in ("hooks", "mcps", "plugins", ".claude", ".git/hooks", ".git/config")]
+    deny_read = ["~/.claude.json", "~/.google_workspace_mcp", "~/.workspace-mcp", "~/.slack-mcp-tokens.json",
+                 "~/.slack-mcp-meta.json", "~/.slack-mcp-workflows.json", "~/.config/aios-secrets",
+                 "~/.claude/identities", "~/.notebooklm", "~/.claude/spotify-cache.json", "~/.stitch-mcp",
+                 "~/.config/gh"] + [r + "/mcps/playwright-mcp/auth" for r in rs]
+    if sys.platform == "darwin":
+        deny_read.append("~/.claude-acct-*")    # wildcards work in sandbox paths on macOS only
+    ask = []
+    for p in protected:
+        ask += ["Edit(%s/**)" % p, "Write(%s/**)" % p] if not p.endswith("config") else ["Edit(%s)" % p, "Write(%s)" % p]
+    for f in ("~/.claude/settings.json", "~/.claude/settings.local.json", tilde(LEDGER), tilde(UPDATE_MARK)):
+        ask += ["Edit(%s)" % f, "Write(%s)" % f]
+    for r in rs:
+        ask.append("Bash(python3 %s/hooks/install/defenses.py --set *)" % r)
+    mcp, _ = connector_rules()
+    ask += mcp
+    deny = ["Bash(sh)", "Bash(bash)", "Bash(zsh)", "Bash(rm -rf /)", "Bash(rm -rf /*)", "Bash(rm -rf ~)",
+            "Bash(rm -rf ~/*)", "Bash(gh auth token)", "Bash(gh auth token *)"]
+    if sys.platform == "darwin":
+        deny += ["Bash(security find-generic-password *)", "Bash(security find-internet-password *)",
+                 "Bash(security dump-keychain *)", "Bash(security dump-keychain)"]
+    return {
+        "scalars": {"sandbox.enabled": True, "sandbox.autoAllowBashIfSandboxed": True},
+        "lists": {
+            "sandbox.filesystem.allowWrite": ["~/.aios/spawn-inbox", "~/.aios/bus-payloads"],
+            "sandbox.filesystem.denyWrite": protected,
+            "sandbox.filesystem.denyRead": deny_read,
+            "permissions.ask": ask,
+            "permissions.deny": deny,
+        },
+    }
+
+
+# ── settings I/O ────────────────────────────────────────────────────────────────────────────────────
+def load(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    if not isinstance(d, dict):
+        raise ValueError("%s is not a JSON object" % path)
+    return d
+
+
+def get(d, key, default=None):
+    for k in key.split("."):
+        if not isinstance(d, dict) or k not in d:
+            return default
+        d = d[k]
+    return d
+
+
+def put(d, key, value):
+    ks = key.split(".")
+    for k in ks[:-1]:
+        if not isinstance(d.get(k), dict):
+            d[k] = {}
+        d = d[k]
+    d[ks[-1]] = value
+
+
+def drop(d, key):
+    ks = key.split(".")
+    chain = [d]
+    for k in ks[:-1]:
+        if not isinstance(chain[-1].get(k), dict):
+            return
+        chain.append(chain[-1][k])
+    chain[-1].pop(ks[-1], None)
+    for i in range(len(ks) - 2, -1, -1):          # prune objects the switch emptied
+        if chain[i + 1] == {}:
+            chain[i].pop(ks[i], None)
+
+
+def write(data):
+    """Back up, write atomically (through a link, to the file it points at), read back."""
+    real = os.path.realpath(SETTINGS)
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    if os.path.exists(real):
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(real, real + ".aios-defenses-" + stamp + ".bak")
+    tmp = real + ".aios-defenses.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, real)
+    if load(SETTINGS) != data:
+        sys.exit("defenses: the settings did not read back as written (%s); a backup sits beside it" % real)
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+    os.replace(tmp, path)
+
+
+# ── the level ───────────────────────────────────────────────────────────────────────────────────────
+def scopes():
+    """Settings that apply to a session in the AIOS folder, lowest precedence first."""
+    return [SETTINGS, os.path.join(ROOT, ".claude", "settings.json"), os.path.join(ROOT, ".claude", "settings.local.json")]
+
+
+def effective():
+    lists, scalars = {}, {}
+    rules = raised()
+    for path in scopes():
+        try:
+            d = load(path)
+        except (OSError, ValueError):
+            continue
+        for key in rules["lists"]:
+            v = get(d, key)
+            if isinstance(v, list):
+                lists.setdefault(key, []).extend(x for x in v if isinstance(x, str))
+        for key in list(rules["scalars"]) + ["sandbox.excludedCommands", "sandbox.allowUnsandboxedCommands"]:
+            v = get(d, key, ABSENT)
+            if v is not ABSENT and v != ABSENT:
+                scalars[key] = (v, path)               # the later scope wins for a single value
+    return lists, scalars
+
+
+def check():
+    rules = raised()
+    lists, scalars = effective()
+    missing, present = [], 0
+    for key, want in rules["scalars"].items():
+        got = scalars.get(key, (ABSENT, ""))
+        if got[0] == want:
+            present += 1
+        else:
+            missing.append("%s is %s%s" % (key, "not set" if got[0] == ABSENT else json.dumps(got[0]),
+                                           "" if got[0] == ABSENT else " (in %s)" % tilde(got[1])))
+    for key, items in rules["lists"].items():
+        have = set(lists.get(key, []))
+        for it in items:
+            if it in have:
+                present += 1
+            else:
+                missing.append("%s lacks %s" % (key, it))
+    mark = load_quiet(UPDATE_MARK)
+    if mark:
+        level = "lowered"
+    elif not missing:
+        level = "raised"
+    elif present == 0:
+        level = "standard"
+    else:
+        level = "custom"
+    holes = [x for x in (scalars.get("sandbox.excludedCommands", ([], ""))[0] or []) if isinstance(x, str)]
+    _, names = connector_rules()
+    notes = [
+        "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
+        "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
+        "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
+        "The deny list catches common accidents; it is not a guarantee. The sandbox's folder and network limits are the boundary.",
+        "Not covered by denied reads: keys exported in your shell profile reach every command's environment; on macOS the "
+        "Keychain answers through the `security` command (Raised denies its usual forms); `gh auth token` is denied by rule.",
+    ]
+    pending = pending_pushes()
+    return {
+        "level": level,
+        "since": (mark or {}).get("at"),
+        "missing": missing if level in ("custom", "lowered") else [],
+        "excluded_commands": holes,
+        "connectors_asking": names,
+        "pending_pushes": pending,
+        "notes": notes,
+        "restart": "Sandbox changes apply to new sessions; restart open sessions to have them take effect.",
+    }
+
+
+def load_quiet(path):
+    try:
+        return load(path)
+    except (OSError, ValueError):
+        return None
+
+
+def pending_pushes():
+    p = subprocess.run(["git", "-C", ROOT, "rev-list", "--count", "@{u}..HEAD"], capture_output=True, text=True)
+    return int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip().isdigit() else 0
+
+
+# ── raise and lower ─────────────────────────────────────────────────────────────────────────────────
+def set_raised():
+    data = load(SETTINGS)
+    rules = raised()
+    led = load_quiet(LEDGER) or {"added": {"lists": {}, "scalars": {}}}
+    added = led.setdefault("added", {"lists": {}, "scalars": {}})
+    lines = []
+    for key, want in rules["scalars"].items():
+        before = get(data, key, ABSENT)
+        if before != want:
+            added["scalars"].setdefault(key, {"before": before})
+            put(data, key, want)
+            lines.append("+ %s = %s" % (key, json.dumps(want)))
+    for key, items in rules["lists"].items():
+        cur = get(data, key)
+        cur = list(cur) if isinstance(cur, list) else []
+        for it in items:
+            if it not in cur:
+                cur.append(it)
+                rec = added["lists"].setdefault(key, [])
+                if it not in rec:
+                    rec.append(it)
+                lines.append("+ %s: %s" % (key, it))
+        put(data, key, cur)
+    for d in ("~/.aios/spawn-inbox", "~/.aios/bus-payloads"):   # a missing allow-listed path has no effect on Linux
+        os.makedirs(os.path.expanduser(d), exist_ok=True)
+    if lines:
+        write(data)
+    led["at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    led["settings"] = os.path.realpath(SETTINGS)
+    save_json(LEDGER, led)
+    return lines
+
+
+def lowering_plan():
+    data = load(SETTINGS)
+    led = load_quiet(LEDGER)
+    if led and led.get("added"):
+        lists = led["added"].get("lists", {})
+        scalars = led["added"].get("scalars", {})
+        known = True
+    else:                                           # no ledger: only rules Raised would have written
+        rules = raised()
+        lists = {k: [i for i in v if i in (get(data, k) or [])] for k, v in rules["lists"].items()}
+        scalars = {k: {"before": ABSENT} for k, v in rules["scalars"].items() if get(data, k, ABSENT) == v}
+        known = False
+    plan = ["- %s: %s" % (k, i) for k, items in lists.items() for i in items if i in (get(data, k) or [])]
+    plan += ["- %s (back to %s)" % (k, "unset" if s.get("before") == ABSENT else json.dumps(s.get("before")))
+             for k, s in scalars.items()]
+    return data, lists, scalars, plan, known
+
+
+def set_standard(yes):
+    data, lists, scalars, plan, known = lowering_plan()
+    if not yes:
+        print("Lowering to Standard loosens:")
+        print("\n".join(plan) if plan else "  nothing (no rule of the switch is in the settings)")
+        print("Run again with --yes to do it.")
+        sys.exit(3)
+    for key, items in lists.items():
+        cur = get(data, key)
+        if isinstance(cur, list):
+            rest = [x for x in cur if x not in items]
+            put(data, key, rest) if rest else drop(data, key)
+    for key, s in scalars.items():
+        if s.get("before") == ABSENT:
+            drop(data, key)
+        else:
+            put(data, key, s.get("before"))
+    if plan:
+        write(data)
+    if os.path.exists(LEDGER):
+        os.remove(LEDGER)
+    if not known:
+        plan.append("(no ledger was found, so only rules Raised itself writes were removed)")
+    return plan
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--set", choices=("standard", "raised"))
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--update-lower", action="store_true")
+    ap.add_argument("--update-restore", action="store_true")
+    ap.add_argument("--recover", action="store_true")
+    a = ap.parse_args()
+    try:
+        if a.set == "raised":
+            lines = set_raised()
+            print("Raised." if lines else "Already Raised; nothing to add.")
+            print("\n".join(lines))
+            if lines:
+                print(check()["restart"])
+        elif a.set == "standard":
+            plan = set_standard(a.yes)
+            print("Standard. Loosened:" if plan else "Already Standard.")
+            print("\n".join(plan))
+        elif a.update_lower:
+            if check()["level"] != "raised":
+                print("defenses: not Raised; nothing to lower for the update")
+                return
+            if not a.yes:
+                set_standard(False)
+            save_json(UPDATE_MARK, {"from": "raised", "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+            plan = set_standard(True)
+            print("Lowered to Standard for this update; back to Raised when it ends. Loosened:")
+            print("\n".join(plan))
+        elif a.update_restore or a.recover:
+            mark = load_quiet(UPDATE_MARK)
+            if not os.path.exists(UPDATE_MARK):
+                return
+            if a.recover and os.path.isdir(UPDATE_LOCK):
+                age = datetime.datetime.now().timestamp() - os.path.getmtime(UPDATE_LOCK)
+                if age < 1800:
+                    print("defenses: an update holds its lock; Raised returns when it ends")
+                    return
+            set_raised()
+            os.remove(UPDATE_MARK)
+            print("Back to Raised%s." % ("" if a.update_restore else
+                  " (it was lowered for an update at %s that did not finish)" % (mark or {}).get("at", "?")))
+        else:
+            r = check()
+            if a.json:
+                print(json.dumps(r, indent=1))
+            else:
+                print("Defenses: %s%s" % (r["level"], " since %s" % r["since"] if r["since"] else ""))
+                for m in r["missing"]:
+                    print("  differs: " + m)
+                for x in r["excluded_commands"]:
+                    print("  hole: sandbox.excludedCommands runs %s with no limits" % x)
+                if r["pending_pushes"]:
+                    print("  %d vault commit(s) wait for a push from your terminal" % r["pending_pushes"])
+                for n in r["notes"]:
+                    print("  note: " + n)
+    except (OSError, ValueError) as e:
+        sys.exit("defenses: %s (nothing written)" % e)
+
+
+if __name__ == "__main__":
+    main()
