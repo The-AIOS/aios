@@ -19,6 +19,10 @@ import re
 import subprocess
 import sys
 
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 ROOT = os.environ.get("AIOS_ROOT") or os.path.join(os.path.expanduser("~"), "aios")
 VAULT = os.path.join(ROOT, "vault")
 PLACEHOLDER = re.compile(r"\{\{[^{}]{1,80}\}\}")
