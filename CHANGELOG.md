@@ -59,6 +59,20 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-17 — A vault commit pushes from a sandboxed session
+
+`hash: ` · [#586](https://github.com/The-AIOS/aios/issues/586)
+
+> **What you can now do.** Run Claude Code with the Bash sandbox on and still have every vault commit pushed: over HTTPS with one allowlist entry, over SSH with one exclusion that now actually matches.
+
+**`aios-commit` takes `-C <folder>`, and every command calls it as `~/aios/hooks/vault/aios-commit -C ~/aios …`** (#586). The old form began with `cd ~/aios &&`, and Claude Code keeps any call containing a `cd` inside the sandbox, whatever `sandbox.excludedCommands` says, so the exclusion the earlier entries described could never take effect. Called from outside any repo without `-C`, `aios-commit` now uses the repo its own file is in. Inside another repo, that repo still wins.
+
+Measured on Claude Code 2.1.352: an exclusion entry matches a call only as written. `~/aios/hooks/vault/aios-commit *` does not cover the absolute path, and a call with `GIT_AUTHOR_NAME=…` in front of it is never excluded, even by an entry that starts the same way. A sandboxed HTTPS call reaches GitHub once `github.com` is in `sandbox.network.allowedDomains`, and with `gh` as git's credential helper the credentials were readable inside the sandbox. When an SSH push is blocked, `aios-commit` now names the exclusion and the exact call.
+
+**Action required** — check first; do only what applies. Both apply only if you run Claude Code with the Bash sandbox on.
+1. **Only if your vault's remote is HTTPS** (`git -C ~/aios remote get-url origin` starts with `https://`) **and `~/.claude/settings.json` has no `github.com` in `sandbox.network.allowedDomains`:** add it. This keeps pushes inside the sandbox, the narrower choice.
+2. **Only if your vault's remote is SSH** (`git@…` or `ssh://…`) **and a `sandbox.excludedCommands` entry in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` begins with `cd ~/aios &&`:** replace each such entry with `"~/aios/hooks/vault/aios-commit *"`, and name what you changed. An SSH push cannot run inside the sandbox, so this exclusion is the only route; it never matched in its `cd` form.
+
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
 `hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)

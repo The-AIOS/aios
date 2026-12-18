@@ -1352,7 +1352,7 @@ if [ "$(git -C ~/aios config --bool core.fileMode)" = false ]; then
     EXEC+=(--exec "$p")
   done < <(git -C "$HOME/aios/.aios-run/update-check" ls-files -s | awk -F'\t' '$1 ~ /^100755 / {print $2}')
 fi
-cd ~/aios && ~/aios/hooks/vault/aios-commit -m "sync: framework → {short-HEAD} (via /aios:update)" "${EXEC[@]}" -- {the Tier-1 paths applied this run} .aios-update
+~/aios/hooks/vault/aios-commit -C ~/aios -m "sync: framework → {short-HEAD} (via /aios:update)" "${EXEC[@]}" -- {the Tier-1 paths applied this run} .aios-update
 ```
 `EXEC` also repairs scripts an earlier sync already committed as 100644 — a mode-only change, carried in this same framework-sync commit. On macOS/Linux it stays empty: `cp` preserved the mode and git saw it.
 
