@@ -1203,6 +1203,13 @@ jobs:
         # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
         run: bash tests/defenses.test.sh
 
+      - name: setup is complete at the first planned day, and the App's gate does not move
+        # setup-state.py against fixture vaults: personalized computed as the App does (about_me
+        # written, a named primary or an own remote), planned_day only for a /today note that names
+        # its sources, output limited to booleans and a date; plus a guard that the interview still
+        # writes the gate's evidence before the first /today. (#390)
+        run: bash tests/setup-state.test.sh
+
       - name: /aios:update carries an edit across a file canonical moved, only when asked
         # A move left the operator's change at a deleted path or in a backup, where no later
         # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:

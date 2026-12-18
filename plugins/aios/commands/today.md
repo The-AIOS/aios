@@ -365,11 +365,21 @@ To begin: **`spawn onboarding-aios "Walk me through Day 1 — I just installed A
 
 ## Output
 
-Write the plan to `01 - calendar/{YYYY-MM}/{today's date YYYY-MM-DD}.md` using `mcp__obsidian__write_note` with frontmatter `{"tags": ["daily", "plan", "vault"], "created": "{today}"}`.
+Write the plan to `01 - calendar/{YYYY-MM}/{today's date YYYY-MM-DD}.md` using `mcp__obsidian__write_note` with frontmatter `{"tags": ["daily", "plan", "vault"], "created": "{today}", "planned-by": "aios-today"}`. `planned-by` marks a note this command planned (#390); a note written by hand never carries it.
+
+**Name what you read, honestly (#390).** The line right under the title, every day, is one plain paragraph:
+
+`**Read for this plan:** {sources} · not connected: {sources}`
+
+- **{sources}** lists only what this run actually read: each calendar by its **display name** (never its email address or calendar id; a Google primary calendar whose name is an address reads "your calendar"), the task lists, Slack or mail if read, and the vault (projects, yesterday's note, observed context). Use plain words, with no URL, token, id or file path.
+- **not connected:** names each source that USER.md's `## Sources` would use but this run couldn't read, so an empty Calendar section reads as "not connected", never as an empty day. Omit the part when everything was read.
+- **Keep the line plain:** never a list item, never a heading, never inside `## Agents can handle`. The surfaces read plan headings and that section's list items, and a line shaped like either would be misread.
 
 Structure:
 ```
 # {date} — Daily Plan
+
+**Read for this plan:** {calendars by display name, task lists, the vault…} · not connected: {…}
 
 ## Claude's take
 
