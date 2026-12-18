@@ -249,7 +249,7 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
 
 10. **Commit any observed-context you touched via `aios-commit`** (the note block was already committed by `aios-note-append` in step 5). **NEVER `git add -A`** — in a concurrently-written vault it sweeps other sessions' + the human's in-flight files into your commit (scrambled attribution). Commit only the paths you changed:
    ```bash
-   ~/aios/hooks/vault/aios-commit -m "session: {date} {topic}" \
+   ~/aios/hooks/vault/aios-commit -C ~/aios -m "session: {date} {topic}" \
      $([ "${AIOS_CLOSE_SESSION_NO_PUSH:-}" = "1" ] && echo --no-push) -- \
      "vault/00 - notes/context/observed/session-insights.md" {any other files you edited}
    ```

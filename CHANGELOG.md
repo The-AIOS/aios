@@ -59,15 +59,20 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-17 — An update removes the files canonical deleted without stopping for approval
+## 2026-12-17 — An update removes the files canonical deleted without stopping for approval, and a vault commit pushes from a sandboxed session
 
-`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602)
+`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586)
 
-> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer.
+> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer. Call `aios-commit` from any folder with `-C ~/aios`, and with the Bash sandbox on, have vault commits pushed over HTTPS with one allowlist entry.
 
 **The update's deletion step runs in Claude Code again** (#602). Claude Code refuses an `rm` whose target starts with a variable, because an empty variable would point it at the top of the disk, and that refusal can only be approved by a person, never allowed in settings. Step 3's removal of files canonical deleted was written that way, so the step stopped and the files stayed. It and the seven other `rm` lines in `/aios:update` that start with a variable now write `${VAR:?}`, which stops the shell on an empty value instead of running `rm`. A new check in CI keeps every command's `rm` targets in that form.
 
-**No action required.** The next update runs the new step.
+**`aios-commit` takes `-C <folder>`, and every command calls it as `~/aios/hooks/vault/aios-commit -C ~/aios …`**, one command with no `cd` in front (#586). Called from outside any repo without `-C`, it uses the repo its own file is in; inside another repo, that repo still wins. A sandboxed session pushes over HTTPS once `github.com` is in `sandbox.network.allowedDomains`. An SSH remote can't be reached from inside the sandbox, so for SSH, `aios-commit` now names the two routes that work: switch to HTTPS, or push from your own terminal.
+
+**Action required** — check first; do only what applies.
+1. **Only if a `sandbox.excludedCommands` entry** in `~/.claude/settings.json`, `~/aios/.claude/settings.json` or `~/aios/.claude/settings.local.json` **names a file under `~/aios`** (by `~/aios/…` or its absolute path, with or without a `cd ~/aios &&` in front): remove that entry, and name what you removed. Vault scripts run inside the sandbox.
+2. **Only if you run Claude Code with the Bash sandbox on, your vault's remote is HTTPS** (`git -C ~/aios remote get-url origin` starts with `https://`), **and `sandbox.network.allowedDomains` has no `github.com`:** add it.
+3. **Only if you run Claude Code with the Bash sandbox on and your vault's remote is SSH** (`git@…` or `ssh://…`): a sandboxed push can't reach it, so commits made in a sandboxed session wait in `.git/aios-push-pending` until they are pushed from the operator's own terminal (`git -C ~/aios push`). Tell them so once. If they'd rather push from sandboxed sessions, they can move the remote to HTTPS with both of these, then do step 2: `git -C ~/aios remote set-url origin <https URL>` and `git -C ~/aios config aios.vaultRemote <the same URL>`.
 
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
