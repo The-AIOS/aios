@@ -51,6 +51,9 @@ UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
 UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
 UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")      # what sandboxed sessions `uv run` with
 ABSENT = "__absent__"
+# The Raised network line, signed by marketing; the App's card uses sentence 1 as written.
+NET_LINE_1 = "Under Raised, session commands reach no internet host except the update check's."
+NET_LINE_2 = "To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after."
 
 # Connector tools that send, post, share or change access, by the connector they belong to. A server is
 # recognised by its registered name or by the package in its command, so any name an operator chose works.
@@ -131,8 +134,11 @@ def raised(connectors=True):
     return {
         # allowUnsandboxedCommands false: measured under auto mode, a command the sandbox refused was retried
         # outside it and approved with no person asked, writing hooks/. Under Raised a blocked command stops.
+        # strictAllowlist: an unlisted host is refused, never asked. A per-host prompt would make the
+        # network limit advisory, and a host allowed "just to fetch" lets the same session push or send
+        # anywhere that host reaches; under auto mode a classifier may answer the prompt instead.
         "scalars": {"sandbox.enabled": True, "sandbox.autoAllowBashIfSandboxed": True,
-                    "sandbox.allowUnsandboxedCommands": False},
+                    "sandbox.allowUnsandboxedCommands": False, "sandbox.network.strictAllowlist": True},
         "lists": {
             "sandbox.filesystem.allowWrite": ["~/.aios/spawn-inbox", "~/.aios/bus-payloads"],
             # Static, read-only file host: the daily check reads the framework's released version
@@ -228,7 +234,7 @@ def effective(rules=None):
             v = get(d, key)
             if isinstance(v, list):
                 lists.setdefault(key, []).extend(x for x in v if isinstance(x, str))
-        for key in list(rules["scalars"]) + ["sandbox.excludedCommands"]:
+        for key in list(rules["scalars"]) + ["sandbox.excludedCommands", "sandbox.network.allowedDomains"]:
             v = get(d, key, ABSENT)
             if v is not ABSENT and v != ABSENT:
                 scalars[key] = (v, path)               # the later scope wins for a single value
@@ -263,10 +269,14 @@ def check():
     else:
         level = "custom"
     holes = [x for x in (scalars.get("sandbox.excludedCommands", ([], ""))[0] or []) if isinstance(x, str)]
+    own_hosts = set(rules["lists"].get("sandbox.network.allowedDomains", []))
+    extra_hosts = sorted({x for x in lists.get("sandbox.network.allowedDomains", []) if x not in own_hosts})
     _, names = connector_rules()
     notes = [
         "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
+        # The wording is signed by marketing and shared with the App's card; use it as written.
+        "%s %s" % (NET_LINE_1, NET_LINE_2),
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
         "The daily update check reads the framework's released version from raw.githubusercontent.com; a mounted "
         "company's private repo can't be checked from a sandboxed session, so run /aios:update with you here.",
@@ -282,6 +292,7 @@ def check():
         "since": (mark or {}).get("at"),
         "missing": missing if level in ("custom", "lowered") else [],
         "excluded_commands": holes,
+        "extra_hosts": extra_hosts,
         "connectors_asking": names,
         "pending_pushes": pending,
         "notes": notes,
@@ -460,6 +471,7 @@ def main():
         if a.set == "raised":
             lines = set_raised()
             print("Raised." if lines else "Already Raised; nothing to add.")
+            print("%s %s" % (NET_LINE_1, NET_LINE_2))
             print("\n".join(lines))
             if lines:
                 print(check()["restart"])
@@ -523,6 +535,9 @@ def main():
                     print("  differs: " + m)
                 for x in r["excluded_commands"]:
                     print("  hole: sandbox.excludedCommands runs %s with no limits" % x)
+                for x in r["extra_hosts"]:
+                    print("  hole: sandbox.network.allowedDomains lets session commands reach %s%s" % (
+                        x, " (and push to every repo your git credentials reach)" if "github.com" in x and "githubusercontent" not in x else ""))
                 if r["pending_pushes"]:
                     print("  %d vault commit(s) wait for a push from your terminal" % r["pending_pushes"])
                 for n in r["notes"]:

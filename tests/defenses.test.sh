@@ -29,6 +29,10 @@ OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --chec
 [ "$(js "$S" 'd["sandbox"]["enabled"]')" = True ] && [ "$(js "$S" 'd["sandbox"]["autoAllowBashIfSandboxed"]')" = True ] \
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
 [ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
+[ "$(js "$S" 'd["sandbox"]["network"]["strictAllowlist"]')" = True ] && ok "an unlisted host is refused, never asked (strictAllowlist)" || no "strictAllowlist is not true"
+OUT=$(df --set raised); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after." \
+  && df --check | grep -qF "To build software in a session, lower to Standard (on the App's Defenses card" \
+  && ok "--set raised and --check carry the signed network wording exactly" || no "the network wording differs from the signed text" "$OUT"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
 js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
@@ -116,6 +120,14 @@ import json, sys
 d = json.load(open(sys.argv[1])); d["sandbox"]["excludedCommands"] = ["docker *"]; json.dump(d, open(sys.argv[1], "w"))
 PY
 df --check | grep -q 'hole: sandbox.excludedCommands runs docker' && ok "an excludedCommands entry is reported as a hole" || no "an excluded command was not reported"
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["network"]["allowedDomains"] += ["github.com", "registry.npmjs.org"]; json.dump(d, open(sys.argv[1], "w"))
+PY
+OUT=$(df --check); printf '%s' "$OUT" | grep -q 'hole: sandbox.network.allowedDomains lets session commands reach github.com (and push' \
+  && printf '%s' "$OUT" | grep -q 'reach registry.npmjs.org$' && ! printf '%s' "$OUT" | grep -q 'reach raw.githubusercontent.com' \
+  && ok "an allowed host beyond Raised's own is a hole, github.com named for what it opens; Raised's own host is not" || no "extra hosts not reported" "$OUT"
+df --check --json | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["extra_hosts"]==["github.com","registry.npmjs.org"] else 1)' && ok "--check --json lists the extra hosts for the App" || no "extra_hosts missing from the JSON"
 # 10. A linked settings file stays a link; a linked AIOS folder is protected under both spellings.
 fresh; mkdir -p "$T/real"; printf '{}' > "$T/real/settings.json"; ln -s "$T/real/settings.json" "$S"
 df --set raised >/dev/null; [ -L "$S" ] && grep -q denyWrite "$T/real/settings.json" && ok "a linked settings.json stays a link; its target holds the rules" || no "the link was replaced"
