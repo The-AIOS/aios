@@ -43,6 +43,7 @@ python3 ~/aios/hooks/install/defenses.py --set raised
 Read the operator the `+` lines in groups, not one by one: the sandbox, the protected folders, the hidden credential files, the connectors that will ask, and the blocked accidents. **Then say that open sessions keep the old settings until they restart**, and offer to restart them; never restart them silently.
 
 What changes day to day under Raised:
+- **No internet from session commands**, except the update check's own host. Raised is for notes, mail and connectors. To build software in a session (installing packages, fetching code), lower to Standard (on the App's card, with `!` or in your terminal) and raise it after.
 - **Vault commits** wait for a push from their own terminal (`git -C ~/aios push`). `/today` and `--check` show when commits are waiting.
 - **The daily update check** reads the framework's released version instead of GitHub. A mounted company's private repo can't be checked from a sandboxed session.
 - **`/aios:update`** asks once to lower to Standard for the update, then comes back to Raised. Unattended, it waits for them.
