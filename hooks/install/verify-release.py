@@ -53,11 +53,14 @@ def out(code, *fields):
 
 
 def signers(text):
-    """Keyring lines that may sign a release: not comments, and limited to namespaces="git"."""
+    """Keyring lines that may sign a release: not comments, limited to namespaces="git", and plain keys:
+    a cert-authority line would accept any certificate that CA signs, so it is never a release key."""
     keep = []
     for line in text.splitlines():
         s = line.strip()
         if not s or s.startswith("#"):
+            continue
+        if re.search(r'(?:^|[\s,])cert-authority(?:[\s,]|$)', s):
             continue
         m = re.search(r'(?:^|[\s,])namespaces="([^"]*)"', s)
         if not m or "git" not in [x.strip() for x in m.group(1).split(",")]:

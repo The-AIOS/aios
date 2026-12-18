@@ -363,7 +363,8 @@ fi
 case "$RC" in
   0) COMMIT=$(printf '%s' "$R" | cut -f3) ;;    # verified: exactly this release
   3) COMMIT="$S" ;;                             # current or none: nothing newer to apply
-  *) COMMIT="" ;;                               # refused: apply nothing
+  *) COMMIT=""                                  # refused, or the verifier itself failed: apply nothing
+     printf '%s' "$R" | grep -q '^refused' || echo "refused	the release verifier failed (exit $RC); nothing was applied" ;;
 esac
 if [ -n "$COMMIT" ]; then
   git -C "$CLONE" checkout -q --detach "$COMMIT" && [ "$(git -C "$CLONE" rev-parse HEAD)" = "$COMMIT" ] \
@@ -373,7 +374,7 @@ fi
 
 - **`verified <tag> <commit>`:** the clone now stands at exactly that release, detached. Every later step reads HEAD, so this run applies that release and nothing else. The report names the tag.
 - **`current` or `none`:** the clone stands at the stored hash, so the run takes the already-current path below and applies nothing newer. Report the line's reason in plain words, for example *"no release key at the version this vault has"*.
-- **`refused`:** **stop. Apply nothing, and leave `hash=` and `synced=` as they are.** Report the line in plain words, plus *"nothing was applied"*. Never fall back to following main.
+- **`refused`, or anything that isn't `verified`, `current` or `none`** (the verifier crashing counts): **stop. Apply nothing, and leave `hash=` and `synced=` as they are.** Report the line in plain words, plus *"nothing was applied"*. Never fall back to following main.
 - A vault whose `hash=` is `initial` can't follow signed releases (there is no version to take a key from), so its first run follows main.
 
 If the SSH clone fails on a non-Windows machine, retry with the HTTPS form (`git@github.com:org/repo` → `https://github.com/org/repo`). Get current HEAD: `git -C "$HOME/aios/.aios-run/update-check" rev-parse HEAD`. If HEAD matches stored hash, **first run Step 2.1's block** (this computer's machine record). If it reports machine steps due (no record, or any file listed), this run is a **machine pass**: the vault already has every file, but this computer has not run that release's steps. Do these, then continue below:

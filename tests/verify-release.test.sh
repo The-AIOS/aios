@@ -74,6 +74,10 @@ echo h > "$W/h"; commit one >/dev/null; stag v0.1.0 k1; clone; run "$S"
 expect "a key past its valid-before does not verify a newer release" 2 refused v0.1.0
 new_upstream; echo i > "$W/i"; S=$(commit no-keyring); echo j > "$W/j"; commit one >/dev/null; stag v0.1.0 k1; clone; run "$S"
 expect "a vault whose version has no keyring applies nothing (follow main until the first key)" 3 none "no release key"
+# 12b. A cert-authority line is never a release key (it would accept any cert that CA signs).
+new_upstream; ring "$W/.github/release-keys/allowed_signers" "releases@the-aios cert-authority,namespaces=\"git\" $(pub k1)"; S=$(commit keyring)
+echo l > "$W/l"; commit one >/dev/null; stag v0.1.0 k1; clone; run "$S"
+expect "a cert-authority keyring line is not a release key" 3 none "no release key"
 # 13. A lightweight tag is never a release.
 new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K1"; S=$(commit keyring); echo k > "$W/k"; commit one >/dev/null
 git -C "$W" tag v0.1.0; git -C "$W" push -q origin refs/tags/v0.1.0 2>/dev/null; clone; run "$S"
@@ -97,6 +101,7 @@ mutant "without the tag-name check a renamed tag gets through" 'if tagline != na
 # The spec uses it the way the design says.
 U="$ROOT/plugins/aios/commands/update.md"
 grep -q 'python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE"' "$U" && ok "update.md runs the installed verifier, not the clone's copy" || no "update.md does not run the installed verifier"
+grep -q 'the release verifier failed (exit $RC)' "$U" && ok "update.md treats a crashed verifier as refused" || no "a crashed verifier is not treated as refused"
 grep -q 'git -C "$CLONE" checkout -q --detach "$COMMIT"' "$U" && ok "update.md applies exactly the verified commit, detached" || no "update.md does not detach to the verified commit"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
