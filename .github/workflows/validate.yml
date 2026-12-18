@@ -2175,6 +2175,13 @@ jobs:
         # local/export (which hide the failure); its own test proves it refuses each form. (#509)
         run: python3 tests/lint-mktemp-guard.py && bash tests/lint-mktemp-guard.test.sh
 
+      - name: every rm target in a command spec that starts with a variable is guarded
+        # Claude Code refuses an rm whose target starts with a variable ("$V/$f" is "/..." when
+        # V is empty), and that refusal needs a person, so an unattended update skipped the step.
+        # ${V:?} stops the shell on an empty value and is accepted. Its own test proves the
+        # lint refuses each form. (#602)
+        run: python3 tests/lint-rm-variable-target.py && bash tests/lint-rm-variable-target.test.sh
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.

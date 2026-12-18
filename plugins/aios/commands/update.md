@@ -326,7 +326,7 @@ mkdir -p "$HOME/aios/.aios-run" || { echo "FATAL: cannot create $HOME/aios/.aios
 if ! { mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/owner" ) 2>/dev/null; }; then
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null)" ] \
      && mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null; then
-    rm -rf "$CLONE" "$LOCK.stale.$$"
+    rm -rf "${CLONE:?}" "${LOCK:?}.stale.$$"
     { mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/owner" ) 2>/dev/null; } || { echo "FATAL: reclaimed a stale $LOCK but another run took it first — rerun when it finishes; do NOT run Step 7's cleanup." >&2; exit 1; }
     echo "note: reclaimed a stale $LOCK (older than 30 min — a previous /aios:update most likely crashed)." >&2
   else
@@ -337,7 +337,7 @@ fi
 # Every step of the clone must succeed, and the clone must be canonical's, before anything reads it:
 # a step that failed and went on would leave whatever was at $CLONE to be read as canonical.
 ( set -e
-  rm -rf "$CLONE"
+  rm -rf "${CLONE:?}"
   git clone --single-branch "$clone_url" "$CLONE" 2>&1
   # The URL as stored, not `remote get-url`: that expands url.*.insteadOf, so an operator who forces
   # SSH for https://github.com/ would read back git@github.com:… and fail this check on every run.
@@ -639,7 +639,7 @@ SPEC_F="plugins/aios/commands/update.md"; P="$HOME/aios/.aios-run"
 if grep -xF "$SPEC_F" "$SR" >/dev/null && [ -f "$HOME/aios/$SPEC_F" ] && [ -f "$HOME/aios/.aios-run/update-check/$SPEC_F" ]; then
   LC_ALL=C tr -d '\r' < "$HOME/aios/$SPEC_F" > "$P/.u-vault" && LC_ALL=C tr -d '\r' < "$HOME/aios/.aios-run/update-check/$SPEC_F" > "$P/.u-clone" \
     && cmp -s "$P/.u-vault" "$P/.u-clone" && { grep -vxF "$SPEC_F" "$SR" > "$SR.tmp"; mv "$SR.tmp" "$SR"; echo "update.md: already this update's (Step 2.5 applied it), so not held"; }
-  rm -f "$P/.u-vault" "$P/.u-clone"
+  rm -f "${P:?}/.u-vault" "${P:?}/.u-clone"
 fi
 [ -n "$WHY" ] && echo "held by the fixed list: $WHY"
 cat "$SR"
@@ -813,7 +813,7 @@ For each changed Tier 1 file (skipping held ones):
      { cat "$CLONE/.gitignore"
        [ -n "$ops" ] && printf '\n%s\n%s\n' "$note" "$ops"
      } > "$HOME/aios/.gitignore.new" && mv "$HOME/aios/.gitignore.new" "$HOME/aios/.gitignore"
-     rm -f "$T/aios-gi-base" "$T/aios-gi-local"
+     rm -f "${T:?}/aios-gi-base" "${T:?}/aios-gi-local"
      # Report: old .gitignore backed up to vault/04 - backups/…, and say WHICH carry path ran.
    fi
    ```
@@ -829,7 +829,7 @@ For each changed Tier 1 file (skipping held ones):
    P="$HOME/aios/.aios-run"; mkdir -p "$P"
    SCR=(); printf 'x\r\n' > "$P/.scr-a"; printf 'x\n' > "$P/.scr-b"
    diff -q --strip-trailing-cr "$P/.scr-a" "$P/.scr-b" >/dev/null 2>&1 && SCR=(--strip-trailing-cr)
-   rm -f "$P/.scr-a" "$P/.scr-b"
+   rm -f "${P:?}/.scr-a" "${P:?}/.scr-b"
    if [ ! -f "$V/$F" ]; then cp "$CLONE/$F" "$V/$F"                      # first sync — just take it
    elif diff -q "${SCR[@]}" "$V/$F" "$CLONE/$F" >/dev/null 2>&1; then :  # identical — nothing to do
    else
@@ -849,7 +849,7 @@ For each changed Tier 1 file (skipping held ones):
        echo "mcps/_index.md diverged — KEPT YOUR VERSION. Canonical's changes, for you to fold in by hand:"
        diff "${SCR[@]}" "$V/$F" "$CLONE/$F" | sed 's/^/    /'
      fi
-     rm -f "$P/.idx-base"
+     rm -f "${P:?}/.idx-base"
    fi
    ```
 
@@ -900,7 +900,7 @@ For each changed Tier 1 file (skipping held ones):
      grep -qxF "$f" "$HOME/aios/.aios-run/update-keep" 2>/dev/null && { echo "kept	$f"; continue; }   # still run by a job (above)
      LOCAL=$(h_file "$V/$f") || LOCAL=""; BASE=$(h_git "$S:$f") || BASE=""
      if [ -n "$BASE" ] && [ "$LOCAL" = "$BASE" ]; then
-       rm -f "$V/$f" && echo "removed	$f"      # canonical's own file, never edited — take the deletion
+       rm -f "${V:?}/${f:?}" && echo "removed	$f"      # canonical's own file, never edited — take the deletion
      else
        echo "yours	$f"                        # edited, or no baseline to prove otherwise — keep, ask once
      fi
@@ -1028,7 +1028,7 @@ P="$HOME/aios/.aios-run"; mkdir -p "$P"
 printf 'x\r\n' > "$P/.scr-crlf"; printf 'x\n' > "$P/.scr-lf"
 diff -q --strip-trailing-cr "$P/.scr-crlf" "$P/.scr-lf" >/dev/null 2>&1 \
   && SCR=(--strip-trailing-cr)
-rm -f "$P/.scr-crlf" "$P/.scr-lf"
+rm -f "${P:?}/.scr-crlf" "${P:?}/.scr-lf"
 # A diff without the flag predates CRLF checkouts being a concern, so on such a
 # platform the unnormalized compare IS the correct one and the run proceeds.
 # The one combination that cannot be true is Windows AND no flag — say so

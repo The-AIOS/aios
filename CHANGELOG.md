@@ -59,11 +59,13 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-17 — A vault commit pushes from a sandboxed session
+## 2026-12-17 — An update removes the files canonical deleted without stopping for approval, and a vault commit pushes from a sandboxed session
 
-`hash: ` · [#586](https://github.com/The-AIOS/aios/issues/586)
+`hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586)
 
-> **What you can now do.** Run Claude Code with the Bash sandbox on and still have every vault commit pushed: over HTTPS with one allowlist entry, over SSH with one exclusion that now actually matches.
+> **What you can now do.** Run `/aios:update`, attended or from a routine, past a release that deletes framework files: the files you never edited are removed in the same run, with no approval prompt to answer. Run Claude Code with the Bash sandbox on and still have every vault commit pushed: over HTTPS with one allowlist entry, over SSH with one exclusion that now actually matches.
+
+**The update's deletion step runs in Claude Code again** (#602). Claude Code refuses an `rm` whose target starts with a variable, because an empty variable would point it at the top of the disk, and that refusal can only be approved by a person, never allowed in settings. Step 3's removal of files canonical deleted was written that way, so the step stopped and the files stayed. It and the seven other `rm` lines in `/aios:update` that start with a variable now write `${VAR:?}`, which stops the shell on an empty value instead of running `rm`. A new check in CI keeps every command's `rm` targets in that form.
 
 **`aios-commit` takes `-C <folder>`, and every command calls it as `~/aios/hooks/vault/aios-commit -C ~/aios …`** (#586). The old form began with `cd ~/aios &&`, and Claude Code keeps any call containing a `cd` inside the sandbox, whatever `sandbox.excludedCommands` says, so the exclusion the earlier entries described could never take effect. Called from outside any repo without `-C`, `aios-commit` now uses the repo its own file is in. Inside another repo, that repo still wins.
 
