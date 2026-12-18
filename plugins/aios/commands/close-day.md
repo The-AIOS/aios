@@ -116,7 +116,7 @@ Apply the result from step 1's dead-letter check:
 
 ## Aios-update freshness rendering
 
-Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced / access-denied / unreachable / no-config):
+Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced / NEWER-RELEASE / synced-by-version / blocked / access-denied / unreachable / no-config):
 
 - **`TESTING <branch>`** → one line in the `## Close of Day` block: *"Framework: testing `{branch}`, ahead of main — not an update to take."* Never offer `/aios:update` for it.
 
@@ -124,6 +124,9 @@ Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced /
 - **`BEHIND`** → surface as a callout at the top of the `## Close of Day` block, before the verdict line: `> 🆕 **Aios-update pending** — local hash `{h}`, upstream `{r}`. Run `/aios:update` before the secondary machine's overnight queue (or first thing tomorrow morning) so fresh commands/templates land in her shift.` This is consequential at close-day specifically because that queue is generated FROM your local state — stale local = stale handoff.
   **When the line carries `machine=`**, the vault is current and this computer has not run that release's own steps (its settings, shell wrappers, plugin cache; `machine=none` means it has no record of them). Say so instead: `> 🆕 **This computer's update steps are pending** — your vault is on `{h}`, but this computer has not run that release's setup steps. Run `/aios:update` here.`
 - **`access-denied`** → callout at the top of the `## Close of Day` block, before the verdict line: `> 🔐 **Framework check refused** — {why}. This machine cannot pull updates until its key or the account's access to the repo is restored.` A task, not a soft mention — it does not fix itself overnight.
+- **`NEWER-RELEASE (local=… remote=…)`** → one line in the `## Close of Day` block: *"AIOS {remote} is out (you have {local}); `/aios:update` with you here takes it (Raised is lowered for the update and comes back after)."*
+- **`synced-by-version (…)`** → silent, as `synced`.
+- **`blocked (why)`** → one line: *"Update check blocked here ({why}), likely the defenses' Raised level; `/aios:update` with you here checks."* Never render it as offline.
 - **`unreachable`** → soft mention near the Observed section: *"aios-update check unreachable at close (offline — fine for now; /today will retry tomorrow)."* Don't escalate.
 - **`no-config`** → silent (no Organization configured = single-vault user, nothing to sync).
 

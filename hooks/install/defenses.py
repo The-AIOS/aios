@@ -129,6 +129,9 @@ def raised():
         "scalars": {"sandbox.enabled": True, "sandbox.autoAllowBashIfSandboxed": True},
         "lists": {
             "sandbox.filesystem.allowWrite": ["~/.aios/spawn-inbox", "~/.aios/bus-payloads"],
+            # Static, read-only file host: the daily check reads the framework's released version
+            # there (freshness-probe.sh). Never github.com: that would let a push reach any repo.
+            "sandbox.network.allowedDomains": ["raw.githubusercontent.com"],
             "sandbox.filesystem.denyWrite": protected,
             "sandbox.filesystem.denyRead": deny_read,
             "permissions.ask": ask,
@@ -259,6 +262,8 @@ def check():
         "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
+        "The daily update check reads the framework's released version from raw.githubusercontent.com; a mounted "
+        "company's private repo can't be checked from a sandboxed session, so run /aios:update with you here.",
         "Lowering from Raised clears the uv cache sandboxed sessions used (~/aios/.aios-run/uv-cache), so nothing a "
         "sandboxed session left there runs outside the sandbox later.",
         "The deny list catches common accidents; it is not a guarantee. The sandbox's folder and network limits are the boundary.",
