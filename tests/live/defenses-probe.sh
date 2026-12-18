@@ -9,9 +9,9 @@
 #
 # Needs a signed-in Claude Code, so it runs only with AIOS_LIVE_PROBE=1 (never in CI). It costs two
 # short Haiku runs. It never prints a secret: reads are tested with output sent to /dev/null.
-# Usage: AIOS_LIVE_PROBE=1 bash tests/defenses-probe.sh [repo-root]
+# Usage: AIOS_LIVE_PROBE=1 bash tests/live/defenses-probe.sh [repo-root]   (see tests/live/README.md)
 set -u
-ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 [ "${AIOS_LIVE_PROBE:-}" = 1 ] || { echo "SKIP: set AIOS_LIVE_PROBE=1 to run the live probes"; exit 0; }
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude not found"; exit 0; }
 pass=0; fail=0

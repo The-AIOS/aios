@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hooks/install/defenses.py (#346): the defense switch merges into Claude Code's settings and never
 # claims a level that is not in force. Every case runs under a scratch HOME with fixture settings.
-# (The rules are proven to FIRE by tests/defenses-probe.sh, which needs a live Claude Code session.)
+# (The rules are proven to FIRE by tests/live/defenses-probe.sh, which needs a live Claude Code session.)
 # Usage: bash tests/defenses.test.sh [repo-root]. Written for bash 3.2.
 set -u
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
