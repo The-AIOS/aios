@@ -501,7 +501,8 @@ def main():
             if a.json:
                 print(json.dumps(r, indent=1))
             else:
-                print("Defenses: %s%s" % (r["level"], " since %s" % r["since"] if r["since"] else ""))
+                print("Defenses: %s%s" % ("lowered for an update" if r["level"] == "lowered" else r["level"],
+                                          " since %s" % r["since"] if r["since"] else ""))
                 for m in r["missing"]:
                     print("  differs: " + m)
                 for x in r["excluded_commands"]:

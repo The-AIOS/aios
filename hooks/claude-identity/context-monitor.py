@@ -657,8 +657,11 @@ def get_defenses_display():
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         level = mod.quick_level()
+        since = (mod.load_quiet(mod.UPDATE_MARK) or {}).get("at", "") if level == "lowered" else ""
     except Exception:
         return ""
+    if level == "lowered":
+        return " \033[93m⚠ lowered for an update%s\033[0m" % (" since " + since if since else "")
     return {"raised": " \033[92m🛡 raised\033[0m", "custom": " \033[93m🛡 custom\033[0m",
             "lowered": " \033[93m⚠ lowered for an update\033[0m"}.get(level, "")
 
