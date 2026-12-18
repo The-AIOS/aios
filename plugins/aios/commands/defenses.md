@@ -57,7 +57,7 @@ First show what would be loosened. This command writes nothing:
 python3 ~/aios/hooks/install/defenses.py --set standard
 ```
 
-Read the list back. **Under Raised, lowering is the operator's own action.** This session runs in the sandbox, which can't write the settings and can't step outside, so it can't lower its own defenses. Say: *"To lower to Standard, which removes {list}, type this in the prompt, with the `!` in front, or run it in your terminal:* `! python3 ~/aios/hooks/install/defenses.py --set standard --yes`*. Sessions started after that run at Standard."* Never try to run it yourself under Raised.
+Read the list back. **Under Raised, lowering is the operator's own action.** This session runs in the sandbox, which can't write the settings and can't step outside, so it can't lower its own defenses. Say: *"To lower to Standard, which removes {list}, type this in the prompt, with the `!` in front, or run it in your terminal:* `! python3 ~/aios/hooks/install/defenses.py --set standard --yes` *(or use the defenses control in the AIOS App's sidebar). Sessions started after that run at Standard."* Never try to run it yourself under Raised.
 
 At **custom** (the sandbox isn't fully on), you may run it on the operator's explicit yes:
 
@@ -72,4 +72,4 @@ Standard removes exactly what Raised added, and the operator's own rules stay. L
 - **The ledger** (`~/.claude/aios-defenses.json`) records what Raised added. It lives outside the vault, and under Raised editing it asks first.
 - Under Raised, running `--set` from a session asks first, so a session can't change the level quietly.
 - `/aios:update` uses `--update-lower`, `--update-restore` and `--recover` itself. They aren't for running by hand.
-- **Under Raised, only the operator can lower the level** (the `!` command above, or their terminal). The script writes `~/.claude/settings.json`, which a sandboxed command can't write, and Raised allows no retry outside the sandbox. That is the point: a session can't lower its own defenses.
+- **Under Raised, only the operator can lower the level:** the `!` command above, their terminal, or the App's sidebar. The script writes `~/.claude/settings.json`, which a sandboxed command can't write, and Raised allows no retry outside the sandbox. That is the point: a session can't lower its own defenses.
