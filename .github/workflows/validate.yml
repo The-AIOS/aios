@@ -1197,6 +1197,12 @@ jobs:
         # produces the downgrade on the same inputs.
         run: bash tests/update-local-ahead.test.sh
 
+      - name: the defense switch merges into Claude Code's settings and never claims a level not in force
+        # defenses.py under a scratch HOME: Standard, Raised, custom on a missing rule or a project
+        # override, the operator's own rules kept, a lost ledger, the update's lower/restore/recover, the
+        # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
+        run: bash tests/defenses.test.sh
+
       - name: /aios:update carries an edit across a file canonical moved, only when asked
         # A move left the operator's change at a deleted path or in a backup, where no later
         # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:

@@ -285,6 +285,45 @@ at={date}
 
 ## Steps
 
+### 0.5. When the defenses are Raised (#346): lowered for the update, back after, never unattended
+
+Raised protects exactly the folders an update replaces (`hooks/`, `mcps/`, `plugins/`, `.claude/`), and keeps a sandboxed command off GitHub. So under Raised an update runs only with someone present, lowered to Standard for its own steps, and back to Raised however it ends.
+
+```bash
+python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["level"])' 2>/dev/null || echo standard
+```
+
+- **`standard` or `custom`:** go on to Step 1 as usual.
+- **`lowered`:** an earlier update lowered the level and didn't finish. Run `python3 ~/aios/hooks/install/defenses.py --recover` first, say what it printed, then treat the run as `raised`.
+- **`raised`, nobody present** (the same test as Step 6.9): **hold the whole update.** Apply nothing, change nothing, and leave `hash=` where it is. Report: *"An update is waiting, and your defenses are Raised, so it waits for you: security fixes too. Run `/aios:update` with you here."* Then stop.
+- **`raised`, someone present:** show what lowering loosens, and ask **once**. This command only prints:
+
+  ```bash
+  python3 ~/aios/hooks/install/defenses.py --update-lower
+  ```
+
+  Ask: *"Your defenses are Raised, and they protect the files this update replaces. Lower to Standard for this update, and back to Raised when it ends? These rules come off until then: {list}. [yes/no]"*.
+  - **No:** stop, nothing applied, `hash=` unchanged.
+  - **Yes:**
+
+    ```bash
+    python3 ~/aios/hooks/install/defenses.py --update-lower --yes
+    ```
+
+    It records that the update lowered the level, then lowers it. `--check` and the badge read *"lowered for an update"* until Raised is back.
+
+  **While lowered, run only this update's own steps.** No other task rides the window.
+  - If the sandbox still refuses a step (a clone or `ls-remote` to GitHub: open sessions keep the sandbox on until they restart), run **that** step outside the sandbox. It is the one retry the person approves.
+- **Back to Raised on every way out:** at the end of Step 7, and also when any step fails, is refused, or the person stops the update:
+
+  ```bash
+  python3 ~/aios/hooks/install/defenses.py --update-restore
+  ```
+
+  The defenses script writes `~/.claude/settings.json`, which a sandboxed command can't write, so Claude Code asks to run it outside the sandbox: say why when it asks.
+
+  Say it in the report: *"Defenses back to Raised."* If the session dies before this line runs, the next session's `/today` re-raises from the ledger and says so (`--recover`).
+
 ### 1. Clone and check for changes
 
 ```bash
@@ -1510,6 +1549,8 @@ On the answer:
 **Never star anything without an explicit yes.** GitHub's Acceptable Use Policies §4 name *"automated starring"* verbatim as rank abuse, enforced at org level. Beyond the policy: a star is a public act on the operator's profile, and an agent taking an unmandated public action in a user's name is precisely the failure this whole framework argues against. There is nothing to gain by removing the keystroke — the keystroke is the only thing that makes the star worth having.
 
 ### 7. Advance tracker (only on a clean, fully-applied run) and clean up
+
+**If Step 0.5 lowered the defenses for this update, the last thing this step does, whatever the outcome above, is `python3 ~/aios/hooks/install/defenses.py --update-restore`, and the report says *"Defenses back to Raised."*** A failed or stopped run does the same before it reports.
 
 **Delete any `ref=` line on this run regardless of the outcome below** — the run synced the default branch, so the vault is no longer testing another one (§ Tracker file). **Only write `hash=` to the new HEAD if ALL are true**: (a) every Step-3 apply + Step-4 auto-exec succeeded, (b) the Step-6.5 reconcile came back clean (no remaining framework drift), and (c) **nothing is held**: `~/aios/.aios-run/update-held.json` does not exist (Step 2.4 removes it on a Yes once everything is applied, and when nothing that runs by itself changed). The file is the test, not `self-running.py held`, because on the bootstrap run that script is itself held and not installed: a held script is content this vault does not have yet, exactly like a failed apply, so the next run must still see it as new; and (d) **no moved-file edit is waiting**: `~/aios/.aios-run/update-moved.json` does not exist (Step 3.8 removes it once every pair in it is answered; Step 2.6 drops a record or an entry that fails its checks, so a planted record never holds). If either failed, leave `hash=` at its current value and report what's incomplete — a stale hash is recoverable (next run re-pulls); an over-advanced one orphans content (the failure we're guarding against). **`synced={today}` is stamped on any run whose reconcile came back clean, applied or not** (§ Tracker file) — it records that the vault was verified, which is true whether or not upstream had moved. So a failed apply advances neither; a clean no-op advances only `synced=`; a clean applied run advances both.
 

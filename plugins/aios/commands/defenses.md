@@ -70,3 +70,4 @@ Standard removes exactly what Raised added, and the operator's own rules stay. L
 - **The ledger** (`~/.claude/aios-defenses.json`) records what Raised added. It lives outside the vault, and under Raised editing it asks first.
 - Under Raised, running `--set` from a session asks first, so a session can't change the level quietly.
 - `/aios:update` uses `--update-lower`, `--update-restore` and `--recover` itself. They aren't for running by hand.
+- **Under Raised, changing the level runs outside the sandbox.** The script writes `~/.claude/settings.json`, which a sandboxed command can't write, so Claude Code asks the operator to run it outside the sandbox. That prompt is the point: a session can't change the level without the person.
