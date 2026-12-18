@@ -47,6 +47,7 @@ SETTINGS = os.path.join(CLAUDE, "settings.json")
 LEDGER = os.path.join(CLAUDE, "aios-defenses.json")
 UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
 UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
+UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")      # what sandboxed sessions `uv run` with
 ABSENT = "__absent__"
 
 # Connector tools that send, post, share or change access, by the connector they belong to. A server is
@@ -258,6 +259,8 @@ def check():
         "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
+        "Lowering from Raised clears the uv cache sandboxed sessions used (~/aios/.aios-run/uv-cache), so nothing a "
+        "sandboxed session left there runs outside the sandbox later.",
         "The deny list catches common accidents; it is not a guarantee. The sandbox's folder and network limits are the boundary.",
         "Not covered by denied reads: keys exported in your shell profile reach every command's environment; on macOS the "
         "Keychain answers through the `security` command (Raised denies its usual forms); `gh auth token` is denied by rule.",
@@ -360,6 +363,11 @@ def set_standard(yes):
         write(data)
     if os.path.exists(LEDGER):
         os.remove(LEDGER)
+    # Whatever a Raised (sandboxed) session left in the uv cache would run unsandboxed from here on: in
+    # the update's lowered window, in an approved retry outside the sandbox, or at Standard. It rebuilds.
+    if os.path.isdir(UV_CACHE) and os.path.realpath(UV_CACHE).startswith(os.path.realpath(ROOT) + os.sep):
+        shutil.rmtree(UV_CACHE, ignore_errors=True)
+        plan.append("- the uv cache sandboxed sessions used (%s), cleared; it rebuilds on the next run" % tilde(UV_CACHE))
     if not known:
         plan.append("(no ledger was found, so only rules Raised itself writes were removed)")
     return plan

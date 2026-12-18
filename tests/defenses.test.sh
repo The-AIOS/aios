@@ -46,6 +46,13 @@ a, b = (json.load(open(p)) for p in sys.argv[1:3])
 sys.exit(0 if a == b else 1)
 PY
 [ ! -f "$H/.claude/aios-defenses.json" ] && ok "the ledger goes with the rules" || no "the ledger stayed"
+# 2b. Lowering clears the uv cache a sandboxed session could have written (it would run unsandboxed later).
+fresh; df --set raised >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; echo x > "$H/aios/.aios-run/uv-cache/pkg/f"
+OUT=$(df --set standard --yes); [ ! -e "$H/aios/.aios-run/uv-cache" ] && printf '%s' "$OUT" | grep -q 'uv cache' \
+  && ok "lowering to Standard clears the sandboxed sessions' uv cache, and says so" || no "the uv cache survived a lowering" "$OUT"
+df --set raised >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; df --update-lower --yes >/dev/null
+[ ! -e "$H/aios/.aios-run/uv-cache" ] && ok "lowering for an update clears it too" || no "the uv cache survived the update's lowering"
+df --update-restore >/dev/null
 # 3. A hand-deleted rule reads custom and names the rule.
 fresh; df --set raised >/dev/null
 python3 - "$S" <<'PY'
