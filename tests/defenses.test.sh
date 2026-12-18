@@ -13,7 +13,7 @@ echo "defenses"
 T=$(mktemp -d "${TMPDIR:-/tmp}/dfs.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 fresh(){ rm -rf "${T:?}/h"; mkdir -p "$T/h/.claude" "$T/h/aios/.claude" "$T/h/aios/hooks"; H="$T/h"; S="$H/.claude/settings.json"; }
-df(){ HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" "$@"; }
+df(){ HOME="$H" AIOS_ROOT="$H/aios" CLAUDE_CODE_SESSION_ID="${SID:-}" python3 "$DF" "$@"; }   # the session id is the test's, never the caller's
 level(){ df --check --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["level"])'; }
 js(){ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$@"; }
 
@@ -86,6 +86,15 @@ rmdir "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
 [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'started at' && ok "within the hour, recover leaves an update that may continue in a new session" || no "recover re-raised an update still in its hour" "$OUT"
 python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; OUT=$(df --recover)
 [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "an update lowered over an hour ago: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
+# 7b. The lowering is tied to the update's session: alive keeps it, gone re-raises at once (no hour).
+fresh; mkdir -p "$H/.claude/sessions"; printf '{"sessionId":"live-1","pid":%d}' $$ > "$H/.claude/sessions/1.json"
+df --set raised >/dev/null; SID=live-1 df --update-lower --yes >/dev/null
+js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx live-1 && ok "the marker names the session that lowered for the update" || no "the marker does not name its session"
+OUT=$(df --recover); [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'still running' && ok "while the update's session runs, recover leaves it lowered" || no "recover raised a running update" "$OUT"
+SID=next-2 df --update-adopt >/dev/null; js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx next-2 \
+  && ok "a new session continuing the update takes the marker over" || no "adopt did not move the marker"
+OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "the update's session gone: recover re-raises at once, inside the hour" || no "recover waited for a dead session" "$OUT"
+grep -q 'defenses.py"), "--recover"' "$ROOT/hooks/context/floor-at-start.py" && ok "every session start runs --recover (outside the sandbox)" || no "the session start does not recover"
 fresh; OUT=$(df --update-lower --yes); [ "$(level)" = standard ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "an update on Standard lowers nothing and leaves no marker" || no "an update lowered Standard" "$OUT"
 # 8. Connectors are found by their command, whatever name the operator gave them.
 fresh; cat > "$H/.claude.json" <<'EOF'

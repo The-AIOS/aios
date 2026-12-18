@@ -8,6 +8,7 @@ USAGE
   defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
   defenses.py --update-restore          /aios:update only: back to Raised after the update, on every way out
   defenses.py --recover                 a session start or /today: re-raise after an update that died lowered
+  defenses.py --update-adopt            /aios:update only: a new session takes over the update the marker names
   defenses.py --emit                    print the settings Raised would merge into an empty file (tests, IT)
 
 WHAT RAISED WRITES into ~/.claude/settings.json (merged, never replacing an operator's own rules):
@@ -307,6 +308,33 @@ def load_quiet(path):
         return None
 
 
+def session_alive(sid):
+    """True if the Claude Code session with this id is running (its registry entry names a live pid),
+    False if it is not, None when there is no id to check."""
+    if not sid:
+        return None
+    reg = os.path.join(CLAUDE, "sessions")
+    try:
+        names = os.listdir(reg)
+    except OSError:
+        return False
+    for n in names:
+        if not n.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(reg, n), encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if d.get("sessionId") == sid:
+            try:
+                os.kill(int(d.get("pid")), 0)
+                return True
+            except (OSError, TypeError, ValueError):
+                return False
+    return False
+
+
 def pending_pushes():
     p = subprocess.run(["git", "-C", ROOT, "rev-list", "--count", "@{u}..HEAD"], capture_output=True, text=True)
     return int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip().isdigit() else 0
@@ -405,6 +433,7 @@ def main():
     ap.add_argument("--update-restore", action="store_true")
     ap.add_argument("--recover", action="store_true")
     ap.add_argument("--emit", action="store_true")
+    ap.add_argument("--update-adopt", action="store_true")
     a = ap.parse_args()
     try:
         if a.emit:
@@ -431,10 +460,19 @@ def main():
                 return
             if not a.yes:
                 set_standard(False)
-            save_json(UPDATE_MARK, {"from": "raised", "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+            save_json(UPDATE_MARK, {"from": "raised", "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                    "session": os.environ.get("CLAUDE_CODE_SESSION_ID", "")})
             plan = set_standard(True)
             print("Lowered to Standard for this update; back to Raised when it ends. Loosened:")
             print("\n".join(plan))
+        elif a.update_adopt:
+            mark = load_quiet(UPDATE_MARK)
+            if not mark:
+                print("defenses: no update holds the defenses lowered")
+                return
+            mark["session"] = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+            save_json(UPDATE_MARK, mark)
+            print("defenses: this session continues the update; Raised returns when it ends")
         elif a.update_restore or a.recover:
             mark = load_quiet(UPDATE_MARK)
             if not os.path.exists(UPDATE_MARK):
@@ -444,11 +482,16 @@ def main():
                 if age < 1800:
                     print("defenses: an update holds its lock; Raised returns when it ends")
                     return
-            # An update lowered less than an hour ago may be continuing in a new session (open sessions keep
-            # the sandbox until they restart), so it is not yet a dead update.
-            if a.recover and datetime.datetime.now().timestamp() - os.path.getmtime(UPDATE_MARK) < 3600:
-                print("defenses: lowered for an update started at %s; Raised returns when it ends" % (mark or {}).get("at", "?"))
-                return
+            # The marker names the session the update runs in. While it runs, the update is in progress;
+            # once it is gone, the update died, and Raised comes back at once. Only a marker that names
+            # no session waits out an hour first, as a backstop.
+            if a.recover:
+                alive = session_alive((mark or {}).get("session"))
+                young = datetime.datetime.now().timestamp() - os.path.getmtime(UPDATE_MARK) < 3600
+                if alive or (alive is None and young):
+                    print("defenses: lowered for an update started at %s, still running; Raised returns when it ends"
+                          % (mark or {}).get("at", "?"))
+                    return
             set_raised()
             os.remove(UPDATE_MARK)
             print("Back to Raised%s." % ("" if a.update_restore else

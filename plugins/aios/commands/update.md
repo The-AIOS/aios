@@ -294,7 +294,9 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
 ```
 
 - **`standard` or `custom`:** go on to Step 1 as usual.
-- **`lowered`:** an update lowered the level. **Within the hour, with someone present**, this is that update continuing in a new session (see below): go on to Step 1 without asking again. Otherwise it is an update that didn't finish: run `python3 ~/aios/hooks/install/defenses.py --recover` first, say what it printed, then treat the run as `raised`.
+- **`lowered`:** an update lowered the level. Run `python3 ~/aios/hooks/install/defenses.py --recover`.
+  - **It prints "still running", and someone is present:** the update is continuing in this new session (see below). Run `python3 ~/aios/hooks/install/defenses.py --update-adopt` and go on to Step 1 without asking again.
+  - **It prints "Back to Raised":** the update's session is gone, so it didn't finish. Say so, and treat the run as `raised`.
 - **`raised`, nobody present** (the same test as Step 6.9): **hold the whole update.** Apply nothing, change nothing, and leave `hash=` where it is. Report: *"An update is waiting, and your defenses are Raised, so it waits for you: security fixes too. Run `/aios:update` with you here."* Then stop.
 - **`raised`, someone present:** show what lowering loosens, and ask **once**. This command only prints:
 
@@ -313,7 +315,7 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
     It records that the update lowered the level, then lowers it. `--check` and the badge read *"lowered for an update"* until Raised is back.
 
   **While lowered, run only this update's own steps.** No other task rides the window.
-  - **If the sandbox still refuses a step** (a clone or `ls-remote` to GitHub, or a write to a protected folder: under auto mode, an open session keeps the sandbox until it restarts, and Raised allows no retry outside it), stop here and say: *"The defenses are lowered for this update, but this session still runs in the sandbox. Start a new session and run `/aios:update` there; it continues without asking again."* Nothing is re-raised in the meantime: `/today` waits an hour before treating a lowered update as one that died.
+  - **If the sandbox still refuses a step** (a clone or `ls-remote` to GitHub, or a write to a protected folder: under auto mode, an open session keeps the sandbox until it restarts, and Raised allows no retry outside it), stop here and say: *"The defenses are lowered for this update, but this session still runs in the sandbox. Keep this session open, start a new one, and run `/aios:update` there: it continues without asking again."* The lowering is tied to this session: if it closes before the new one takes over, the next session start puts Raised back.
 - **Back to Raised on every way out:** at the end of Step 7, and also when any step fails, is refused, or the person stops the update:
 
   ```bash
