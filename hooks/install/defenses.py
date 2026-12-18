@@ -51,6 +51,9 @@ UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
 UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
 UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")      # what sandboxed sessions `uv run` with
 ABSENT = "__absent__"
+# The Raised network line, signed by marketing; the App's card uses sentence 1 as written.
+NET_LINE_1 = "Under Raised, session commands reach no internet host except the update check's."
+NET_LINE_2 = "To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after."
 
 # Connector tools that send, post, share or change access, by the connector they belong to. A server is
 # recognised by its registered name or by the package in its command, so any name an operator chose works.
@@ -272,9 +275,8 @@ def check():
     notes = [
         "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
-        "Raised is for notes, mail and connectors. Under Raised, session commands reach no internet host except "
-        "the update check's (raw.githubusercontent.com). To build software in a session, lower to Standard (on "
-        "the App's card, with '!' or in your terminal) and raise it after.",
+        # The wording is signed by marketing and shared with the App's card; use it as written.
+        "%s %s" % (NET_LINE_1, NET_LINE_2),
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
         "The daily update check reads the framework's released version from raw.githubusercontent.com; a mounted "
         "company's private repo can't be checked from a sandboxed session, so run /aios:update with you here.",
@@ -469,9 +471,7 @@ def main():
         if a.set == "raised":
             lines = set_raised()
             print("Raised." if lines else "Already Raised; nothing to add.")
-            print("Raised is for notes, mail and connectors: session commands reach no internet host except the "
-                  "update check's. To build software in a session, lower to Standard (on the App's card, with '!' or "
-                  "in your terminal) and raise it after.")
+            print("%s %s" % (NET_LINE_1, NET_LINE_2))
             print("\n".join(lines))
             if lines:
                 print(check()["restart"])

@@ -30,7 +30,9 @@ OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --chec
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
 [ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
 [ "$(js "$S" 'd["sandbox"]["network"]["strictAllowlist"]')" = True ] && ok "an unlisted host is refused, never asked (strictAllowlist)" || no "strictAllowlist is not true"
-df --set raised | grep -q 'lower to Standard (on the App.s card, with .!. or in your terminal)' && ok "--set raised says how to build software (lower, then raise after)" || no "--set raised does not say how to build software"
+OUT=$(df --set raised); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after." \
+  && df --check | grep -qF "To build software in a session, lower to Standard (on the App's Defenses card" \
+  && ok "--set raised and --check carry the signed network wording exactly" || no "the network wording differs from the signed text" "$OUT"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
 js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
