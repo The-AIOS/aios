@@ -65,6 +65,24 @@ grep -q 'Write the plan to `01 - calendar/{YYYY-MM}/{today.s date YYYY-MM-DD}.md
   && ok "/today keeps the note's path and adds planned-by" || no "/today's note path or planned-by changed"
 L=$(grep -n '^\*\*Read for this plan:\*\*' "$TD" | head -1 | cut -d: -f2-)
 [ -n "$L" ] && ok "the sources line is a plain paragraph in the plan's template (not a list item, not a heading)" || no "the sources line is missing or not plain"
+# The App's two placement rules (aios-app, 23:19): in the plan template, the sources line is plain text
+# before the first plan heading, never a list item / never under "## Agents can handle", and never a
+# level-2 heading that starts with a plan word.
+python3 - "$TD" <<'PY' && ok "placement: the sources line is plain text before the plan's headings, never a list item, never under Agents can handle" || no "the sources line could be read as a list item or sit under Agents can handle"
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+i = t.index("# {date} — Daily Plan"); tpl = t[i:i + 4000].split("\n")
+idx = [n for n, l in enumerate(tpl) if "Read for this plan" in l]
+assert len(idx) == 1, idx
+line = tpl[idx[0]]
+assert line.startswith("**Read for this plan:**"), line           # not "- ", "* ", "1. " or "> "
+first_h2 = next(n for n, l in enumerate(tpl) if l.startswith("## "))
+assert idx[0] < first_h2                                          # so it is under no section, Agents can handle included
+PY
+PLAN='Rhythm|Today I ship|Parking lot|Claude.s take|Agents can handle|Recommended next step'
+grep -nE "^## *(Read for this plan|Sources)" "$TD" >/dev/null && no "placement: a sources heading exists" || \
+  { grep -nE "^## " "$TD" | grep -i 'read for this plan' >/dev/null && no "placement: the sources line became a heading" \
+    || ok "placement: the sources line is never a level-2 heading (so never one starting with a plan word: $PLAN)"; }
 grep -q 'never its email address or calendar id' "$TD" && grep -q 'no URL, token, id or file path' "$TD" \
   && ok "/today names calendars by display name, never an address, id, URL or token" || no "the naming rule is missing"
 grep -q 'python3 ~/aios/hooks/context/setup-state.py --json' "$CS" && grep -q 'Never say "set up" before a day is planned' "$CS" \
