@@ -16,7 +16,7 @@ One switch, two levels, enforced by Claude Code's own settings rather than by in
 | Level | What it means for you |
 |---|---|
 | **Standard** | Today's AIOS: Claude Code asks before acting, as it always has. Nothing extra is enforced. |
-| **Raised** | Shell commands run inside Claude Code's sandbox. Commands can't touch your credential files. The code that runs outside the sandbox can't be rewritten from inside it: the AIOS's hooks, connectors, plugins and git hooks. Anything that sends, posts or shares through a connector asks first. A short list of common accidents is blocked. |
+| **Raised** | Shell commands run inside Claude Code's sandbox, and a command the sandbox blocks stops there (you run it yourself if you want it). Commands can't touch your credential files. The code that runs outside the sandbox can't be rewritten from inside it: the AIOS's hooks, connectors, plugins and git hooks. Anything that sends, posts or shares through a connector asks first. A short list of common accidents is blocked. |
 
 The script is `~/aios/hooks/install/defenses.py`. **The level always comes from the live settings, never from a note of what was set.** A level that isn't fully in force reads **custom**, with each difference named.
 

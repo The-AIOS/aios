@@ -28,6 +28,7 @@ cp "$S" "$T/orig.json"
 OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --check: raised" || no "--set raised did not read back as raised" "$OUT"
 [ "$(js "$S" 'd["sandbox"]["enabled"]')" = True ] && [ "$(js "$S" 'd["sandbox"]["autoAllowBashIfSandboxed"]')" = True ] \
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
+[ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
 js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
@@ -82,7 +83,9 @@ df --update-restore >/dev/null; [ "$(level)" = raised ] && [ ! -f "$H/.claude/ai
 df --update-lower --yes >/dev/null; mkdir -p "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
 [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'holds its lock' && ok "recover leaves a running update alone" || no "recover raised during a live update" "$OUT"
 rmdir "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
-[ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "a session that died mid-update: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
+[ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'started at' && ok "within the hour, recover leaves an update that may continue in a new session" || no "recover re-raised an update still in its hour" "$OUT"
+python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; OUT=$(df --recover)
+[ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "an update lowered over an hour ago: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
 fresh; OUT=$(df --update-lower --yes); [ "$(level)" = standard ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "an update on Standard lowers nothing and leaves no marker" || no "an update lowered Standard" "$OUT"
 # 8. Connectors are found by their command, whatever name the operator gave them.
 fresh; cat > "$H/.claude.json" <<'EOF'

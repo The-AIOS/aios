@@ -8,6 +8,7 @@ USAGE
   defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
   defenses.py --update-restore          /aios:update only: back to Raised after the update, on every way out
   defenses.py --recover                 a session start or /today: re-raise after an update that died lowered
+  defenses.py --emit                    print the settings Raised would merge into an empty file (tests, IT)
 
 WHAT RAISED WRITES into ~/.claude/settings.json (merged, never replacing an operator's own rules):
   * the Bash sandbox on, with sandboxed commands allowed without a prompt (ask and deny rules still apply);
@@ -127,7 +128,10 @@ def raised(connectors=True):
         deny += ["Bash(security find-generic-password *)", "Bash(security find-internet-password *)",
                  "Bash(security dump-keychain *)", "Bash(security dump-keychain)"]
     return {
-        "scalars": {"sandbox.enabled": True, "sandbox.autoAllowBashIfSandboxed": True},
+        # allowUnsandboxedCommands false: measured under auto mode, a command the sandbox refused was retried
+        # outside it and approved with no person asked, writing hooks/. Under Raised a blocked command stops.
+        "scalars": {"sandbox.enabled": True, "sandbox.autoAllowBashIfSandboxed": True,
+                    "sandbox.allowUnsandboxedCommands": False},
         "lists": {
             "sandbox.filesystem.allowWrite": ["~/.aios/spawn-inbox", "~/.aios/bus-payloads"],
             # Static, read-only file host: the daily check reads the framework's released version
@@ -223,7 +227,7 @@ def effective(rules=None):
             v = get(d, key)
             if isinstance(v, list):
                 lists.setdefault(key, []).extend(x for x in v if isinstance(x, str))
-        for key in list(rules["scalars"]) + ["sandbox.excludedCommands", "sandbox.allowUnsandboxedCommands"]:
+        for key in list(rules["scalars"]) + ["sandbox.excludedCommands"]:
             v = get(d, key, ABSENT)
             if v is not ABSENT and v != ABSENT:
                 scalars[key] = (v, path)               # the later scope wins for a single value
@@ -400,8 +404,17 @@ def main():
     ap.add_argument("--update-lower", action="store_true")
     ap.add_argument("--update-restore", action="store_true")
     ap.add_argument("--recover", action="store_true")
+    ap.add_argument("--emit", action="store_true")
     a = ap.parse_args()
     try:
+        if a.emit:
+            out, rules = {}, raised()
+            for k, v in rules["scalars"].items():
+                put(out, k, v)
+            for k, v in rules["lists"].items():
+                put(out, k, list(v))
+            print(json.dumps(out, indent=2))
+            return
         if a.set == "raised":
             lines = set_raised()
             print("Raised." if lines else "Already Raised; nothing to add.")
@@ -431,6 +444,11 @@ def main():
                 if age < 1800:
                     print("defenses: an update holds its lock; Raised returns when it ends")
                     return
+            # An update lowered less than an hour ago may be continuing in a new session (open sessions keep
+            # the sandbox until they restart), so it is not yet a dead update.
+            if a.recover and datetime.datetime.now().timestamp() - os.path.getmtime(UPDATE_MARK) < 3600:
+                print("defenses: lowered for an update started at %s; Raised returns when it ends" % (mark or {}).get("at", "?"))
+                return
             set_raised()
             os.remove(UPDATE_MARK)
             print("Back to Raised%s." % ("" if a.update_restore else
