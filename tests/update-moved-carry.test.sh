@@ -11,7 +11,8 @@
 #   * a conflict never puts markers in the vault: canonical's file stays, your copy + patch are saved;
 #   * hold changes no file, saves copy + patch, records each pair; the next run starts from the
 #     record (not from the stub now at the old path) and an answer removes it;
-#   * an unreadable record counts as held; Step 7, /today and /close-day name the record.
+#   * the record is a hint: a planted entry fails per field (base, paths, the move itself, saved)
+#     and is dropped; an unreadable one is removed; Step 7, /today and /close-day name the record.
 # Usage: bash tests/update-moved-carry.test.sh [repo-root]. Written for bash 3.2.
 set -u
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -106,10 +107,40 @@ OUT=$(run_act "$H" no)
 [ ! -e "$V/.aios-run/update-moved.json" ] && ok "an answer (no) removes the record" || no "the record outlived the answer" "$OUT"
 printf '%s\n' "$OUT" | grep -q "^declined	cmd/old.md	cmd/new/old.md	" && ok "no: each pair is reported as not applied, with its saved copy" || no "no: report line missing" "$OUT"
 
-# ── an unreadable record counts as held ──────────────────────────────────────
-H="$T/h3"; S=$(fixture "$H"); V="$H/aios"; printf 'garbage' > "$V/.aios-run/update-moved.json"
-OUT=$(run_find "$H" "$S"); printf '%s\n' "$OUT" | grep -q '^moved-record	unreadable' && ok "2.6 says an unreadable record is unreadable" || no "an unreadable record passed silently" "$OUT"
-OUT=$(run_act "$H" yes); [ "$(cat "$V/.aios-run/update-moved.json")" = garbage ] && ok "3.8 leaves an unreadable record in place (it still holds)" || no "3.8 replaced or removed an unreadable record" "$OUT"
+# ── the record is a hint: each field is checked on read, and a failing one is dropped ──
+# A planted record must never be applied, and never left to hold hash= (it would freeze updates).
+H="$T/h3"; S=$(fixture "$H"); V="$H/aios"; C="$V/.aios-run/update-check"
+BKD="$V/vault/04 - backups/aios-update-2026-01-01"; mkdir -p "$BKD"; lines z > "$BKD/moved__hooks__a.sh"
+OUTSIDE="$T/outside.sh"; lines z > "$OUTSIDE"; ln -s "$OUTSIDE" "$BKD/link.sh"
+FORK=$(git -C "$C" commit-tree -m fork "$(git -C "$C" rev-parse "$S^{tree}")")   # a commit not on the default branch
+plant(){ python3 - "$V/.aios-run/update-moved.json" "$@" <<'PY'
+import json, sys
+f, old, new, base, saved = sys.argv[1:6]
+json.dump({"moved": [{"old": old, "new": new, "base": base, "saved": saved}]}, open(f, "w"))
+PY
+}
+check_refused(){ # <label> ; the planted pair must be refused, not offered, and the record gone
+  OUT=$(run_find "$H" "$S")
+  if printf '%s\n' "$OUT" | grep -q '^moved-record	refused' && [ ! -e "$V/.aios-run/update-moved.json" ] \
+     && ! grep -qx 'x/../../../escape' "$V/.aios-run/update-moves/olds" 2>/dev/null \
+     && ! grep -q 'line 1 of z' "$V/.aios-run/update-moves/"*/ours 2>/dev/null; then ok "$1"; else no "$1" "$OUT"; fi; }
+# Control: the same entry with every field valid is accepted, so each refusal below is its one field.
+plant hooks/a.sh hooks/vault/a.sh "$S" "$BKD/moved__hooks__a.sh"; OUT=$(run_find "$H" "$S")
+! printf '%s\n' "$OUT" | grep -q '^moved-record' && grep -q 'line 1 of z' "$V/.aios-run/update-moves/1/ours" \
+  && ok "CONTROL: a valid record is accepted and its saved copy is used" || no "CONTROL: a valid record was refused" "$OUT"
+plant hooks/a.sh hooks/vault/a.sh "$FORK" "$BKD/moved__hooks__a.sh";            check_refused "a base that is not on the default branch is refused"
+plant hooks/a.sh hooks/vault/a.sh "zz$S" "$BKD/moved__hooks__a.sh";             check_refused "a base that is not a commit id is refused"
+plant x/../../../escape hooks/vault/a.sh "$S" "$BKD/moved__hooks__a.sh";       check_refused "an old path with .. is refused"
+plant hooks/a.sh /etc/aios-planted "$S" "$BKD/moved__hooks__a.sh";             check_refused "an absolute new path is refused"
+plant hooks/a.sh agents/custom/x.md "$S" "$BKD/moved__hooks__a.sh";            check_refused "a path under custom/ is refused"
+plant u/same.md y/conf.md "$S" "$BKD/moved__hooks__a.sh";                      check_refused "a pair git does not show as a move is refused"
+plant hooks/a.sh hooks/vault/a.sh "$S" "$OUTSIDE";                             check_refused "a saved copy outside the backups is refused"
+plant hooks/a.sh hooks/vault/a.sh "$S" "$BKD/link.sh";                         check_refused "a saved copy that is a link out of the backups is refused"
+printf 'garbage' > "$V/.aios-run/update-moved.json"; OUT=$(run_find "$H" "$S")
+printf '%s\n' "$OUT" | grep -q '^moved-record	unreadable' && [ ! -e "$V/.aios-run/update-moved.json" ] \
+  && ok "an unreadable record is reported and removed, so it cannot hold hash=" || no "an unreadable record was kept or passed silently" "$OUT"
+# A good record still works after all that: the live detection is unaffected.
+OUT=$(run_find "$H" "$S"); printf '%s\n' "$OUT" | grep -qx "$(printf 'carry\thooks/a.sh\thooks/vault/a.sh')" && ok "after refusing planted records, the real pair is still found" || no "a refused record hid the real pair" "$OUT"
 
 # ── a mutant without the stub check must fail the copy case ──────────────────
 H="$T/h4"; S=$(fixture "$H")
