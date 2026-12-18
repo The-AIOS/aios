@@ -1197,6 +1197,12 @@ jobs:
         # produces the downgrade on the same inputs.
         run: bash tests/update-local-ahead.test.sh
 
+      - name: an update applies only a release signed by a key the vault already trusts
+        # verify-release.py against fixture upstreams with throwaway SSH keys: a good signature,
+        # unsigned, another key, a release adding its own key, rotation, a renamed tag, a stored hash
+        # off the default branch, namespaces, valid-before, lightweight tags; plus two mutants. (#348)
+        run: bash tests/verify-release.test.sh
+
       - name: /aios:update fails closed when a measurement did not run
         # Hash helpers without shasum, the order-preserving .gitignore carry, the merge that refuses an unreadable canonical, a missing layer dir surfacing as drift — each old shape runs beside the new one.
         run: bash tests/update-measure-fail-closed.test.sh

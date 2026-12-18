@@ -1,0 +1,6 @@
+# AIOS release keys (#348). One line per key that may sign a release tag:
+#   releases@the-aios namespaces="git" ssh-ed25519 AAAA... [comment]
+# valid-after="YYYYMMDD" / valid-before="YYYYMMDD" go beside namespaces= when a key is rotated.
+# /aios:update reads this file at the version a vault already has, never from the release it is
+# checking, so a new key arrives in a release signed by a key already listed here.
+# No key yet: until one is added, every vault follows main.
