@@ -311,7 +311,7 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
 
   `! python3 ~/aios/hooks/install/defenses.py --update-lower --yes`
 
-  *(Or use "Lower for an update" in the AIOS App's defenses card.) Then start a new session and run `/aios:update` there. It continues without asking again, and Raised comes back when it ends. To leave things as they are, do nothing."*
+  *(Or use "Lower for an update…" in the AIOS App's Defenses card, which comes back to Raised by itself the same way. The card's plain "Lower to Standard" stays down until you raise it again.) Then start a new session and run `/aios:update` there. It continues without asking again, and Raised comes back when it ends. To leave things as they are, do nothing."*
 
   Then stop: nothing applied, `hash=` unchanged. **While lowered, run only this update's own steps.** No other task rides the window.
 
