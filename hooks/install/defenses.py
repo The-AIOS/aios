@@ -101,7 +101,7 @@ def connector_rules():
     return rules, names
 
 
-def raised():
+def raised(connectors=True):
     """Every rule Raised writes, as {dotted key: value} for scalars and {dotted key: [items]} for lists."""
     rs = roots()
     protected = [r + "/" + p for r in rs for p in ("hooks", "mcps", "plugins", ".claude", ".git/hooks", ".git/config")]
@@ -118,8 +118,9 @@ def raised():
         ask += ["Edit(%s)" % f, "Write(%s)" % f]
     for r in rs:
         ask.append("Bash(python3 %s/hooks/install/defenses.py --set *)" % r)
-    mcp, _ = connector_rules()
-    ask += mcp
+    if connectors:
+        mcp, _ = connector_rules()
+        ask += mcp
     deny = ["Bash(sh)", "Bash(bash)", "Bash(zsh)", "Bash(rm -rf /)", "Bash(rm -rf /*)", "Bash(rm -rf ~)",
             "Bash(rm -rf ~/*)", "Bash(gh auth token)", "Bash(gh auth token *)"]
     if sys.platform == "darwin":
@@ -210,9 +211,9 @@ def scopes():
     return [SETTINGS, os.path.join(ROOT, ".claude", "settings.json"), os.path.join(ROOT, ".claude", "settings.local.json")]
 
 
-def effective():
+def effective(rules=None):
     lists, scalars = {}, {}
-    rules = raised()
+    rules = rules or raised()
     for path in scopes():
         try:
             d = load(path)
@@ -281,6 +282,18 @@ def check():
         "notes": notes,
         "restart": "Sandbox changes apply to new sessions; restart open sessions to have them take effect.",
     }
+
+
+def quick_level():
+    """The level for the status line: the same rules minus the connector ones, which need ~/.claude.json
+    (large) read on every refresh. --check stays the authority; this only decides the badge."""
+    if os.path.exists(UPDATE_MARK):
+        return "lowered"
+    rules = raised(connectors=False)
+    lists, scalars = effective(rules)
+    want = [scalars.get(k, (ABSENT,))[0] == v for k, v in rules["scalars"].items()]
+    want += [i in set(lists.get(k, [])) for k, items in rules["lists"].items() for i in items]
+    return "raised" if all(want) else ("standard" if not any(want) else "custom")
 
 
 def load_quiet(path):

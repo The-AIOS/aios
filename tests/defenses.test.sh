@@ -105,6 +105,19 @@ df --set raised >/dev/null; [ -L "$S" ] && grep -q denyWrite "$T/real/settings.j
 fresh; mkdir -p "$T/vault"; rm -rf "$H/aios"; ln -s "$T/vault" "$H/aios"; df --set raised >/dev/null
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and any(x.endswith("vault/hooks") and not x.startswith("~/aios") for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
   && ok "a linked AIOS folder is write-denied under both spellings" || no "the real path of a linked AIOS folder is not protected"
+# 10b. The status-line badge: nothing on Standard, the level otherwise, read from the settings.
+CM="$ROOT/hooks/claude-identity/context-monitor.py"
+badge(){ echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" python3 "$CM" 2>/dev/null; }
+fresh; badge | grep -q '🛡' && no "Standard shows a badge" || ok "Standard: no badge"
+df --set raised >/dev/null; badge | grep -q '🛡 raised' && ok "Raised: the status line shows 🛡 raised" || no "no raised badge"
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["filesystem"]["denyWrite"].remove("~/aios/hooks"); json.dump(d, open(sys.argv[1], "w"))
+PY
+badge | grep -q '🛡 custom' && ok "a protected folder dropped by hand: the badge says custom, never raised" || no "the badge claimed raised with a rule missing"
+df --set standard --yes >/dev/null; df --set raised >/dev/null; df --update-lower --yes >/dev/null
+badge | grep -q 'lowered for an update' && ok "during an update the badge says lowered, never raised" || no "no lowered badge during an update"
+df --update-restore >/dev/null
 # 11. Settings that are not valid JSON: nothing written.
 fresh; printf '{broken' > "$S"; OUT=$(df --set raised 2>&1); RC=$?
 [ "$RC" = 1 ] && [ "$(cat "$S")" = '{broken' ] && ok "unreadable settings: exit 1, nothing written" || no "a broken settings file was written over" "rc=$RC $OUT"
