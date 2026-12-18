@@ -546,8 +546,8 @@ OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT='n[1].md' SHIM_CLOBBER_AT='n[1
 rm -rf "$R" "$SHIM"
 
 # ── -C and the own-repo fallback (#586) ──────────────────────────────────────
-# A sandbox excludedCommands entry never matches a call containing `cd`, so the documented call is
-# `~/aios/hooks/vault/aios-commit -C ~/aios …`. Each case runs from a folder that is no repo.
+# The documented call is `~/aios/hooks/vault/aios-commit -C ~/aios …`, one command with no `cd`.
+# Each case runs from a folder that is no repo.
 echo "── aios-commit -C <folder> / outside any repo (#586) ──"
 NR=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
 R=$(newrepo); ( cd "$R"; echo v1>f; git add -A; git commit -qm init; echo v2>f )
