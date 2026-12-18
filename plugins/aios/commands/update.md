@@ -299,31 +299,29 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
   - **It prints "still running", and someone is present:** the update is continuing in this new session (see below). Run `python3 ~/aios/hooks/install/defenses.py --update-adopt` and go on to Step 1 without asking again.
   - **It prints "Back to Raised":** the update's session is gone, so it didn't finish. Say so, and treat the run as `raised`.
 - **`raised`, nobody present** (the same test as Step 6.9): **hold the whole update.** Apply nothing, change nothing, and leave `hash=` where it is. Report: *"An update is waiting, and your defenses are Raised, so it waits for you: security fixes too. Run `/aios:update` with you here."* Then stop.
-- **`raised`, someone present:** show what lowering loosens, and ask **once**. This command only prints:
+- **`raised`, someone present:** show what lowering loosens. This command only prints:
 
   ```bash
   python3 ~/aios/hooks/install/defenses.py --update-lower
   ```
 
-  Ask: *"Your defenses are Raised, and they protect the files this update replaces. Lower to Standard for this update, and back to Raised when it ends? These rules come off until then: {list}. [yes/no]"*.
-  - **No:** stop, nothing applied, `hash=` unchanged.
-  - **Yes:**
+  **Lowering is the operator's own action, never this session's.** Under Raised this session's commands run in the sandbox, which can't write `~/.claude/settings.json` and can't step outside, so a session can't lower its own defenses. That is the point of Raised. Say:
 
-    ```bash
-    python3 ~/aios/hooks/install/defenses.py --update-lower --yes
-    ```
+  *"Your defenses are Raised, and they protect the files this update replaces. To update, lower them for this update yourself. These rules come off until it ends: {list}. Type this in the prompt, with the `!` in front, or run it in your terminal:*
 
-    It records that the update lowered the level, then lowers it. `--check` and the badge read *"lowered for an update"* until Raised is back.
+  `! python3 ~/aios/hooks/install/defenses.py --update-lower --yes`
 
-  **While lowered, run only this update's own steps.** No other task rides the window.
-  - **If the sandbox still refuses a step** (a clone or `ls-remote` to GitHub, or a write to a protected folder: under auto mode, an open session keeps the sandbox until it restarts, and Raised allows no retry outside it), stop here and say: *"The defenses are lowered for this update, but this session still runs in the sandbox. Keep this session open, start a new one, and run `/aios:update` there: it continues without asking again."* The lowering is tied to this session: if it closes before the new one takes over, the next session start puts Raised back.
+  *Then start a new session and run `/aios:update` there. It continues without asking again, and Raised comes back when it ends. To leave things as they are, do nothing."*
+
+  Then stop: nothing applied, `hash=` unchanged. **While lowered, run only this update's own steps.** No other task rides the window.
+
 - **Back to Raised on every way out:** at the end of Step 7, and also when any step fails, is refused, or the person stops the update:
 
   ```bash
   python3 ~/aios/hooks/install/defenses.py --update-restore
   ```
 
-  The defenses script writes `~/.claude/settings.json`, which a sandboxed command can't write, so Claude Code asks to run it outside the sandbox: say why when it asks.
+  The new session started at Standard, so it runs outside the sandbox and can write the settings back.
 
   Say it in the report: *"Defenses back to Raised."* If the session dies before this line runs, the next session's `/today` re-raises from the ledger and says so (`--recover`).
 

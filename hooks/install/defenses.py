@@ -434,7 +434,20 @@ def main():
     ap.add_argument("--recover", action="store_true")
     ap.add_argument("--emit", action="store_true")
     ap.add_argument("--update-adopt", action="store_true")
+    ap.add_argument("--claude-dir", help=argparse.SUPPRESS)   # tests only: a settings folder other than ~/.claude
+    ap.add_argument("--aios-root", help=argparse.SUPPRESS)    # tests only: an AIOS folder other than ~/aios
     a = ap.parse_args()
+    if a.aios_root:
+        global ROOT, UPDATE_LOCK, UV_CACHE
+        ROOT = os.path.abspath(a.aios_root)
+        UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
+        UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")
+    if a.claude_dir:
+        global CLAUDE, SETTINGS, LEDGER, UPDATE_MARK
+        CLAUDE = os.path.abspath(a.claude_dir)
+        SETTINGS = os.path.join(CLAUDE, "settings.json")
+        LEDGER = os.path.join(CLAUDE, "aios-defenses.json")
+        UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
     try:
         if a.emit:
             out, rules = {}, raised()
