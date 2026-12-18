@@ -767,6 +767,11 @@ else
       # governs domains, not the ssh transport. Observed 2026-07-27; it previously fell
       # through to "cause not recognized", which is how it was found.
       echo "aios-commit: PUSH BLOCKED (no network egress) — $(git rev-parse --short HEAD) is committed locally but NOT pushed." >&2
+      if [ -f "$HOME/.claude/aios-defenses.json" ]; then
+        # The defenses' Raised level keeps sandboxed sessions off GitHub on purpose (#346): never
+        # advise allowing it; the push is the operator's, from their own terminal.
+        echo "aios-commit: your defenses are Raised, which keeps sessions off GitHub. Push from your own terminal: git -C \"$(pwd)\" push" >&2
+      else
       echo "aios-commit: this will NOT retry on its own in a sandboxed call. Either allow the git TRANSPORT host in the sandbox network allowlist (e.g. github.com — api.github.com is the REST host and does NOT cover git push), or re-run with network access: git -C \"$(pwd)\" push" >&2
       # An SSH remote cannot get through the sandbox's proxy at all, so name the two routes that
       # work: an HTTPS remote with github.com allowed, or a push from the operator's own terminal (#586).
@@ -774,6 +779,7 @@ else
       case "$(git ls-remote --get-url 2>/dev/null)" in
         git@*|ssh://*) echo "aios-commit: this remote is SSH, which a sandboxed call cannot reach. Either switch the vault's remote to HTTPS and allow github.com in the sandbox network allowlist, or push from your own terminal: git -C \"$(pwd)\" push" >&2 ;;
       esac
+      fi
       ;;
     *"ould not resolve host"*|*"etwork is unreachable"*|*"onnection timed out"*|*"ailed to connect"*)
       echo "aios-commit: push deferred — offline (transient). Retries on the next aios-commit or a manual push." >&2
