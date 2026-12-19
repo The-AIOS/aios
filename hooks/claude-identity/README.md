@@ -420,6 +420,12 @@ None of these should ever be committed — `~/.claude/` and `~/.aios/` are outsi
 **A session stops on "This session belongs to another account" after a swap**
 → The seat moved to an account pair Claude Code has not approved (lesson 10). Every `switch` now approves the pairs between your captured accounts of one organization, so this does not recur inside one organization. A dialog that is already open stays open until answered: pick **Continue, and don't ask again**. A move across organizations still asks, on purpose.
 
+**After a swap a session shows a name ending in "(Branch)" and stops receiving inbox messages**
+→ Someone answered that dialog with **Copy to the new account**. The copy is a new session: new session id, no Remote Control, and a registry name taken from the first message it shows instead of the name it had. The spawn inbox addresses sessions by registry name, so nothing sent to the old name arrives. The watcher reports it once per session (a `BRANCHED SESSION` line in `quota-watch.log` and a notification) with the name the same process had before. Type `/rename <that name>` in its tab, then `/remote-control`.
+
+**You rotate across organizations on purpose and nobody is there to answer the dialog**
+→ `switch` approves moves inside one organization only (lesson 10), so with accounts in different organizations every open session stops on the dialog at its next request after each rotation. If every account is yours and the move is intended, Claude Code has its own switch: `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in the `env` block of `~/.claude/settings.json` turns that one dialog off. It is your decision, not a default: the dialog exists so a conversation does not continue under another organization by accident.
+
 **Keychain prompts every run, even after "Always Allow"**
 → Keychain Access > `Claude Code-credentials` > right-click > Access Control. Ensure the `security` binary is listed, or loosen to "Allow all applications".
 
