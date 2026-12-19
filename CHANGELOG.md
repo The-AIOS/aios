@@ -82,6 +82,16 @@
 4. **A new command, `/aios:defenses`:** if `USER.md` → `## Command personalizations` has no `### /defenses` section, add one after `### /uninstall` reading `No overrides — use default behavior.`, matching the other sections, and change nothing else.
 5. **Start a new Claude session**, last, so the new command, the status-line badge and the updated `/today`, `/close-day` and `/aios:update` load.
 
+## 2026-12-17 — The update finds your scripts' old hook paths however the code writes them
+
+`hash: `
+
+> **What you can now do.** Update a vault whose own scripts build hook paths in code, and be told about each one before the old file goes.
+
+**Paths built from parts are found** (since 0.8.24). Before `/aios:update` deletes an old file, `hooks/install/self-running.py callers` names each script that still runs it. It matched the path only where it was written whole (`hooks/clip`), so a script that wrote `ROOT / "hooks" / "clip"` or `os.path.join(root, "hooks", "clip")` was missed, and stopped working when the file went. Both forms are now named, with the new path.
+
+**Action required** — none.
+
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
 `hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)

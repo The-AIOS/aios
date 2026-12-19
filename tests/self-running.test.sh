@@ -374,6 +374,18 @@ row hooks/clip hooks/media/clip "$V15/hooks/custom/mine.sh (run by $H15/.claude/
 printf '%s\n' "$C15" | grep -q 'team-plan' && no "a commented-out cron line counted: $C15" || ok "a commented-out cron line and an uncalled file are not named"
 printf '%s\n' "$C15" | grep -q 'com.example.newpath' && no "a job on the new path was named: $C15" || ok "a job already on the new path is not named"
 [ "$(printf '%s\n' "$C15" | grep -c '^called')" = 6 ] && ok "exactly the six callers" || no "expected 6 called lines: $C15"
+# The same old path built from its parts in code: pathlib's `/` and os.path.join, on one line or two.
+# A script on the new folder must not be named.
+printf 'from pathlib import Path\nR = Path.home() / "aios"\nCLIP = R / "hooks" / "clip"\n' > "$V15/hooks/custom/pathlib_old.py"
+printf 'import os\nP = os.path.join(os.path.expanduser("~/aios"), "hooks",\n                 "list-agents.py")\n' > "$V15/hooks/custom/join_old.py"
+printf 'from pathlib import Path\nR = Path.home() / "aios"\nCLIP = R / "hooks" / "media" / "clip"\nW = R / "hooks" / "whoami-mine"\n' > "$V15/hooks/custom/pathlib_new.py"
+cp "$H15/.claude/settings.json" "$T/settings15"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"python3 ~/aios/hooks/custom/pathlib_old.py"},{"type":"command","command":"python3 ~/aios/hooks/custom/join_old.py"},{"type":"command","command":"python3 ~/aios/hooks/custom/pathlib_new.py"}]}]}}\n' > "$H15/.claude/settings.json"
+J15=$(HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" 2>&1)
+printf '%s\n' "$J15" | grep -q "^called.hooks/clip.hooks/media/clip.$V15/hooks/custom/pathlib_old.py " && ok "a path built with pathlib's / is named" || no "a pathlib path was missed: $J15"
+printf '%s\n' "$J15" | grep -q "^called.hooks/list-agents.py.hooks/agents/list-agents.py.$V15/hooks/custom/join_old.py " && ok "a path built with os.path.join, across two lines, is named" || no "an os.path.join path was missed: $J15"
+printf '%s\n' "$J15" | grep -q 'pathlib_new' && no "a script on the new folder was named: $J15" || ok "a path built on the new folder is not named"
+cp "$T/settings15" "$H15/.claude/settings.json"
 printf '{"hooks": ' > "$H15/.claude/settings.json"
 HOME="$H15" XDG_CONFIG_HOME="$H15/cfg" CLAUDE_CONFIG_DIR= PATH="$T/cron15:$PATH" python3 "$H" callers --vault "$V15" --changed "$T/gone15" >/dev/null 2>&1; rc=$?
 [ "$rc" = 3 ] && ok "a source that cannot be read fails closed (exit 3: every path counts as called)" || no "an unreadable settings file did not fail closed (exit $rc)"
