@@ -262,6 +262,25 @@ out=$(AIOS_APPROVE_SAME_ORG_MOVES=0 run switch "$B" 2>&1); rc=$?
 exp_exit "switch with the opt-out exits 0" 0 $rc
 has "the opt-out approves nothing" "null" "$(moves_now)"
 
+echo "== 14. moves across organizations are approved only when the operator asks =="
+# A is org-1, carol is org-2. Without the opt-in a switch never writes that pair (13).
+AC="login:uuid-$A:org-1>login:uuid-carol:org-2"
+CA="login:uuid-carol:org-2>login:uuid-$A:org-1"
+set_moves "{\"$CA\": false}"
+out=$(AIOS_APPROVE_CROSS_ORG_MOVES=1 run switch "$A" 2>&1); rc=$?
+exp_exit "switch with the cross-organization opt-in exits 0" 0 $rc
+has "a pair across organizations is approved" "\"$AC\": true" "$(moves_now)"
+has "an explicit false across organizations stays false" "\"$CA\": false" "$(moves_now)"
+set_moves null
+: > "$FIX/cfg/identities/approve-cross-org-moves"
+out=$(run switch "$B" 2>&1); rc=$?
+exp_exit "switch with the opt-in file exits 0" 0 $rc
+has "the opt-in file approves across organizations, with no environment variable" "\"$AC\": true" "$(moves_now)"
+rm -f "$FIX/cfg/identities/approve-cross-org-moves"
+set_moves null
+out=$(run switch "$A" 2>&1); rc=$?
+case "$(moves_now)" in *uuid-carol*) bad "without the opt-in a pair across organizations was approved" ;; *) ok "without the opt-in nothing across organizations is approved" ;; esac
+
 echo
 echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
