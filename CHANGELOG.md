@@ -59,16 +59,6 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-17 — The update finds your scripts' old hook paths however the code writes them
-
-`hash: `
-
-> **What you can now do.** Update a vault whose own scripts build hook paths in code, and be told about each one before the old file goes.
-
-**Paths built from parts are found** (since 0.8.24). Before `/aios:update` deletes an old file, `hooks/install/self-running.py callers` names each script that still runs it. It matched the path only where it was written whole (`hooks/clip`), so a script that wrote `ROOT / "hooks" / "clip"` or `os.path.join(root, "hooks", "clip")` was missed, and stopped working when the file went. Both forms are now named, with the new path.
-
-**Action required** — none.
-
 ## 2026-12-17 — An update removes the files canonical deleted without stopping for approval, and a vault commit pushes from a sandboxed session
 
 `hash: ` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586) · [#362](https://github.com/The-AIOS/aios/issues/362) · [#346](https://github.com/The-AIOS/aios/issues/346) · [#390](https://github.com/The-AIOS/aios/issues/390)
@@ -91,6 +81,16 @@
 3. **Only if you run Claude Code with the Bash sandbox on yourself (not through Raised) and your vault's remote is SSH** (`git@…` or `ssh://…`): a sandboxed push can't reach it, so commits made in a sandboxed session wait in `.git/aios-push-pending` until they are pushed from the operator's own terminal (`git -C ~/aios push`). Tell them so once. If they'd rather push from sandboxed sessions, they can move the remote to HTTPS with both of these, then do step 2: `git -C ~/aios remote set-url origin <https URL>` and `git -C ~/aios config aios.vaultRemote <the same URL>`.
 4. **A new command, `/aios:defenses`:** if `USER.md` → `## Command personalizations` has no `### /defenses` section, add one after `### /uninstall` reading `No overrides — use default behavior.`, matching the other sections, and change nothing else.
 5. **Start a new Claude session**, last, so the new command, the status-line badge and the updated `/today`, `/close-day` and `/aios:update` load.
+
+## 2026-12-17 — The update finds your scripts' old hook paths however the code writes them
+
+`hash: `
+
+> **What you can now do.** Update a vault whose own scripts build hook paths in code, and be told about each one before the old file goes.
+
+**Paths built from parts are found** (since 0.8.24). Before `/aios:update` deletes an old file, `hooks/install/self-running.py callers` names each script that still runs it. It matched the path only where it was written whole (`hooks/clip`), so a script that wrote `ROOT / "hooks" / "clip"` or `os.path.join(root, "hooks", "clip")` was missed, and stopped working when the file went. Both forms are now named, with the new path.
+
+**Action required** — none.
 
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
