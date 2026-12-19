@@ -5,27 +5,31 @@ name: triage
 # another repo. It ONLY comments, and starts in dry-run: findings go to the job summary
 # until the repo variable TRIAGE_MODE is set to "comment".
 #
-# Safety: pull_request_target runs with this repo's token, so this job never checks out
-# or runs the PR's code; it checks out the BASE repo only, to read .github/scripts/triage.js.
-# The token can comment; the script never closes, labels, edits or transfers (a token
-# cannot transfer at all). tests/triage-action.test.sh guards both.
+# Two jobs, because permissions cannot depend on the event:
+#   * an issue gets a token that can comment (used only when TRIAGE_MODE=comment);
+#   * a PR runs on `pull_request` with a read-only token and always writes the job summary
+#     only (#554). A PR from a fork could not be given a write token on this event anyway.
+# Neither job checks out or runs the PR's code: both check out the default branch, to read
+# .github/scripts/triage.js. The script never closes, labels, edits or transfers.
+# tests/triage-action.test.sh guards all of this.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
+  pull_request:
     types: [opened]
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 jobs:
-  first-look:
-    if: github.event.repository.fork != true
+  first-look-issue:
+    if: github.event_name == 'issues' && github.event.repository.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +39,27 @@ jobs:
       - uses: actions/github-script@v7
         env:
           TRIAGE_MODE: ${{ vars.TRIAGE_MODE }}
+        with:
+          script: |
+            const triage = require('./.github/scripts/triage.js');
+            await triage.run({ github, context, core });
+
+  first-look-pr:
+    if: github.event_name == 'pull_request' && github.event.repository.fork != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        env:
+          TRIAGE_MODE: dry-run
         with:
           script: |
             const triage = require('./.github/scripts/triage.js');

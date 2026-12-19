@@ -31,8 +31,8 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ $# -gt 1 ] && printf '     
 
 echo "== commands commit their own paths =="
 # CLAUDE.md § Session End and § Git & Commit Conventions are what a session follows at every close (#343).
-if grep -nE 'aios-commit --vault' "$REPO/CLAUDE.md" >/dev/null; then
-  no "CLAUDE.md prescribes aios-commit --vault for a session's own work" "$(grep -nE 'hooks/vault/aios-commit --vault' "$REPO/CLAUDE.md" | head -1)"
+if grep -nE 'aios-commit( -C [^ ]+)? --vault' "$REPO/CLAUDE.md" >/dev/null; then
+  no "CLAUDE.md prescribes aios-commit --vault for a session's own work" "$(grep -nE 'hooks/vault/aios-commit( -C [^ ]+)? --vault' "$REPO/CLAUDE.md" | head -1)"
 else
   ok "CLAUDE.md: a session commits the paths it wrote, never --vault"
 fi
@@ -66,12 +66,12 @@ done
 
 # The check is per call: one good call must not vouch for a bad one beside it.
 cp "$C/today.md" "$TMP0/today-mut.md"
-printf '\n- `cd ~/aios && ~/aios/hooks/vault/aios-commit -m "Daily plan {date}"`\n' >> "$TMP0/today-mut.md"
+printf '\n- `~/aios/hooks/vault/aios-commit -C ~/aios -m "Daily plan {date}"`\n' >> "$TMP0/today-mut.md"
 [ -n "$(bad_calls "$TMP0/today-mut.md")" ] \
   && ok "MUTANT: a pathless call added beside a good one is caught" \
   || no "MUTANT: a pathless call beside a good one passes"
 # …and on the SAME line as the good one.
-sed 's|^\(- `cd ~/aios \&\& ~/aios/hooks/vault/aios-commit -m "Daily plan {date}" -- .*\)$|\1 then `cd ~/aios \&\& ~/aios/hooks/vault/aios-commit -m "Daily plan {date}"`|' \
+sed 's|^\(- `~/aios/hooks/vault/aios-commit -C ~/aios -m "Daily plan {date}" -- .*\)$|\1 then `~/aios/hooks/vault/aios-commit -C ~/aios -m "Daily plan {date}"`|' \
   "$C/today.md" > "$TMP0/today-mut2.md"
 if cmp -s "$C/today.md" "$TMP0/today-mut2.md"; then
   no "MUTANT (same line) could not be built"
@@ -82,8 +82,8 @@ else
 fi
 
 # ── 2. close-day: own writes by name, then a sweep that says so ──────────────
-own=$(grep -n 'aios-commit -m "Close day {date}" -- "vault/' "$C/close-day.md" | head -1 | cut -d: -f1)
-swp=$(grep -n 'aios-commit --vault -m "Sweep ' "$C/close-day.md" | head -1 | cut -d: -f1)
+own=$(grep -nE 'aios-commit( -C [^ ]+)? -m "Close day \{date\}" -- "vault/' "$C/close-day.md" | head -1 | cut -d: -f1)
+swp=$(grep -nE 'aios-commit( -C [^ ]+)? --vault -m "Sweep ' "$C/close-day.md" | head -1 | cut -d: -f1)
 [ -n "$own" ] && ok "close-day commits its own writes by name under 'Close day'" \
   || no "close-day has no named-path 'Close day' commit"
 [ -n "$swp" ] && ok "close-day's --vault sweep has a subject that says 'Sweep'" \
@@ -93,7 +93,7 @@ if [ -n "$own" ] && [ -n "$swp" ] && [ "$own" -lt "$swp" ]; then
 else
   no "the sweep is not after close-day's own commit" "own=${own:-none} sweep=${swp:-none}"
 fi
-grep -q 'aios-commit --vault -m "Close day' "$C/close-day.md" \
+grep -qE 'aios-commit( -C [^ ]+)? --vault -m "Close day' "$C/close-day.md" \
   && no "close-day still sweeps under 'Close day'" \
   || ok "no --vault commit is labelled 'Close day'"
 
@@ -115,7 +115,7 @@ fill(){ printf '%s' "$1" | sed 's/^[^`]*`//; s/`.*$//; s|{YYYY-MM}|2026-10|g; s|
 committed(){ git -C "$TMP/home/aios" show --name-only --format= HEAD; }
 runline(){ env -u CLAUDE_CODE_SESSION_ID HOME="$TMP/home" sh -c "$1 --no-push" >"$TMP/out" 2>&1; }
 
-line=$(grep -m1 'aios-commit -m "Daily plan {date}" -- ' "$C/today.md")
+line=$(grep -m1 -E 'aios-commit( -C [^ ]+)? -m "Daily plan \{date\}" -- ' "$C/today.md")
 if [ -z "$line" ]; then
   no "today.md: no named-path 'Daily plan' commit to run"
 else
@@ -135,7 +135,7 @@ else
     || no "RUN: the peer's file did not stay uncommitted"
 
   fixture
-  runline 'cd ~/aios && ~/aios/hooks/vault/aios-commit --vault -m "Daily plan 2026-10-11"'
+  runline '~/aios/hooks/vault/aios-commit -C ~/aios --vault -m "Daily plan 2026-10-11"'
   committed | grep -q 'peer-wip' \
     && ok "CONTROL: the old --vault line sweeps the peer's file in" \
     || no "CONTROL: the old --vault line did not sweep the peer's file — check 3 proves nothing" "$(tail -2 "$TMP/out")"

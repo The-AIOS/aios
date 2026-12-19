@@ -771,6 +771,16 @@ a connector chose that; name what it costs once, and move on.
 
 **And close by re-opening the door to Depth:**
 
+**Setup is complete at the first real result, not when the files are in place (#390).** Before the closing message, read the evidence:
+
+```bash
+python3 ~/aios/hooks/context/setup-state.py --json
+```
+
+- **`planned_day: true`:** the first `/aios:today` wrote a planned day that names its sources. Open the closing message with *"Setup complete: your first day is planned."*
+- **`planned_day: false`** (the first `/today` didn't run, or its note has no sources line): open it with *"Almost done: run `/aios:today` to plan your first day; that's what finishes setup."* Never say "set up" before a day is planned.
+- `personalized` is the App's own gate (`about_me.md` written, plus a named primary or a remote of your own). Steps 1–2 produced it long before this point, so the App's buttons are already on. Nothing here changes it.
+
 ```
 That's you set up. From tomorrow the rhythm is just:
   morning → /aios:today     evening → /aios:close-day

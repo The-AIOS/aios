@@ -23,6 +23,15 @@
 # looks like it worked. Measured by hand against a live session before this
 # script passed the name.
 #
+# FROM CLAUDE CODE 2.1.347 THE NAME IS NOT AN ARGUMENT ANY MORE (#593). That release
+# changed `/remote-control <text>`: the text is now a MESSAGE sent to Claude, and a
+# session is named by `--name` at launch or `/rename`. Typed with the name, the session
+# reconnected and then received its own name as a typed prompt, and answered it.
+# From 2.1.347 the session's title comes from its launch `--name` (which spawn and the
+# App both pass) or its `/rename` title, so the command is sent bare. Each session's
+# version comes from its own registry entry (`version`); a session that names none, or
+# one older than 2.1.347, gets the name as before.
+#
 # An agent cannot type into another session's terminal: the auto-mode classifier
 # gates that, and the keystroke path it would fall back to leaks synthetic
 # keystrokes. It CAN write a file, and a surface the operator already trusts
@@ -142,7 +151,17 @@ ONLY = {n for n in E["RC_ONLY"].split(",") if n}
 SESSIONS = os.path.join(E["RC_CONFIG_DIR"], "sessions")
 INBOX = os.path.join(E["RC_AIOS_HOME"], "spawn-inbox")
 SURFACES = os.path.join(E["RC_AIOS_HOME"], "surfaces")
-PROMPT_CMD = "/remote-control"   # the session name is appended per session
+PROMPT_CMD = "/remote-control"   # the session name is appended for a CLI older than 2.1.347 only
+BARE_FROM = (2, 1, 347)          # from this release, text after the command is a message (#593)
+
+def rc_prompt(name, d):
+    """The command for one session. From 2.1.347 `/remote-control <text>` sends <text> to Claude
+    as a message, so the name would arrive as a typed prompt; the title comes from --name or
+    /rename there. Older, or no version in the registry entry: the name, as before."""
+    m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", str(d.get("version") or ""))
+    if m and tuple(int(x) for x in m.groups()) >= BARE_FROM:
+        return PROMPT_CMD
+    return "%s %s" % (PROMPT_CMD, name)
 
 def say(m):
     if not QUIET:
@@ -357,7 +376,7 @@ def send(name, d):
     if DRY:
         say("  would  %s  (%s) -> %s" % (name, d.get("status") or "?", where))
         return True
-    req = {"action": "send", "name": name, "prompt": "%s %s" % (PROMPT_CMD, name)}
+    req = {"action": "send", "name": name, "prompt": rc_prompt(name, d)}
     if surf:
         req["surface"] = surf
     # A distinct filename per request: concurrent requests must never collide on one

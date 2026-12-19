@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# hooks/install/defenses.py (#346): the defense switch merges into Claude Code's settings and never
+# claims a level that is not in force. Every case runs under a scratch HOME with fixture settings.
+# (The rules are proven to FIRE by tests/live/defenses-probe.sh, which needs a live Claude Code session.)
+# Usage: bash tests/defenses.test.sh [repo-root]. Written for bash 3.2.
+set -u
+ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+DF="$ROOT/hooks/install/defenses.py"
+pass=0; fail=0
+ok(){ pass=$((pass+1)); echo "  ok   $1"; }
+no(){ fail=$((fail+1)); echo "  FAIL $1"; [ $# -gt 1 ] && echo "       $2"; return 0; }
+echo "defenses"
+T=$(mktemp -d "${TMPDIR:-/tmp}/dfs.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+fresh(){ rm -rf "${T:?}/h"; mkdir -p "$T/h/.claude" "$T/h/aios/.claude" "$T/h/aios/hooks"; H="$T/h"; S="$H/.claude/settings.json"; }
+df(){ HOME="$H" AIOS_ROOT="$H/aios" CLAUDE_CODE_SESSION_ID="${SID:-}" python3 "$DF" "$@"; }   # the session id is the test's, never the caller's
+level(){ df --check --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["level"])'; }
+js(){ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$@"; }
+
+# 1. Nothing written yet: Standard.
+fresh; [ "$(level)" = standard ] && ok "no rules of the switch: Standard" || no "an empty settings file is not Standard"
+# 2. Raise; the operator's own rules survive a round trip to Standard.
+fresh; cat > "$S" <<'EOF'
+{"model": "opus", "permissions": {"allow": ["Bash(ls *)"], "deny": ["Bash(sh)"]},
+ "sandbox": {"enabled": false}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}}
+EOF
+cp "$S" "$T/orig.json"
+OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --check: raised" || no "--set raised did not read back as raised" "$OUT"
+[ "$(js "$S" 'd["sandbox"]["enabled"]')" = True ] && [ "$(js "$S" 'd["sandbox"]["autoAllowBashIfSandboxed"]')" = True ] \
+  && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
+[ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
+[ "$(js "$S" 'd["sandbox"]["network"]["strictAllowlist"]')" = True ] && ok "an unlisted host is refused, never asked (strictAllowlist)" || no "strictAllowlist is not true"
+OUT=$(df --set raised); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after." \
+  && df --check | grep -qF "To build software in a session, lower to Standard (on the App's Defenses card" \
+  && ok "--set raised and --check carry the signed network wording exactly" || no "the network wording differs from the signed text" "$OUT"
+js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
+  && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
+js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
+  && ok "the uv cache sandboxed sessions use is never write-denied (the floor runs under Raised)" || no "denyWrite covers .aios-run"
+js "$S" '"~/.config/gh" in d["sandbox"]["filesystem"]["denyRead"] and "~/aios/mcps/playwright-mcp/auth" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && ok "reads are denied to the gh token and the browser-login folder" || no "denyRead lacks the gh token or the browser login"
+js "$S" '"Edit(~/aios/hooks/**)" in d["permissions"]["ask"] and "Edit(~/.claude/settings.json)" in d["permissions"]["ask"]' | grep -q True \
+  && ok "the file tools ask before editing hooks/ and the settings" || no "Edit asks missing"
+js "$S" 'not any("github.com" in json.dumps(v) for v in [d.get("sandbox",{}).get("network",{})])' | grep -q True \
+  && ok "no github.com is allowed to sandboxed commands" || no "github.com was allowed"
+[ -d "$H/.aios/spawn-inbox" ] && [ -d "$H/.aios/bus-payloads" ] && ok "the allow-listed bus folders exist (a missing path has no effect on Linux)" || no "bus folders not created"
+[ -f "$H/.claude/aios-defenses.json" ] && ok "the ledger is in ~/.claude, outside the vault" || no "no ledger"
+[ "$(js "$S" 'd["permissions"]["deny"].count("Bash(sh)")')" = 1 ] && ok "a rule the operator already had is not doubled" || no "an existing rule was added twice"
+df --set standard --yes >/dev/null
+python3 - "$T/orig.json" "$S" <<'PY' && ok "--set standard restores the operator's settings exactly (their deny rule kept)" || no "Standard did not restore the operator's settings"
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+sys.exit(0 if a == b else 1)
+PY
+[ ! -f "$H/.claude/aios-defenses.json" ] && ok "the ledger goes with the rules" || no "the ledger stayed"
+# 2b. Lowering clears the uv cache a sandboxed session could have written (it would run unsandboxed later).
+fresh; df --set raised >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; echo x > "$H/aios/.aios-run/uv-cache/pkg/f"
+OUT=$(df --set standard --yes); [ ! -e "$H/aios/.aios-run/uv-cache" ] && printf '%s' "$OUT" | grep -q 'uv cache' \
+  && ok "lowering to Standard clears the sandboxed sessions' uv cache, and says so" || no "the uv cache survived a lowering" "$OUT"
+df --set raised >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; df --update-lower --yes >/dev/null
+[ ! -e "$H/aios/.aios-run/uv-cache" ] && ok "lowering for an update clears it too" || no "the uv cache survived the update's lowering"
+df --update-restore >/dev/null
+# 3. A hand-deleted rule reads custom and names the rule.
+fresh; df --set raised >/dev/null
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["permissions"]["deny"].remove("Bash(gh auth token)"); json.dump(d, open(sys.argv[1], "w"))
+PY
+OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && printf '%s' "$OUT" | grep -q 'Bash(gh auth token)' \
+  && ok "one rule removed by hand: custom, naming the rule" || no "a missing rule was not reported" "$OUT"
+# 4. Lowering without --yes changes nothing and lists what it would loosen.
+fresh; df --set raised >/dev/null; cp "$S" "$T/raised.json"; OUT=$(df --set standard); RC=$?
+[ "$RC" = 3 ] && cmp -s "$S" "$T/raised.json" && printf '%s' "$OUT" | grep -q 'denyWrite' \
+  && ok "lowering without --yes lists what it loosens and writes nothing" || no "an unconfirmed lowering acted" "rc=$RC"
+# 5. A project file that turns the sandbox off makes the level custom (it outranks the user file).
+printf '{"sandbox": {"enabled": false}}' > "$H/aios/.claude/settings.json"
+OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && printf '%s' "$OUT" | grep -q 'aios/.claude/settings.json' \
+  && ok "a project settings file turning the sandbox off reads custom, naming the file" || no "a project override was missed" "$OUT"
+# 6. Without a ledger, Standard removes only what Raised writes, and says so.
+fresh; printf '{"permissions": {"ask": ["Bash(git push *)"]}}' > "$S"; df --set raised >/dev/null; rm "$H/.claude/aios-defenses.json"
+OUT=$(df --set standard --yes); [ "$(js "$S" 'd["permissions"]["ask"]')" = "['Bash(git push *)']" ] && printf '%s' "$OUT" | grep -q 'no ledger' \
+  && ok "lost ledger: Standard removes only the switch's own rules, and says so" || no "a lost ledger removed the wrong rules" "$OUT"
+# 7. The update flow: lowered while it runs, back to Raised after, re-raised if it died.
+fresh; df --set raised >/dev/null; df --update-lower --yes >/dev/null
+[ "$(level)" = lowered ] && ok "during an update the level reads lowered, never raised" || no "a lowered update read as $(level)"
+df --update-restore >/dev/null; [ "$(level)" = raised ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "after the update: Raised again, marker gone" || no "the update did not restore Raised"
+df --update-lower --yes >/dev/null; mkdir -p "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
+[ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'holds its lock' && ok "recover leaves a running update alone" || no "recover raised during a live update" "$OUT"
+rmdir "$H/aios/.aios-run/update-check.lock"; OUT=$(df --recover)
+[ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'started at' && ok "within the hour, recover leaves an update that may continue in a new session" || no "recover re-raised an update still in its hour" "$OUT"
+python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; OUT=$(df --recover)
+[ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' && ok "an update lowered over an hour ago: recover re-raises and says so" || no "recover did not re-raise" "$OUT"
+# 7b. The lowering names no session; only the update session that adopts it does. A '!'-style
+# lowering, typed in a session that stays open, is still re-raised after the hour.
+fresh; mkdir -p "$H/.claude/sessions"; printf '{"sessionId":"live-1","pid":%d}' $$ > "$H/.claude/sessions/1.json"
+df --set raised >/dev/null; SID=live-1 df --update-lower --yes >/dev/null
+[ "$(js "$H/.claude/aios-defenses-update.json" 'd["session"]')" = "" ] && ok "the lowering records no session, even typed inside one" || no "the lowering pinned the session it was typed in"
+age(){ python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; }
+age; OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' \
+  && ok "an unadopted lowering is re-raised after the hour while the session it was typed in stays open" || no "a '!' lowering outlived the hour" "$OUT"
+df --update-lower --yes >/dev/null; SID=live-1 df --update-adopt >/dev/null
+js "$H/.claude/aios-defenses-update.json" 'd["session"]' | grep -qx live-1 && ok "the update session that adopts it pins the marker" || no "adopt did not pin the marker"
+age; OUT=$(df --recover); [ "$(level)" = lowered ] && printf '%s' "$OUT" | grep -q 'still running' && ok "while the adopting session runs, recover leaves it lowered, past the hour" || no "recover raised a running update" "$OUT"
+rm "$H/.claude/sessions/1.json"; OUT=$(df --recover); [ "$(level)" = raised ] && printf '%s' "$OUT" | grep -q 'did not finish' \
+  && ok "the adopting session gone: recover re-raises at once" || no "recover waited for a dead update session" "$OUT"
+grep -q 'defenses.py"), "--recover"' "$ROOT/hooks/context/floor-at-start.py" && ok "every session start runs --recover (outside the sandbox)" || no "the session start does not recover"
+fresh; OUT=$(df --update-lower --yes); [ "$(level)" = standard ] && [ ! -f "$H/.claude/aios-defenses-update.json" ] && ok "an update on Standard lowers nothing and leaves no marker" || no "an update lowered Standard" "$OUT"
+# 8. Connectors are found by their command, whatever name the operator gave them.
+fresh; cat > "$H/.claude.json" <<'EOF'
+{"mcpServers": {"my-slack": {"command": "npx", "args": ["-y", "@jtalk22/slack-mcp@5.0.0"]},
+                "google-workspace": {"command": "uvx", "args": ["--from", "workspace-mcp==2.8.0", "workspace-mcp"]},
+                "notes": {"command": "node", "args": ["notes.js"]}}}
+EOF
+df --set raised >/dev/null
+js "$S" '"mcp__my-slack__slack_send_message" in d["permissions"]["ask"] and "mcp__google-workspace__send_gmail_message" in d["permissions"]["ask"] and not any(x.startswith("mcp__notes__") for x in d["permissions"]["ask"])' | grep -q True \
+  && ok "sending tools ask, matched by the connector's command, unrelated servers untouched" || no "connector rules wrong" "$(js "$S" '[x for x in d["permissions"]["ask"] if x.startswith("mcp__")]')"
+# 9. An excludedCommands entry is shown as a hole; pending pushes are counted.
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["excludedCommands"] = ["docker *"]; json.dump(d, open(sys.argv[1], "w"))
+PY
+df --check | grep -q 'hole: sandbox.excludedCommands runs docker' && ok "an excludedCommands entry is reported as a hole" || no "an excluded command was not reported"
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["network"]["allowedDomains"] += ["github.com", "registry.npmjs.org"]; json.dump(d, open(sys.argv[1], "w"))
+PY
+OUT=$(df --check); printf '%s' "$OUT" | grep -q 'hole: sandbox.network.allowedDomains lets session commands reach github.com (and push' \
+  && printf '%s' "$OUT" | grep -q 'reach registry.npmjs.org$' && ! printf '%s' "$OUT" | grep -q 'reach raw.githubusercontent.com' \
+  && ok "an allowed host beyond Raised's own is a hole, github.com named for what it opens; Raised's own host is not" || no "extra hosts not reported" "$OUT"
+df --check --json | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["extra_hosts"]==["github.com","registry.npmjs.org"] else 1)' && ok "--check --json lists the extra hosts for the App" || no "extra_hosts missing from the JSON"
+# 10. A linked settings file stays a link; a linked AIOS folder is protected under both spellings.
+fresh; mkdir -p "$T/real"; printf '{}' > "$T/real/settings.json"; ln -s "$T/real/settings.json" "$S"
+df --set raised >/dev/null; [ -L "$S" ] && grep -q denyWrite "$T/real/settings.json" && ok "a linked settings.json stays a link; its target holds the rules" || no "the link was replaced"
+fresh; mkdir -p "$T/vault"; rm -rf "$H/aios"; ln -s "$T/vault" "$H/aios"; df --set raised >/dev/null
+js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and any(x.endswith("vault/hooks") and not x.startswith("~/aios") for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
+  && ok "a linked AIOS folder is write-denied under both spellings" || no "the real path of a linked AIOS folder is not protected"
+# 10b. The status-line badge: nothing on Standard, the level otherwise, read from the settings.
+CM="$ROOT/hooks/claude-identity/context-monitor.py"
+badge(){ echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" python3 "$CM" 2>/dev/null; }
+fresh; badge | grep -q '🛡' && no "Standard shows a badge" || ok "Standard: no badge"
+df --set raised >/dev/null; badge | grep -q '🛡 raised' && ok "Raised: the status line shows 🛡 raised" || no "no raised badge"
+python3 - "$S" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["filesystem"]["denyWrite"].remove("~/aios/hooks"); json.dump(d, open(sys.argv[1], "w"))
+PY
+badge | grep -q '🛡 custom' && ok "a protected folder dropped by hand: the badge says custom, never raised" || no "the badge claimed raised with a rule missing"
+df --set standard --yes >/dev/null; df --set raised >/dev/null; df --update-lower --yes >/dev/null
+badge | grep -q 'lowered for an update' && ok "during an update the badge says lowered, never raised" || no "no lowered badge during an update"
+df --update-restore >/dev/null
+# 11. Settings that are not valid JSON: nothing written.
+fresh; printf '{broken' > "$S"; OUT=$(df --set raised 2>&1); RC=$?
+[ "$RC" = 1 ] && [ "$(cat "$S")" = '{broken' ] && ok "unreadable settings: exit 1, nothing written" || no "a broken settings file was written over" "rc=$RC $OUT"
+printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
