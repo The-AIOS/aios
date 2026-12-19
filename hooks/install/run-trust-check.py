@@ -8,8 +8,8 @@ saw. Trusting the parent ~/.aios/run once stops it (verified: new handoff folder
 parent open without a prompt) and changes nothing about what a session can see.
 
 READ-ONLY. It never writes ~/.claude.json: trusting is the operator's decision, made in Claude
-Code's own dialog. Prints one short paragraph when the folder exists and is untrusted, and nothing
-otherwise. Always exits 0: this is advice, never a gate.
+Code's own dialog. Prints one short paragraph when the folder exists and neither it nor a folder
+above it is trusted, and nothing otherwise. Always exits 0: this is advice, never a gate.
 
 Usage: python3 hooks/install/run-trust-check.py      (AIOS_RUN_DIR overrides the folder, as the wrappers do)
 """
@@ -39,6 +39,26 @@ def _norm(p: str) -> str:
     return p.lower() if os.name == "nt" else p
 
 
+def _up(path: str):
+    """The folder and every folder above it, normalized, up to the filesystem root."""
+    path = os.path.normpath(path)
+    while True:
+        yield _norm(path)
+        parent = os.path.dirname(path)
+        if parent == path:
+            return
+        path = parent
+
+
+def how_to_trust(folder: str, windows: bool) -> str:
+    """The command that opens Claude Code in the folder. On Windows, one form per shell (#620):
+    `;` works only in PowerShell and `&&` only in Command Prompt (PowerShell 5.1 has no `&&`)."""
+    if windows:
+        return f'`cd "{folder}"; claude` in PowerShell, or `cd /d "{folder}" && claude` in Command Prompt'
+    shown = folder.replace(os.path.expanduser("~"), "~", 1)
+    return f"`cd {shown} && claude`"
+
+
 def trusted(folder: str, claude_json: str) -> bool:
     try:
         with open(claude_json, encoding="utf-8") as fh:
@@ -47,7 +67,9 @@ def trusted(folder: str, claude_json: str) -> bool:
         return False
     if not isinstance(projects, dict):
         return False
-    want = {_norm(os.path.abspath(folder)), _norm(os.path.realpath(folder))}
+    # Claude Code trusts a folder when it or any folder above it was accepted (#619): a trusted home
+    # covers ~/.aios/run, even beside a run-folder entry that says false. Whole path parts only.
+    want = set(_up(os.path.abspath(folder))) | set(_up(os.path.realpath(folder)))
     for key, entry in projects.items():
         if _norm(key) in want and isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True:
             return True
@@ -64,16 +86,12 @@ def main() -> int:
         return 0  # the shared rule could not be loaded: say nothing rather than guess (advice, never a gate)
     if trusted(folder, claude_json):
         return 0
-    if os.name == "nt":
-        how = f'cd "{folder}"; claude'
-    else:
-        shown = folder.replace(os.path.expanduser("~"), "~", 1)
-        how = f"cd {shown} && claude"
+    how = how_to_trust(folder, os.name == "nt")
     print(
         f"Claude Code asks you to trust each new session folder under {folder}, so a spawn or resume can "
         "stop on a question nobody sees. Trusting that folder once ends it: Claude stops asking about "
         "AIOS's own private folder, and each session still sees only its own handoff folder.\n"
-        f"To trust it, run `{how}`, choose Yes, then type /exit."
+        f"To trust it, run {how}, choose Yes, then type /exit."
     )
     return 0
 
