@@ -37,7 +37,6 @@ Analyze financial documents, review bookkeeping, prepare tax summaries, and prov
 
 Lean on these registered skills:
 - `document-skills:xlsx` — open/build/fix spreadsheets for bookkeeping, analysis, cash-flow models
-- `data-presentation` — turn the numbers into a decision-ready narrative
 
 
 ## Instructions
