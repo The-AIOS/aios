@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# hooks/install/run-trust-check.py (#323): says once when ~/.aios/run is untrusted, is silent when it is
-# trusted or absent, honours CLAUDE_CONFIG_DIR and AIOS_RUN_DIR, and never writes ~/.claude.json.
+# hooks/install/run-trust-check.py (#323): says once when ~/.aios/run is untrusted, is silent when it or a
+# folder above it is trusted (#619) or it is absent, honours CLAUDE_CONFIG_DIR and AIOS_RUN_DIR, never
+# writes ~/.claude.json, and on Windows names the command for PowerShell and for Command Prompt (#620).
 # Usage: bash tests/run-trust-check.test.sh [repo-root]. Written for bash 3.2.
 set -u
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -36,6 +37,31 @@ out=$(env -u CLAUDE_CONFIG_DIR HOME="$T/f" AIOS_RUN_DIR="$T/f/run2" python3 "$H"
 
 mkdir -p "$T/g/.aios/run"; echo 'not json' > "$T/g/.claude.json"; out=$(run "$T/g"); rc=$?
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'choose Yes' && ok "an unreadable ~/.claude.json reads as untrusted, never as a crash" || no "bad json: rc=$rc $out"
+
+# #619: a trusted folder above the run folder counts, even beside a run-folder entry that says false.
+mkdir -p "$T/h/.aios/run"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true},"%s":{"hasTrustDialogAccepted":false}}}' "$T/h" "$T/h/.aios/run" > "$T/h/.claude.json"
+out=$(run "$T/h"); [ -z "$out" ] && ok "trusted home, run entry false: silent" || no "trusted home still printed: $out"
+mkdir -p "$T/i/.aios/run"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$T/i/.aios" > "$T/i/.claude.json"
+out=$(run "$T/i"); [ -z "$out" ] && ok "trusted ~/.aios: silent" || no "trusted ~/.aios still printed: $out"
+mkdir -p "$T/j/.aios/run" "$T/j/.aios/other"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$T/j/.aios/other" > "$T/j/.claude.json"
+out=$(run "$T/j"); printf '%s' "$out" | grep -q 'choose Yes' && ok "a trusted sibling folder does not count" || no "sibling counted: $out"
+mkdir -p "$T/k/.aios/run/handoff-1"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$T/k/.aios/run/handoff-1" > "$T/k/.claude.json"
+out=$(run "$T/k"); printf '%s' "$out" | grep -q 'choose Yes' && ok "a trusted folder inside the run folder does not count" || no "child counted: $out"
+mkdir -p "$T/l/.aios/run"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$T/l/.ai" > "$T/l/.claude.json"
+out=$(run "$T/l"); printf '%s' "$out" | grep -q 'choose Yes' && ok "a name that only starts the same does not count" || no "string prefix counted: $out"
+mkdir -p "$T/m/real/.aios/run"; ln -s "$T/m/real" "$T/m/link"; R=$(cd -P "$T/m/real" && pwd)
+printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$R" > "$T/m/real/.claude.json"
+out=$(run "$T/m/link"); [ -z "$out" ] && ok "home reached through a link: its real path's trust counts" || no "realpath ancestor ignored: $out"
+
+# #620: on Windows, one form per shell; elsewhere, the one && line.
+out=$(python3 - "$H" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rtc", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(m.how_to_trust("C:\\Users\\op\\.aios\\run", True))
+PY
+)
+printf '%s' "$out" | grep -qF 'cd "C:\Users\op\.aios\run"; claude` in PowerShell' && ok "Windows: the PowerShell form, named" || no "Windows PowerShell form: $out"
+printf '%s' "$out" | grep -qF 'cd /d "C:\Users\op\.aios\run" && claude` in Command Prompt' && ok "Windows: the Command Prompt form, named" || no "Windows cmd form: $out"
 
 rm -rf "$T"
 echo "$pass passed, $fail failed"
