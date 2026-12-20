@@ -203,6 +203,14 @@ out="$(PAYLOAD="$PAYLOAD_SID" cache 2>&1)"; rc=$?
   && ok "a failing per-session write never breaks the turn or the shared reading" \
   || no "per-session write failure leaked" "rc=$rc out=$out"
 
+echo "-- 8a. a session id that is not a plain file name files no reading, anywhere --"
+for bad in '../escape' 'a/b'; do
+  fresh; quiet; PAYLOAD="${PAYLOAD_SID/$SID/$bad}" cache
+  [ -e "$TMP/cfg/rate-limit-cache.json" ] && [ ! -e "$TMP/cfg/rate-limit-sessions" ] && [ ! -e "$TMP/cfg/escape.json" ] \
+    && ok "session id '$bad': the shared reading only, no per-session file" \
+    || no "session id '$bad' wrote a reading" "$(cd "$TMP/cfg" && find . -type f | sort | tr '\n' ' ')"
+done
+
 echo "-- 8b. the reading records when the API last ANSWERED the session (from its transcript) --"
 TR="$TMP/transcript.jsonl"
 { printf '{"type":"user","timestamp":"2026-12-01T10:00:00.000Z"}\n'

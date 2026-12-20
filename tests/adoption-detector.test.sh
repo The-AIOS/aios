@@ -377,5 +377,32 @@ else
   no "the same session is named once the API answers it after the swap (control)" "$(show_alert)"; fi
 rm -rf "$S" "$WORK/.claude.json"
 
+# 19. A session name with a double quote and a backslash reaches the notifier
+#     without them: the message is handed to a notifier that reads it as a string.
+per_session_reset; swap7 300 "$OLD_RESET"
+mkdir -p "$S"
+$PYBIN - "$S/q1.json" "$OLD_RESET" <<'PYEOF'
+import json, sys, time
+now = int(time.time())
+json.dump({"session_id": "q1", "name": 'say "hi" C:\\run', "pid": None, "captured_at": now - 10,
+           "last_response_at": now - 10, "five_hour_pct": 5, "five_hour_resets_at": 1900000000,
+           "seven_day_pct": 97.0, "seven_day_resets_at": int(sys.argv[2])},
+          open(sys.argv[1], "w"))
+PYEOF
+rm -f "$WORK/rotation-alert.json" "$WORK/notified.txt"
+CLAUDE_CONFIG_DIR="$WORK" PATH="/nonexistent" /usr/bin/python3 - "$WATCH" "$WORK/notified.txt" <<'PYEOF'
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+w.notify = lambda msg: open(sys.argv[2], "w", encoding="utf-8").write(msg)
+w.check_adoption({"captured_at": time.time() - 5, "five_hour_pct": 4, "email": "new@example.com"})
+PYEOF
+if [ -s "$WORK/notified.txt" ] && grep -qF 'say hi C:run' "$WORK/notified.txt" \
+   && ! grep -qF '"' "$WORK/notified.txt" && ! grep -qF '\' "$WORK/notified.txt"; then
+  ok "a session name's quote and backslash never reach the notifier"
+else
+  no "a session name's quote and backslash never reach the notifier" "$(cat "$WORK/notified.txt" 2>/dev/null || echo 'notifier not called')"; fi
+rm -rf "$S" "$WORK/.claude.json" "$WORK/notified.txt"
+
 printf '\n  %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
