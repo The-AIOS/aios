@@ -45,7 +45,7 @@ Read the operator the `+` lines in groups, not one by one: the sandbox, the prot
 What changes day to day under Raised:
 - **No internet from session commands.** Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard (on the App's Defenses card, with `!` or in your terminal) and raise it after.
 - **Vault commits** wait for a push from their own terminal (`git -C ~/aios push`). `/today` and `--check` show when commits are waiting.
-- **The daily update check** reads the framework's released version instead of GitHub. A mounted company's private repo can't be checked from a sandboxed session.
+- **The daily update check** reads the framework's released version from one static file on GitHub (raw.githubusercontent.com), the only host Raised lets session commands reach. A mounted company's private repo can't be checked from a sandboxed session.
 - **`/aios:update`** asks once to lower to Standard for the update, then comes back to Raised. Unattended, it waits for them.
 
 ## 3. Lower it, only with the operator's yes
