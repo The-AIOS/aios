@@ -1185,6 +1185,9 @@ jobs:
       - name: a session the client forked after an account change is reported once, with its old name
         run: bash tests/branched-session.test.sh
 
+      - name: a session name reaches AppleScript as an argument, never as script text
+        run: bash tests/applescript-args.test.sh
+
       - name: every workflow expression names a real context
         # THE ONE CHECK THAT CANNOT SAVE ITSELF, kept here anyway for the case where the file is
         # still valid and a bad expression is added alongside. An INVALID expression produces

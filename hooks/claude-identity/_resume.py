@@ -78,6 +78,7 @@ Useful for verifying the fix before the next real swap fires.
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -597,6 +598,21 @@ def _write_prompt_to_tempfile(name: str, prompt: str) -> str:
     return path
 
 
+def _respawn_command(name: str, cwd: str, bootstrap: str, session_id: str) -> str:
+    """The shell line a respawned tab runs, each value quoted for the shell."""
+    return "cd {} && _claude_with_respawn {} {} {}".format(
+        shlex.quote(cwd), shlex.quote(name), shlex.quote(bootstrap), shlex.quote(session_id))
+
+
+def _osascript_args(lines: list, *argv: str) -> list:
+    """osascript running `lines` inside `on run argv`, with `argv` passed as arguments: the
+    values never become script text, so no quote or backslash in them can change it."""
+    cmd = ["osascript", "-e", "on run argv"]
+    for line in lines:
+        cmd += ["-e", line]
+    return cmd + ["-e", "end run", "--", *argv]
+
+
 def respawn_in_terminal(name: str, cwd: str, prompt: str, session_id: str) -> tuple[bool, str]:
     """Terminal.app path — always works, used on headless boxes and as
     fallback when no IDE is running.
@@ -607,14 +623,10 @@ def respawn_in_terminal(name: str, cwd: str, prompt: str, session_id: str) -> tu
     swap would open ANOTHER new tab — tab proliferation."""
     prompt_file = _write_prompt_to_tempfile(name, prompt)
     bootstrap = f"Read {prompt_file} and follow the instructions inside."
-    inner = (
-        f'cd "{cwd}" && '
-        f'_claude_with_respawn "{name}" "{bootstrap}" "{session_id}"'
-    )
-    outer = f'tell application "Terminal" to do script "{inner.replace(chr(34), chr(92) + chr(34))}"'
+    inner = _respawn_command(name, cwd, bootstrap, session_id)
     try:
         r = subprocess.run(
-            ["osascript", "-e", outer],
+            _osascript_args(['tell application "Terminal" to do script (item 1 of argv)'], inner),
             capture_output=True, text=True, timeout=10,
         )
         if r.returncode == 0:
@@ -640,13 +652,11 @@ def respawn_in_ide(ide_app: str, name: str, cwd: str, prompt: str, session_id: s
     the wrapper (plain `claude`, manual `--resume`, etc.)."""
     prompt_file = _write_prompt_to_tempfile(name, prompt)
     bootstrap = f"Read {prompt_file} and follow the instructions inside."
-    # The command typed into the new IDE terminal tab — bootstrap has no
-    # apostrophes / parens / special chars, so single-quote wrapping is safe.
-    inner = (
-        f"cd '{cwd}' && "
-        f"_claude_with_respawn '{name}' '{bootstrap}' '{session_id}'"
-    )
+    # The command typed into the new IDE terminal tab. The name and the command reach
+    # the script as arguments (items 1 and 2 of argv), never inside it.
+    inner = _respawn_command(name, cwd, bootstrap, session_id)
     script = f'''
+      on run argv
         tell application "{ide_app}" to activate
         delay 0.5
         tell application "System Events"
@@ -661,18 +671,19 @@ def respawn_in_ide(ide_app: str, name: str, cwd: str, prompt: str, session_id: s
             delay 0.5
             keystroke return
             delay 0.3
-            keystroke "{name}"
+            keystroke (item 1 of argv)
             keystroke return
             delay 1
-            keystroke "{inner}"
+            keystroke (item 2 of argv)
             delay 0.3
             keystroke return
           end tell
         end tell
+      end run
     '''
     try:
         r = subprocess.run(
-            ["osascript", "-e", script],
+            ["osascript", "-e", script, "--", name, inner],
             capture_output=True, text=True, timeout=15,
         )
         if r.returncode == 0:

@@ -97,5 +97,15 @@ if ! grep "BRANCHED SESSION" "$WORK/quota-watch.log" | tail -1 | grep -F '"' >/d
   ok "no double quote reaches the notification text"
 else no "no double quote reaches the notification text" "$(tail -1 "$WORK/quota-watch.log")"; fi
 
+# 8. The name is shown whole when it fits, and marked "..." only when it was cut.
+if grep "BRANCHED SESSION" "$WORK/quota-watch.log" | tail -1 | grep -F "(now: say 'hi' there (Branch))." >/dev/null; then
+  ok "a name of 40 characters or fewer is shown whole, with no dots"
+else no "a name of 40 characters or fewer is shown whole, with no dots" "$(tail -1 "$WORK/quota-watch.log")"; fi
+reg f "a long first message that runs well past forty characters (Branch)" "$LIVE" s-long
+tick
+if grep "BRANCHED SESSION" "$WORK/quota-watch.log" | tail -1 | grep -F "(now: a long first message that runs well past...)." >/dev/null; then
+  ok "a longer name is cut at 40 characters and marked with dots"
+else no "a longer name is cut at 40 characters and marked with dots" "$(tail -1 "$WORK/quota-watch.log")"; fi
+
 echo "  $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
