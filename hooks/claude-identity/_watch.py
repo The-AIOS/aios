@@ -1305,6 +1305,82 @@ def attached_sessions() -> list:
     return session_states()[0]
 
 
+BRANCH_SUFFIX = " (Branch)"
+BRANCH_SEEN_FILE = os.path.join(CONFIG_DIR, "branched-sessions.json")
+
+
+def branched_sessions() -> list:
+    """Live sessions the client forked: the registry name ends in " (Branch)".
+
+    After an account change the client can ask a running session which account to
+    use and, on the next message, continue it as a FORK: a new session id, no
+    Remote Control, and a registry name taken from the first message it shows
+    instead of the name the session had. The spawn inbox addresses sessions by
+    registry name, so from that moment nothing sent to the old name arrives, and
+    nothing reports it.
+
+    Each row: {session_id, pid, name, was}. `was` is the name the same process
+    had before, read from the per-session readings (same pid, a name that is not
+    a branch name), or "" when no reading tells."""
+    out = []
+    try:
+        files = os.listdir(SESSIONS_DIR)
+    except OSError:
+        return out
+    by_pid = {}
+    for r in session_readings():
+        n = str(r.get("name") or "")
+        try:
+            pid = int(r.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0 and n and not n.endswith(BRANCH_SUFFIX):
+            by_pid.setdefault(pid, n)
+    for fn in sorted(files):
+        if not fn.endswith(".json"):
+            continue
+        d = _load_json(os.path.join(SESSIONS_DIR, fn))
+        n = d.get("name")
+        try:
+            pid = int(d.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(n, str) or not n.endswith(BRANCH_SUFFIX) or not _pid_alive(pid):
+            continue
+        out.append({"session_id": str(d.get("sessionId") or ""), "pid": pid,
+                    "name": n, "was": by_pid.get(pid, "")})
+    return out
+
+
+def check_branched() -> None:
+    """Say once, per forked session, that it lost its name and how to give it back.
+    Never raises: a tick must not fail because of this."""
+    try:
+        rows = branched_sessions()
+        seen = _load_json(BRANCH_SEEN_FILE)
+        keep = {}
+        for r in rows:
+            key = r["session_id"] or str(r["pid"])
+            keep[key] = seen.get(key) or int(time.time())
+            if key in seen:
+                continue
+            short = r["name"][:40].replace('"', "'")
+            if r["was"]:
+                msg = (f"Session {r['was']} was forked by the client and lost its name "
+                       f"(now: {short}...). The inbox cannot reach it. "
+                       f"Type /rename {r['was']} in its tab, then /remote-control")
+            else:
+                msg = (f"A session (pid {r['pid']}) was forked by the client and lost its name "
+                       f"(now: {short}...). The inbox cannot reach it. "
+                       f"Type /rename with its old name in its tab, then /remote-control")
+            log("BRANCHED SESSION: " + msg)
+            notify(msg)
+        if keep != seen:
+            write_json_atomic(BRANCH_SEEN_FILE, keep)
+    except Exception:
+        pass
+
+
 def _load_rc_record() -> dict:
     """name -> last time seen attached, on the CURRENT account. (An older record was a
     plain list; read it as seen-now so an upgrade loses nobody.)"""
@@ -1562,6 +1638,10 @@ def main(self_path: str) -> None:
         # And a paused window is exactly when a manual /login is most likely,
         # which is the most common cause of the drop.
         reconnect_if_account_changed(self_path)
+
+        # Also before the pause gate, for the same reason: a session the client
+        # forked has dropped out of reach whether or not rotation is paused.
+        check_branched()
 
         until = paused_until()
         if until:
