@@ -339,8 +339,11 @@ def notify(msg: str) -> None:
     if os.environ.get("AIOS_QUOTA_NOTIFY", "1") == "0":
         return
     if sys.platform == "darwin":
-        cmd = ["osascript", "-e",
-               f'display notification "{msg}" with title "Claude quota watch"']
+        # The text is an argument to the script, never part of it: a session name with a
+        # quote or a backslash in it is shown as written and cannot change the script.
+        cmd = ["osascript", "-e", "on run argv",
+               "-e", 'display notification (item 1 of argv) with title "Claude quota watch"',
+               "-e", "end run", "--", msg]
     else:
         # libnotify is near-universal on desktop Linux; absent on headless
         # boxes, where the log is the channel that matters anyway.
@@ -1364,14 +1367,14 @@ def check_branched() -> None:
             keep[key] = seen.get(key) or int(time.time())
             if key in seen:
                 continue
-            short = r["name"][:40].replace('"', "'")
+            short = (r["name"] if len(r["name"]) <= 40 else r["name"][:40] + "...").replace('"', "'")
             if r["was"]:
                 msg = (f"Session {r['was']} was forked by the client and lost its name "
-                       f"(now: {short}...). The inbox cannot reach it. "
+                       f"(now: {short}). The inbox cannot reach it. "
                        f"Type /rename {r['was']} in its tab, then /remote-control")
             else:
                 msg = (f"A session (pid {r['pid']}) was forked by the client and lost its name "
-                       f"(now: {short}...). The inbox cannot reach it. "
+                       f"(now: {short}). The inbox cannot reach it. "
                        f"Type /rename with its old name in its tab, then /remote-control")
             log("BRANCHED SESSION: " + msg)
             notify(msg)
