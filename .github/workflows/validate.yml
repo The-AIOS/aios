@@ -1197,6 +1197,32 @@ jobs:
         # produces the downgrade on the same inputs.
         run: bash tests/update-local-ahead.test.sh
 
+      - name: the defense switch merges into Claude Code's settings and never claims a level not in force
+        # defenses.py under a scratch HOME: Standard, Raised, custom on a missing rule or a project
+        # override, the operator's own rules kept, a lost ledger, the update's lower/restore/recover, the
+        # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
+        run: bash tests/defenses.test.sh
+
+      - name: setup is complete at the first planned day, and the App's gate does not move
+        # setup-state.py against fixture vaults: personalized computed as the App does (about_me
+        # written, a named primary or an own remote), planned_day only for a /today note that names
+        # its sources, output limited to booleans and a date; plus a guard that the interview still
+        # writes the gate's evidence before the first /today. (#390)
+        run: bash tests/setup-state.test.sh
+
+      - name: /aios:update carries an edit across a file canonical moved, only when asked
+        # A move left the operator's change at a deleted path or in a backup, where no later
+        # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:
+        # nothing is written unasked, no conflict marker reaches the vault, an unattended run holds
+        # the pair in its own record, and a mutant without the stub check fails the copy case. (#362)
+        run: bash tests/update-moved-carry.test.sh
+
+      - name: an update applies only a release signed by a key the vault already trusts
+        # verify-release.py against fixture upstreams with throwaway SSH keys: a good signature,
+        # unsigned, another key, a release adding its own key, rotation, a renamed tag, a stored hash
+        # off the default branch, namespaces, valid-before, lightweight tags; plus two mutants. (#348)
+        run: bash tests/verify-release.test.sh
+
       - name: /aios:update fails closed when a measurement did not run
         # Hash helpers without shasum, the order-preserving .gitignore carry, the merge that refuses an unreadable canonical, a missing layer dir surfacing as drift — each old shape runs beside the new one.
         run: bash tests/update-measure-fail-closed.test.sh
@@ -2174,6 +2200,19 @@ jobs:
         # rm -rf "/...". The lint refuses an unguarded assignment outside set -e, and one behind
         # local/export (which hide the failure); its own test proves it refuses each form. (#509)
         run: python3 tests/lint-mktemp-guard.py && bash tests/lint-mktemp-guard.test.sh
+
+      - name: every rm target in a command spec that starts with a variable is guarded
+        # Claude Code refuses an rm whose target starts with a variable ("$V/$f" is "/..." when
+        # V is empty), and that refusal needs a person, so an unattended update skipped the step.
+        # ${V:?} stops the shell on an empty value and is accepted. Its own test proves the
+        # lint refuses each form. (#602)
+        run: python3 tests/lint-rm-variable-target.py && bash tests/lint-rm-variable-target.test.sh
+
+      - name: every hook run by its name has its exec bit and a shebang
+        # hooks/git/* and the extensionless hooks are run by name; a script added from Windows
+        # lands as 100644 and does nothing on Linux or macOS. Library scripts run through an
+        # interpreter stay 100644 on purpose. Its own test proves each form. (#362)
+        run: python3 tests/lint-exec-bits.py && bash tests/lint-exec-bits.test.sh
 
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock

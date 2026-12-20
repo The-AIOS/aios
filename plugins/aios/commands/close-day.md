@@ -37,6 +37,9 @@ Step 1 runs `uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-d
    - `Bash(bash ~/aios/hooks/pipeline/freshness-probe.sh --aios-update)` — **infrastructure freshness check** (the same script `/today` runs — one implementation, so the two surfaces can't drift; SSH `ls-remote` falls back to public HTTPS, and git's error output is kept so a refused credential reads `access-denied`, never `unreachable`). Render per § Aios-update freshness rendering below — at end-of-day, the framing shifts from "before working today" to "before the secondary machine's overnight queue (or first thing tomorrow)".
    - `Bash(uv run ~/aios/hooks/pipeline/bus-dead-letters.py)` — **bus dead-letter + unclaimed-request check** (same script `/today` runs — one implementation, so the two surfaces can't drift; through `uv` for the reason spelled out in `/today`). It reports four distinct shapes: a retired `.undelivered` request, a plain `*.json` **nobody ever claimed** — invisible everywhere else, because retirement needs a surface to perform it and a surface that quit performs nothing — a request a surface **took and never finished claiming** (`*.json.claiming-<surface>-<pid>`), which no other check reads, and a `send` **replaced unread** by a newer one from its sender in the last day (`bus-superseded:`, #266). Retirement to `.undelivered` stops a request *blocking another surface*; it does not deliver it, and nothing reads that directory. At close-day this matters more than in the morning: an undelivered handoff means a worker was never told to start, so whatever it was meant to produce **will not exist overnight** — and the sender still believes it landed. Render per § Bus dead-letter rendering below.
    - `Bash(cat ~/aios/.aios-run/update-held.json 2>/dev/null || echo 'update-held: none')` — **scripts an unattended update held back** (#347). An update that changes a script the operator's settings run by themselves (a hook, the status line) asks first, and with nobody present it holds that set at its current version instead. Prints `update-held: none`, or the hold record itself: the JSON `/aios:update` Step 2.4 writes, with `held` (the files), `whole` (`true` when an unattended run applied nothing at all), `upstream` and `at`. The record is the truth, so the check reads it directly: one plain command with no `$`, which can be pre-approved and so also runs unattended, and which needs no script, so it works on the run where the check itself was held. Render per § Held-update rendering below.
+   - `Bash(cat ~/aios/.aios-run/update-moved.json 2>/dev/null || echo 'update-moved: none')` — **edits to moved files that an unattended update held** (#362). Prints `update-moved: none`, or the record `/aios:update` Step 3.8 writes: a `moved` list of `{old, new, base, saved}`, one entry per file canonical moved after you had changed it.
+   - `Bash(python3 ~/aios/hooks/install/defenses.py --recover)` — **defenses left lowered by an update that died** (#346). Prints nothing, or one line saying it re-raised them. An update under Raised lowers the defenses for its own steps and raises them again at its end; if its session died first, this puts Raised back.
+   - `Bash(python3 ~/aios/hooks/install/defenses.py --check --json)` — **the defense level and the vault commits waiting for a push** (#346). Read `level` and `pending_pushes` from the JSON.
    - `Bash(UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/vault/quiet-until.py list)` — **items deferred until a date** (#341). One `quiet {date} {task}` line per item still quiet, then a `quiet-until:` summary line. Handled per § quiet-until items below.
    - `Bash(bash ~/aios/hooks/vault/unfinished-work.sh)` — **unfinished-work check** (same script `/today` runs). Handled per § Partial work never closes as done below.
    - `Bash(UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/pipeline/model-switch-log.py --report --since {today YYYY-MM-DD})` — **model-switch check** (SETUP Hook F). Each line is a session that finished on a model other than the one it asked for, usually a silent fallback after a flagged message. Empty output (or no log, when Hook F is not wired) means nothing to say: say nothing. Otherwise surface one line per row in the `## Close of Day` block, above the verdict line: `> 🔀 **{name} finished on {to}** (asked for {requested}; {reason})` — and treat that session's unattended output as written by that model when you weigh it.
@@ -91,6 +94,19 @@ Apply the result from step 1's held-update check:
 - **The JSON record** → one line in the `## Close of Day` block, above the verdict line, `{N}` and `{files}` from its `held` list: `> 🔒 **Update held** — {N} script(s) that run by themselves are still on the previous version ({files}); `/aios:update` with you present shows what changed and asks.` With `"whole": true`, say *the whole update is waiting* in place of *still on the previous version*. Never apply them from here.
 - **Anything else** (not valid JSON, or no `held` list) → never read it as nothing held: `> 🔒 **Update held** — the record of a held update can't be read; `/aios:update` with you present reviews it.`
 
+**Defenses rendering (#346):**
+
+- `--recover` printed a line → show it as one line: *"Defenses were left lowered by an update that didn't finish; they are back to Raised."*
+- `level` is `lowered` (an update is running now) → one line: *"Defenses are lowered for an update in progress."*
+- `level` is `raised` and `pending_pushes` > 0 → one line: *"{N} vault commit(s) wait for a push from your terminal (`git -C ~/aios push`); under Raised, sessions don't push."*
+- otherwise silent. Never print the level itself every day; the status line already shows it.
+
+**Moved-edit rendering (beside the held update):**
+
+- **`update-moved: none`** → silent.
+- **The JSON record** → one line in the `## Close of Day` block, under the held-update line, `{N}` and the pairs from its `moved` list: `> 🔒 **Update waiting** — canonical moved {N} file(s) you had changed ({old} → {new}, …); your changes are saved in the backups, not applied. Run `/aios:update` with you here to carry them.`
+- **Anything else** (not valid JSON, or no `moved` list) → never read it as nothing waiting: `> 🔒 **Update waiting** — the record of edits to moved files can't be read; run `/aios:update` with you here to review it.`
+
 ## Bus dead-letter rendering
 
 Apply the result from step 1's dead-letter check:
@@ -109,7 +125,7 @@ Apply the result from step 1's dead-letter check:
 
 ## Aios-update freshness rendering
 
-Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced / access-denied / unreachable / no-config):
+Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced / NEWER-RELEASE / synced-by-version / blocked / access-denied / unreachable / no-config):
 
 - **`TESTING <branch>`** → one line in the `## Close of Day` block: *"Framework: testing `{branch}`, ahead of main — not an update to take."* Never offer `/aios:update` for it.
 
@@ -117,6 +133,9 @@ Apply the result from step 1's `.aios-update` check (BEHIND / TESTING / synced /
 - **`BEHIND`** → surface as a callout at the top of the `## Close of Day` block, before the verdict line: `> 🆕 **Aios-update pending** — local hash `{h}`, upstream `{r}`. Run `/aios:update` before the secondary machine's overnight queue (or first thing tomorrow morning) so fresh commands/templates land in her shift.` This is consequential at close-day specifically because that queue is generated FROM your local state — stale local = stale handoff.
   **When the line carries `machine=`**, the vault is current and this computer has not run that release's own steps (its settings, shell wrappers, plugin cache; `machine=none` means it has no record of them). Say so instead: `> 🆕 **This computer's update steps are pending** — your vault is on `{h}`, but this computer has not run that release's setup steps. Run `/aios:update` here.`
 - **`access-denied`** → callout at the top of the `## Close of Day` block, before the verdict line: `> 🔐 **Framework check refused** — {why}. This machine cannot pull updates until its key or the account's access to the repo is restored.` A task, not a soft mention — it does not fix itself overnight.
+- **`NEWER-RELEASE (local=… remote=…)`** → one line in the `## Close of Day` block: *"AIOS {remote} is out (you have {local}); `/aios:update` with you here takes it (Raised is lowered for the update and comes back after)."*
+- **`synced-by-version (…)`** → silent, as `synced`.
+- **`blocked (why)`** → one line: *"Update check blocked here ({why}), likely the defenses' Raised level; `/aios:update` with you here checks."* Never render it as offline.
 - **`unreachable`** → soft mention near the Observed section: *"aios-update check unreachable at close (offline — fine for now; /today will retry tomorrow)."* Don't escalate.
 - **`no-config`** → silent (no Organization configured = single-vault user, nothing to sync).
 
@@ -852,13 +871,13 @@ Two commits, in this order, so the history says which is which.
 **First, close-day's own writes, by name** — the closed note, and every observed, project, index or snapshot file this run edited:
 
 ```bash
-cd ~/aios && ~/aios/hooks/vault/aios-commit -m "Close day {date}" -- "vault/01 - calendar/{YYYY-MM}/{YYYY-MM-DD}.md" {every other path this run wrote}
+~/aios/hooks/vault/aios-commit -C ~/aios -m "Close day {date}" -- "vault/01 - calendar/{YYYY-MM}/{YYYY-MM-DD}.md" {every other path this run wrote}
 ```
 
 **Then the sweep, under a subject that says it is one:**
 
 ```bash
-cd ~/aios && ~/aios/hooks/vault/aios-commit --vault -m "Sweep uncommitted vault edits at close of day {date}"
+~/aios/hooks/vault/aios-commit -C ~/aios --vault -m "Sweep uncommitted vault edits at close of day {date}"
 ```
 
 Why two. The sweep picks up whatever is uncommitted, and that is not only the human's Obsidian edits. A session still running, or one that closed without committing, has files in it too. In one commit called "Close day", that work would read as close-day's, and nobody could tell afterwards which lines close-day wrote. Separate, the first commit holds the files close-day wrote and the second is plainly labelled a sweep. The split is by **file**, not by line: if someone else also left uncommitted edits in a file close-day wrote (the closed note, typically, edited in Obsidian), those go in whole with the first commit. `aios-commit` stages whole files, and telling one writer's lines from another's in the same file is not something it can do. When there is nothing left to sweep, the second command reports that and commits nothing.

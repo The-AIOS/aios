@@ -31,6 +31,7 @@ Say `/aios:{name}` or just describe what you need. Claude matches intent to comm
 | `/aios:mcps-setup` | Guided MCP setup — tokens, registration, verification | First-time setup or when adding a new MCP | Each MCP registered in `~/.claude/settings.json` + smoke-tested |
 | `/aios:prospect` | Mine the vault for opportunities nobody has named (business, products, offerings) — four blind lenses, a completeness critic, a ranked argued menu | Monthly or quarterly, after a burst (launch, conference, run of client calls) | Ranked menu at `vault/00 - notes/reflections/prospects/` — never commits; offers `lead-generator` for the top pick |
 | `/aios:uninstall` | Remove AIOS from this machine, guided: it inventories what is present, shows every removal and runs each only on your yes, backs up the vault before touching it, and ends with the providers you must revoke yourself | When you want out, or to check what AIOS added |
+| `/aios:defenses` | How guarded your AIOS is, **Standard** or **Raised**, read from Claude Code's live settings and never claimed when it isn't fully in force. Raised runs shell commands in Claude Code's sandbox, hides your credential files from them, protects the code that runs outside the sandbox, and asks before a connector sends or shares anything. Raising is one step; lowering lists what it loosens and asks. |
 | `/aios:role-report` | Period report based on your role pillars | Monthly or quarterly | HTML + PDF at `vault/03 - export/reports/role/` |
 | `/aios:today` | Generate today's daily plan from full vault context | Every morning | Daily note at `vault/01 - calendar/{YYYY-MM}/{YYYY-MM-DD}.md` |
 | `/aios:trace` | Track how thinking about an idea evolved over time | When revisiting a topic | Timeline of belief shifts with source snippets |
@@ -216,7 +217,7 @@ These run independently from the terminal — no command or skill required.
 
 ### `claude-identity` — multi-account quota autopilot (macOS, Linux, Windows)
 
-Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions move to the new account on their next request, so transcripts continue uninterrupted; restarting them on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
+Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
 
 ```bash
 ~/aios/hooks/claude-identity/claude-identity.sh whoami    # current + next in rotation

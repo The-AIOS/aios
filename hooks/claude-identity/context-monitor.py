@@ -647,6 +647,25 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 KEY_HINTS = "\\⏎ new line · esc interrupt"
 
 
+def get_defenses_display():
+    """The defense level as a badge (#346): nothing on Standard. Read by hooks/install/defenses.py from the
+    live settings, never from a note of what was set; any failure shows nothing rather than a wrong level."""
+    try:
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "install", "defenses.py")
+        spec = importlib.util.spec_from_file_location("aios_defenses", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        level = mod.quick_level()
+        since = (mod.load_quiet(mod.UPDATE_MARK) or {}).get("at", "") if level == "lowered" else ""
+    except Exception:
+        return ""
+    if level == "lowered":
+        return " \033[93m⚠ lowered for an update%s\033[0m" % (" since " + since if since else "")
+    return {"raised": " \033[92m🛡 raised\033[0m", "custom": " \033[93m🛡 custom\033[0m",
+            "lowered": " \033[93m⚠ lowered for an update\033[0m"}.get(level, "")
+
+
 def get_effort_display(data):
     """` · high` when the payload carries a known `effort.level`, else "".
 
@@ -745,6 +764,7 @@ def main():
             # f"{people_display}"  # people-equivalent metric hidden — enable if you want it back
             f"{rate_display}"
             f"{account_display}"
+            f"{get_defenses_display()}"
             f" \033[90m|\033[0m \033[2m{KEY_HINTS}\033[0m"
         )
 

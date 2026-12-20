@@ -85,6 +85,10 @@ What changes then: a session started anywhere else (a scheduled `claude -p` job,
 
 ---
 
+## Raise the defenses: `/aios:defenses`
+
+The first answer to "how do I make it safer?" is one command. **`/aios:defenses`** shows the level actually in force, **Standard** or **Raised**, read from Claude Code's live settings. It raises the level in one step and lowers it only after listing what it loosens. **Raised** runs shell commands in Claude Code's sandbox, hides the credential files listed under [Uninstall](#uninstall) from them, write-protects the code that runs outside the sandbox (the AIOS's hooks, connectors, plugins, `.claude/` and git hooks), asks before a connector sends, posts or shares, and blocks a short list of common accidents. **What it does not confine:** MCP servers, Claude Code hooks and the App's own processes run outside the sandbox, and the deny list catches accidents rather than guaranteeing anything. The sections below are the why behind each part.
+
 ## The one thing to understand first
 
 AIOS gives an AI session three things at once: **a large persistent memory of you**, **credentials that act as you**, and **the ability to run commands on your machine**. Each is ordinary on its own. Together they make something unusual, and the honest way to say it is:
