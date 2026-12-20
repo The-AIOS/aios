@@ -1182,6 +1182,9 @@ jobs:
         # session keeps burning the capped account. This is the only sensor.
         run: bash tests/adoption-detector.test.sh
 
+      - name: a session the client forked after an account change is reported once, with its old name
+        run: bash tests/branched-session.test.sh
+
       - name: every workflow expression names a real context
         # THE ONE CHECK THAT CANNOT SAVE ITSELF, kept here anyway for the case where the file is
         # still valid and a bad expression is added alongside. An INVALID expression produces
