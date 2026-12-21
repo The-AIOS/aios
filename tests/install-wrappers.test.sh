@@ -103,7 +103,7 @@ rm -f "$tmp/args"; runspawn --effort low --advisor scale worker "task"
 A=$(cat "$tmp/args" 2>/dev/null)
 printf '%s\n' "$A" | grep -x -- '--effort' >/dev/null && printf '%s\n' "$A" | grep -x low >/dev/null && ok "--effort low reaches claude as --effort low" || no "--effort did not reach claude" "$A"
 SET=$(printf '%s\n' "$A" | grep -A1 -x -- '--settings' | tail -1)
-[ -n "$SET" ] && grep -q '"advisorModel":"claude-sonnet-5-5"' "$tmp/settings" 2>/dev/null && ok "--advisor scale reaches claude as a settings file naming claude-sonnet-5-5" || no "--advisor did not reach claude" "settings: $SET"
+[ -n "$SET" ] && grep -q '"advisorModel":"claude-sonnet-5-6"' "$tmp/settings" 2>/dev/null && ok "--advisor scale reaches claude as a settings file naming claude-sonnet-5-6" || no "--advisor did not reach claude" "settings: $SET"
 [ -n "$SET" ] && [ ! -e "$SET" ] && ok "the advisor settings file is deleted when the session exits" || no "advisor settings file left behind" "$SET"
 rm -f "$tmp/args" "$tmp/settings"; runspawn --advisor claude-opus-5-5 worker "task"
 SET=$(grep -A1 -x -- '--settings' "$tmp/args" 2>/dev/null | tail -1)
@@ -219,7 +219,7 @@ modelof(){ grep -A1 -x -- '--model' "$tmp/args" 2>/dev/null | tail -1; }
 ispawn(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT -u CLAUDE_ADVISOR_MODEL -u CLAUDE_INHERIT_MODEL -u CLAUDE_MODEL "$@"; }
 runi(){ ispawn HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" "$@" 2>&1; }
 rm -f "$tmp/args"; runi worker "task" >/dev/null
-[ "$(modelof)" = 'claude-opus-5-5[1m]' ] && ok "control: a plain spawn passes the launcher's pin as --model" || no "control: a plain spawn passed '$(modelof)'" "$(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
+[ "$(modelof)" = 'claude-opus-5-6[1m]' ] && ok "control: a plain spawn passes the launcher's pin as --model" || no "control: a plain spawn passed '$(modelof)'" "$(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
 rm -f "$tmp/args"; runi --inherit-model worker "task" >/dev/null
 [ -f "$tmp/args" ] && ! grep -q -x -- '--model' "$tmp/args" && ok "spawn --inherit-model starts claude with no --model at all" || no "--inherit-model still passed a model" "$(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
 grep -q -x -- '--remote-control' "$tmp/args" && grep -q -x 'worker' "$tmp/args" && ok "and everything else the launcher adds is still there (--remote-control, the name)" || no "--inherit-model dropped more than the model" "$(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
@@ -232,7 +232,7 @@ for bad in "--tier fast" "--model claude-haiku-5-5"; do
 done
 # A spawn made from inside an inheriting session must not inherit by accident.
 rm -f "$tmp/args"; ispawn CLAUDE_INHERIT_MODEL=1 HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" worker "task" >/dev/null 2>&1
-[ "$(modelof)" = 'claude-opus-5-5[1m]' ] && ok "a plain spawn from inside an inheriting session passes the pin again" || no "the inherit variable leaked into a plain spawn" "$(modelof)"
+[ "$(modelof)" = 'claude-opus-5-6[1m]' ] && ok "a plain spawn from inside an inheriting session passes the pin again" || no "the inherit variable leaked into a plain spawn" "$(modelof)"
 rm -f "$tmp/args"; ispawn CLAUDE_INHERIT_MODEL=1 HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" --tier fast worker "task" >/dev/null 2>&1
 [ "$(modelof)" = 'claude-haiku-5-5' ] && ok "and a tier given there still names its model" || no "a tier lost to a leaked inherit variable" "$(modelof)"
 rm -f "$tmp/args"; out=$(runi --inherit-model=1 worker "task"); rc=$?
