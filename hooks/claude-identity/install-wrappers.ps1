@@ -243,7 +243,7 @@ function Invoke-ClaudeWithRespawn {
     # comment for the why). Override via $env:CLAUDE_MODEL (Sonnet, 3P, etc.).
     # The judgment-rung pin -- same literal as install-wrappers.sh, which explains why it is a
     # pin rather than an inherit. tests/model-routing.test.sh fails if the two disagree.
-    $modelToUse = if ($env:CLAUDE_MODEL) { $env:CLAUDE_MODEL } else { 'claude-opus-5-5[1m]' }
+    $modelToUse = if ($env:CLAUDE_MODEL) { $env:CLAUDE_MODEL } else { 'claude-opus-5-6[1m]' }
     $modelArgs = @('--model', $modelToUse)
     # CLAUDE_INHERIT_MODEL=1 (spawn -InheritModel): no --model at all, so the session runs on the
     # model the operator saved, as a plain `claude` does. $env:CLAUDE_MODEL is not consulted either.
@@ -428,7 +428,7 @@ function spawn {
     # running. 'scale' is its successor for new work.
     $spawnModel = switch ($Tier) {
         'frontier'   { 'claude-fable-5-2' }
-        'scale'      { 'claude-sonnet-5-5' }
+        'scale'      { 'claude-sonnet-5-6' }
         'fast'       { 'claude-haiku-5-5' }
         'mechanical' { 'claude-sonnet-4-6' }   # legacy alias -- do not remap
         default      { $null }                 # judgment / unset -> frontier default
@@ -441,8 +441,8 @@ function spawn {
     $spawnAdvisor = switch ($Advisor) {
         ''         { $null }
         'frontier' { 'claude-fable-5-2' }
-        'judgment' { 'claude-opus-5-5' }
-        'scale'    { 'claude-sonnet-5-5' }
+        'judgment' { 'claude-opus-5-6' }
+        'scale'    { 'claude-sonnet-5-6' }
         'fast'     { 'claude-haiku-5-5' }
         default    { $Advisor }
     }

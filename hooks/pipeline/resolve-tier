@@ -20,7 +20,7 @@
 #   resolve-tier judgment    -> (empty, exit 0) = inherit the binary's default
 #   resolve-tier bogus       -> error on stderr, exit 2, rungs listed
 #   resolve-tier --list      -> every rung and what it resolves to
-#   resolve-tier --launch-model judgment -> claude-opus-5-5[1m]: what the launcher STARTS
+#   resolve-tier --launch-model judgment -> claude-opus-5-6[1m]: what the launcher STARTS
 #
 # An EMPTY stdout with exit 0 is a real answer, not a failure: `judgment` deliberately
 # means "the frontier default", which is expressed by passing no --model. A caller must
@@ -46,7 +46,7 @@ rung_model() {
   case "$1" in
     frontier)   printf 'claude-fable-5-2' ;;
     judgment)   printf '' ;;                            # inherit the binary's default
-    scale)      printf 'claude-sonnet-5-5' ;;
+    scale)      printf 'claude-sonnet-5-6' ;;
     fast)       printf 'claude-haiku-5-5' ;;
     mechanical) printf 'claude-sonnet-4-6' ;;           # legacy alias — do not remap
     *)         return 2 ;;
@@ -56,7 +56,7 @@ RUNGS="frontier judgment scale fast mechanical"
 
 # What the launcher starts when a rung resolves to empty: the literal in install-wrappers.sh
 # and .ps1 (`${CLAUDE_MODEL:-…}`). tests/resolve-tier.test.sh fails if the three disagree.
-LAUNCHER_PIN='claude-opus-5-5[1m]'
+LAUNCHER_PIN='claude-opus-5-6[1m]'
 
 usage() {
   echo "usage: resolve-tier <rung>   |   resolve-tier --list   |   resolve-tier --launch-model <rung>" >&2
