@@ -47,8 +47,8 @@ working.
   | rung | advisor model |
   |---|---|
   | `frontier` | `claude-fable-5-2` |
-  | `judgment` | `claude-opus-5-5` |
-  | `scale` | `claude-sonnet-5-5` |
+  | `judgment` | `claude-opus-5-6` |
+  | `scale` | `claude-sonnet-5-6` |
   | `fast` | `claude-haiku-5-5` |
 
   Anything else is taken as a model id, and must match `^[A-Za-z0-9._\[\]-]+$` (it is written
