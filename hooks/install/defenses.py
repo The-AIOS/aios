@@ -394,7 +394,8 @@ def protected_settings():
         # the temp folders every Claude Code session shares: other sessions keep scripts there and run them with no limits
         "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
         "~/.aios", "~/.claude/projects", "~/.claude/history.jsonl", "~/.claude/CLAUDE.md", "~/.claude/settings.json"]
-    out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS + config_dir_hidden()
+    out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS
+    out["sandbox"]["filesystem"]["denyRead"] += config_dir_hidden(out["sandbox"]["filesystem"]["denyRead"])
     out["sandbox"]["filesystem"]["denyWrite"] += ["/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid()]
     out["sandbox"]["credentials"] = {"envVars": [{"name": n, "mode": "deny"} for n in KEY_NAMES]}
     out["env"] = {"CLAUDE_CODE_TMPDIR": PROTECTED_TMP}
@@ -407,17 +408,16 @@ def protected_settings():
     return out
 
 
-CONFIG_HIDDEN = [".credentials.json", ".claude.json", "projects", "history.jsonl", "file-history", "backups", "settings.json", "CLAUDE.md"]
-
-
-def config_dir_hidden():
-    """Claude Code keeps its sign-in, conversations and settings in CLAUDE_CONFIG_DIR when that is set: hide the same
-    things there as in ~/.claude. Absolute only; protected_env refuses a relative one."""
-    cd = os.environ.get("CLAUDE_CONFIG_DIR", "")
-    if not os.path.isabs(os.path.expanduser(cd)):
+def config_dir_hidden(hidden):
+    """Claude Code keeps its sign-in, conversations and settings in CLAUDE_CONFIG_DIR when that is set, ~/.claude.json
+    included: hide there every ~/.claude entry that is hidden, read from the list itself so the two can't drift apart.
+    Absolute only; protected_env refuses a relative one."""
+    cd = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", ""))
+    if not os.path.isabs(cd):
         return []
-    real = os.path.realpath(os.path.expanduser(cd))
-    return [] if real == os.path.realpath(os.path.join(HOME, ".claude")) else [os.path.join(real, x) for x in CONFIG_HIDDEN]
+    real = os.path.realpath(cd)
+    names = [".claude.json"] + [h[len("~/.claude/"):] for h in hidden if h.startswith("~/.claude/")]
+    return [os.path.join(real, n) for i, n in enumerate(names) if n not in names[:i]]
 
 
 def key_names():
@@ -439,7 +439,10 @@ def protected_in_force():
     try:
         extra = have["sandbox"]["credentials"].pop("envVars")
         base = want["sandbox"]["credentials"].pop("envVars")
-        return have == want and all(e in extra for e in base) and all(e.get("mode") == "deny" for e in extra)
+        # hidden paths too are only ever added (another config folder's, from an earlier preparation)
+        more, need = have["sandbox"]["filesystem"].pop("denyRead"), want["sandbox"]["filesystem"].pop("denyRead")
+        return (have == want and all(e in extra for e in base) and all(e.get("mode") == "deny" for e in extra)
+                and isinstance(more, list) and all(p in more for p in need))
     except (AttributeError, KeyError, TypeError):
         return False
 
@@ -547,9 +550,15 @@ def protected_session(lang=""):
     own_folder(PROTECTED_DIR)
     own_folder(PROTECTED_TMP)
     os.chmod(PROTECTED_TMP, 0o700)
+    env = protected_env(exe, stop)                         # its refusals come before anything is written
     want = protected_settings()
-    # Names only ever get added: a session that is still open keeps every key it had hidden.
+    # Names and hidden paths only ever get added: a session that is still open keeps everything it had hidden.
     old = load_quiet(PROTECTED) or {}
+    try:
+        want["sandbox"]["filesystem"]["denyRead"] += [p for p in old["sandbox"]["filesystem"]["denyRead"]
+                                                      if isinstance(p, str) and p not in want["sandbox"]["filesystem"]["denyRead"]]
+    except (KeyError, TypeError, AttributeError):
+        pass
     try:
         kept = {e["name"] for e in old["sandbox"]["credentials"]["envVars"] if e.get("mode") == "deny"}
     except (KeyError, TypeError, AttributeError):
@@ -566,7 +575,7 @@ def protected_session(lang=""):
             "--plugin-dir", plugin, "--settings", PROTECTED]
     # contract 2: env is the session's WHOLE environment. A reader that knows only 1 opens nothing.
     return {"contract": 2, "cwd": os.path.realpath(PROTECTED_DIR), "args": args,
-            "prompt": "/aios:protected" + (" " + lang if lang else ""), "env": protected_env(exe, stop)}
+            "prompt": "/aios:protected" + (" " + lang if lang else ""), "env": env}
 
 
 def open_protected(plan):

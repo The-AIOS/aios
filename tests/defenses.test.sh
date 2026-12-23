@@ -389,9 +389,14 @@ psproxy(){ HTTPS_PROXY=http://me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy set
 psproxy2(){ HTTPS_PROXY=me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password and no scheme" psproxy2
 pscfg(){ CLAUDE_CONFIG_DIR=rel/cfg ps_ "$@"; }; refused "a CLAUDE_CONFIG_DIR that is not a full path" pscfg
 psfresh; mkdir -p "$T/cfg"; OUT=$(CLAUDE_CONFIG_DIR="$T/cfg" ps_ 2>/dev/null); RT=$(cd "$T/cfg" && pwd -P)
-js "$PF" 'all("%s/%s" % ("'"$RT"'", x) in d["sandbox"]["filesystem"]["denyRead"] for x in (".credentials.json", ".claude.json", "projects", "history.jsonl"))' | grep -q True \
+js "$PF" 'all("%s/%s" % ("'"$RT"'", x) in d["sandbox"]["filesystem"]["denyRead"] for x in (".credentials.json", ".claude.json", "projects", "history.jsonl", "identities", "spotify-cache.json", "backups"))' | grep -q True \
   && [ "$(printf '%s' "$OUT" | js /dev/stdin 'd["env"]["CLAUDE_CONFIG_DIR"]')" = "$RT" ] \
   && ok "a config folder elsewhere: its sign-in and conversations are hidden too" || no "a CLAUDE_CONFIG_DIR elsewhere left its sign-in readable" "$(cat "$PF")"
+ps_ >/dev/null 2>&1; js "$PF" '"'"$RT"'/.credentials.json" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
+  && ok "prepared again without it: what that folder's session had hidden stays hidden" || no "a later preparation dropped another config folder's hidden paths"
+CLAUDE_CONFIG_DIR="$H/.claude" ps_ >/dev/null 2>&1; js "$PF" '"'"$(cd "$H/.claude" && pwd -P)"'/.claude.json" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && ok "CLAUDE_CONFIG_DIR set to ~/.claude: the .claude.json inside it is hidden too" || no "~/.claude/.claude.json stayed readable"
+psfresh; rm -f "$PF"; HTTPS_PROXY=me:pw@proxy ps_ >/dev/null 2>&1; [ ! -e "$PF" ] && ok "a refused preparation writes no rules" || no "a refused preparation still wrote the rules file"
 psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
 OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")
 printf '%s' "$OUT" | python3 -c '
