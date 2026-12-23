@@ -148,6 +148,29 @@ PY
   fi
 fi
 
+# A name with a "/", spaces or quotes still gets its prompt file, directly in the run dir (#628).
+got=""
+[ -n "$PYR" ] && got=$(CLAUDE_CONFIG_DIR="$T" AIOS_RUN_DIR="$T/run-names" "$PYR" - <<'PY' 2>&1 | tr -d '\r'
+import importlib.util, os
+s = importlib.util.spec_from_file_location("r", "hooks/claude-identity/_resume.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+seen = []
+m.subprocess.run = lambda *a, **k: seen.append(a[0]) or m.subprocess.CompletedProcess(a, 0, "", "")
+name = """web/api "v2" it's"""
+m.respawn_in_terminal(name, "/tmp", 'carry on: "a/b"', "sid")
+d = os.environ["AIOS_RUN_DIR"]
+for f in os.listdir(d):
+    print(f, open(os.path.join(d, f), encoding="utf-8").read().strip(), os.path.join(d, f) in str(seen))
+print(open(m._write_prompt_to_tempfile("plain_name-1", "x"), encoding="utf-8").name[len(d) + 1:])
+PY
+)
+if [ -n "$PYR" ]; then
+  case "$got" in
+    "resume-prompt-web-api--v2--it-s.md carry on: \"a/b\" True
+resume-prompt-plain_name-1.md") ok "a session name with / spaces and quotes gets its prompt file in the run dir" ;;
+    *) no "prompt file name" "got  $got" ;;
+  esac
+fi
+
 # The reader is found through a symlink too (abspath would look beside the link and the resume
 # would silently go back to launch names).
 if [ -n "$PYR" ] && ln -s "$PWD/hooks/claude-identity/_resume.py" "$T/linked_resume.py" 2>/dev/null; then

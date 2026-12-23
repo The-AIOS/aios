@@ -591,8 +591,13 @@ def _write_prompt_to_tempfile(name: str, prompt: str) -> str:
 
     Mirrors the spawn-wrapper fix in ~/.zshrc (Apr 22) where `$task`
     always goes to ~/.aios/run/spawn-task-$name.md and only a fixed bootstrap
-    prompt is interpolated. Same class of bug, same fix."""
-    path = os.path.join(_run_dir(), f"resume-prompt-{name}.md")
+    prompt is interpolated. Same class of bug, same fix.
+
+    A session can be renamed to anything, so every character of the name that is
+    not in [A-Za-z0-9_-] becomes "-" in the file name (#628): a "/" would point
+    into a folder that does not exist."""
+    safe_name = re.sub(r"[^A-Za-z0-9_-]", "-", name)
+    path = os.path.join(_run_dir(), f"resume-prompt-{safe_name}.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write(prompt + "\n")
     return path
