@@ -759,7 +759,11 @@ def main():
         else:
             model_display = f"\033[94m[{model_name}]\033[0m"
 
+        shield = get_defenses_display()
+        # First in a protected session: a pane cuts the line on the right, and this is what must stay visible there.
+        protected = os.environ.get("AIOS_PROTECTED_SESSION") == "1"
         status_line = (
+            f"{shield.strip() + ' ' if protected and shield else ''}"
             f"{swap_banner}"  # empty when no recent swap; prominent red banner for SWAP_BANNER_TTL_SECS after
             f"{model_display} "
             f"\033[93m📁 {directory}\033[0m"
@@ -768,7 +772,7 @@ def main():
             # f"{people_display}"  # people-equivalent metric hidden — enable if you want it back
             f"{rate_display}"
             f"{account_display}"
-            f"{get_defenses_display()}"
+            f"{'' if protected else shield}"
             f" \033[90m|\033[0m \033[2m{KEY_HINTS}\033[0m"
         )
 
