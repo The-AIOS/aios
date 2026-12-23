@@ -408,6 +408,9 @@ mkdir -p "$T/dots"; : > "$T/dots/claude-settings.json"; : > "$T/dots/claude-sett
 js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.claude", "~/.claude.json.backup", "'"$RD"'/claude-settings.json", "'"$RD"'/claude-settings.json.old"))' | grep -q True \
   && pbadge 1 | grep '🛡 protected' >/dev/null && ok "Claude Code's folder is closed whole; copies of .claude.json and a linked settings file's target are hidden too" || no "a copy beside the folder, or a linked settings file, is readable" "$(cat "$PF")"
 psfresh; mkdir -p "$H/.claude"; mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$H/aios-protected"; refused "a link put where the folder should be" ps_
+psfresh; mkdir -p "$T/away/projects" "$H/.claude"; : > "$T/away/creds.json"; ln -s "$T/away/projects" "$H/.claude/projects"; ln -s "$T/away/creds.json" "$H/.claude/.credentials.json"; ps_ >/dev/null 2>&1; RA=$(cd "$T/away" && pwd -P)
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("'"$RA"'/projects", "'"$RA"'/creds.json"))' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
+  && ok "a link inside Claude Code's folder: where it points is hidden too" || no "a link inside Claude Code's folder leaves its target readable" "$(cat "$PF")"
 psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
 OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")
 printf '%s' "$OUT" | python3 -c '
@@ -416,7 +419,8 @@ p=json.load(sys.stdin)["env"]["PATH"].split(":"); pd=os.path.realpath(sys.argv[1
 sys.exit(0 if p and all(os.path.isabs(d) and not os.path.realpath(d).startswith(pd) for d in p) else 1)' "$H/aios-protected" \
   && printf '%s' "$OUT" | grep -q "\"PATH\": \"$PB:" && ok "the plan's PATH holds only full paths, none inside the protected folder, and starts at the claude it found there" || no "the plan's PATH can run a program from the protected folder" "$OUT $(cat "$T/err")"
 if [ -x /opt/homebrew/bin/claude ] || [ -x /usr/local/bin/claude ]; then ok "no claude anywhere: not measurable on this machine"
-else PATH="/usr/bin:/bin" HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" --protected-session >/dev/null 2>"$T/err"; grep 'Claude Code was not found' "$T/err" >/dev/null && ok "no claude anywhere: refused" || no "a plan without claude" "$(cat "$T/err")"; fi
+else SB="$T/sbonly"; mkdir -p "$SB"; cp "$PB/bwrap" "$PB/socat" "$SB/"   # Linux checks for the sandbox's tools first
+  PATH="$SB:/usr/bin:/bin" HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" --protected-session >/dev/null 2>"$T/err"; grep 'Claude Code was not found' "$T/err" >/dev/null && ok "no claude anywhere: refused" || no "a plan without claude" "$(cat "$T/err")"; fi
 psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"
 OUT=$(ps_ --open </dev/null 2>&1); [ $? != 0 ] && printf '%s' "$OUT" | grep 'terminal window of its own' >/dev/null && ok "--open refuses to start inside a session" || no "--open ran without a terminal" "$OUT"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"

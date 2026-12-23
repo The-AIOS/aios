@@ -427,16 +427,24 @@ def config_dirs():
 
 
 def settings_copies():
-    """Copies of .claude.json beside it (backups by the AIOS or anyone else), and the file a linked settings file points
-    to when that lies outside Claude Code's folder: they hold what the originals hold. Listed when a session is
-    prepared, because only macOS takes wildcards."""
+    """Copies of .claude.json beside it (backups by the AIOS or anyone else), and what a link in Claude Code's folder
+    points to outside it (a linked settings file with its copies): they hold what the originals hold. Listed when a
+    session is prepared, because only macOS takes wildcards."""
     import glob
     found = [os.path.join(HOME, ".claude.json")] + glob.glob(os.path.join(glob.escape(HOME), ".claude.json*"))
     for d in [CLAUDE] + config_dirs():
-        for name in ("settings.json", "settings.local.json"):
-            real = os.path.realpath(os.path.join(d, name))
-            if real != os.path.join(d, name) and os.path.exists(real):     # a link: hide where it points, and its copies
-                found += [real] + glob.glob(glob.escape(real) + "*")
+        real_d = os.path.realpath(d)
+        try:
+            entries = os.listdir(d)
+        except OSError:
+            entries = []
+        for name in entries:                                # a link in the folder: closing the folder may not close where
+            path = os.path.join(d, name)                    # it points (projects or the sign-in kept elsewhere), so hide that
+            real = os.path.realpath(path)
+            if os.path.islink(path) and os.path.exists(real) and not (real + os.sep).startswith(real_d + os.sep):
+                found.append(real)
+                if name.startswith("settings"):            # a linked settings file: its copies beside it too
+                    found += glob.glob(glob.escape(real) + "*")
     out = []
     for f in sorted(found):
         p = tilde(f)
