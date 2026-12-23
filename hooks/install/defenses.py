@@ -24,8 +24,11 @@ WHAT RAISED WRITES into ~/.claude/settings.json (merged, never replacing an oper
 No github.com: under Raised, vault commits wait for a push from your own terminal.
 
 THE LEDGER (~/.claude/aios-defenses.json, outside the vault) records exactly what --set raised added, so
---set standard removes that and nothing else. Without a ledger, Standard removes only rules Raised would
-have written, and says so. The level is never read from the ledger: --check derives it from the settings.
+--set standard removes that and nothing else. Without a ledger, the switch looks for its mark, a write
+denied to one of the AIOS's own folders, which only Raised writes: with it, Standard removes the rules
+Raised would have written, and says so; without it, the sandbox or a deny rule in the settings is the
+operator's own, the level reads standard, and lowering removes nothing. A level is never claimed from the
+ledger alone: --check derives it from the settings.
 Exit: 0 ok · 1 settings unreadable or not writable (nothing written) · 2 the write did not verify · 3 a
 lowering needs --yes (the list is printed).
 """
@@ -51,9 +54,9 @@ UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
 UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
 UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")      # what sandboxed sessions `uv run` with
 ABSENT = "__absent__"
-# The Raised network line, signed by marketing; the App's card uses sentence 1 as written.
+# The Raised network line. Sentence 1 is signed by marketing; use it as written.
 NET_LINE_1 = "Under Raised, session commands reach no internet host except the update check's."
-NET_LINE_2 = "To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after."
+NET_LINE_2 = "To build software in a session, lower to Standard with /aios:defenses and raise it after."
 
 # Connector tools that send, post, share or change access, by the connector they belong to. A server is
 # recognised by its registered name or by the package in its command, so any name an operator chose works.
@@ -116,11 +119,13 @@ def raised(connectors=True):
                  "~/.config/gh"] + [r + "/mcps/playwright-mcp/auth" for r in rs]
     if sys.platform == "darwin":
         deny_read.append("~/.claude-acct-*")    # wildcards work in sandbox paths on macOS only
-    ask = []
-    for p in protected:
-        ask += ["Edit(%s/**)" % p, "Write(%s/**)" % p] if not p.endswith("config") else ["Edit(%s)" % p, "Write(%s)" % p]
-    for f in ("~/.claude/settings.json", "~/.claude/settings.local.json", tilde(LEDGER), tilde(UPDATE_MARK)):
-        ask += ["Edit(%s)" % f, "Write(%s)" % f]
+    # Edit(path) rules only. Claude Code applies them to every tool that writes a file, never matches a
+    # Write(path) rule, and warns about each one when a session opens.
+    # An AIOS outside the home folder has an absolute path, and a permission rule spells that with two
+    # slashes: one slash means "from the settings file's folder", which matched nothing. (Sandbox paths take one.)
+    rule = lambda p: "/" + p if p.startswith("/") else p
+    ask = ["Edit(%s)" % rule(p) if p.endswith("config") else "Edit(%s/**)" % rule(p) for p in protected]
+    ask += ["Edit(%s)" % f for f in ("~/.claude/settings.json", "~/.claude/settings.local.json", tilde(LEDGER), tilde(UPDATE_MARK))]
     for r in rs:
         ask.append("Bash(python3 %s/hooks/install/defenses.py --set *)" % r)
     if connectors:
@@ -241,6 +246,13 @@ def effective(rules=None):
     return lists, scalars
 
 
+def switch_wrote(lists, rules):
+    """Whether the switch put rules here: its ledger, or its mark, a write denied to one of the AIOS's own
+    folders. The sandbox turned on, or a deny rule for `rm -rf /`, is ordinary Claude Code and proves nothing."""
+    key = "sandbox.filesystem.denyWrite"
+    return os.path.exists(LEDGER) or bool(set(lists.get(key) or []) & set(rules["lists"][key]))
+
+
 def check():
     rules = raised()
     lists, scalars = effective()
@@ -264,7 +276,7 @@ def check():
         level = "lowered"
     elif not missing:
         level = "raised"
-    elif present == 0:
+    elif present == 0 or not switch_wrote(lists, rules):
         level = "standard"
     else:
         level = "custom"
@@ -275,7 +287,6 @@ def check():
     notes = [
         "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
-        # The wording is signed by marketing and shared with the App's card; use it as written.
         "%s %s" % (NET_LINE_1, NET_LINE_2),
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
         "The daily update check reads the framework's released version from raw.githubusercontent.com; a mounted "
@@ -291,12 +302,13 @@ def check():
         "level": level,
         "since": (mark or {}).get("at"),
         "missing": missing if level in ("custom", "lowered") else [],
+        "own_sandbox": level == "standard" and scalars.get("sandbox.enabled", (False,))[0] is True,
         "excluded_commands": holes,
         "extra_hosts": extra_hosts,
         "connectors_asking": names,
         "pending_pushes": pending,
         "notes": notes,
-        "restart": "Sandbox changes apply to new sessions; restart open sessions to have them take effect.",
+        "restart": "This takes effect right away, in open sessions too. If one still works the old way, restart it.",
     }
 
 
@@ -309,7 +321,7 @@ def quick_level():
     lists, scalars = effective(rules)
     want = [scalars.get(k, (ABSENT,))[0] == v for k, v in rules["scalars"].items()]
     want += [i in set(lists.get(k, [])) for k, items in rules["lists"].items() for i in items]
-    return "raised" if all(want) else ("standard" if not any(want) else "custom")
+    return "raised" if all(want) else ("custom" if any(want) and switch_wrote(lists, rules) else "standard")
 
 
 def load_quiet(path):
@@ -392,7 +404,9 @@ def lowering_plan():
         lists = led["added"].get("lists", {})
         scalars = led["added"].get("scalars", {})
         known = True
-    else:                                           # no ledger: only rules Raised would have written
+    elif not switch_wrote({"sandbox.filesystem.denyWrite": get(data, "sandbox.filesystem.denyWrite")}, raised()):
+        return data, {}, {}, [], True               # no ledger and no mark: every rule here is the operator's own
+    else:                                           # a lost ledger: only rules Raised would have written
         rules = raised()
         lists = {k: [i for i in v if i in (get(data, k) or [])] for k, v in rules["lists"].items()}
         scalars = {k: {"before": ABSENT} for k, v in rules["scalars"].items() if get(data, k, ABSENT) == v}
@@ -476,6 +490,9 @@ def main():
             if lines:
                 print(check()["restart"])
         elif a.set == "standard":
+            if not lowering_plan()[3] and not os.path.exists(LEDGER):
+                print("Already Standard. Nothing here was added by Raised, so nothing was removed.")
+                return
             plan = set_standard(a.yes)
             print("Standard. Loosened:" if plan else "Already Standard.")
             print("\n".join(plan))
@@ -531,6 +548,8 @@ def main():
             else:
                 print("Defenses: %s%s" % ("lowered for an update" if r["level"] == "lowered" else r["level"],
                                           " since %s" % r["since"] if r["since"] else ""))
+                if r["own_sandbox"]:
+                    print("  yours: your own settings already run session commands in Claude Code's sandbox; Raised adds to it and lowering leaves it on")
                 for m in r["missing"]:
                     print("  differs: " + m)
                 for x in r["excluded_commands"]:

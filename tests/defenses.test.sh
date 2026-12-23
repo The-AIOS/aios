@@ -30,9 +30,9 @@ OUT=$(df --set raised); [ "$(level)" = raised ] && ok "--set raised, then --chec
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
 [ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
 [ "$(js "$S" 'd["sandbox"]["network"]["strictAllowlist"]')" = True ] && ok "an unlisted host is refused, never asked (strictAllowlist)" || no "strictAllowlist is not true"
-OUT=$(df --set raised); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard (on the App's Defenses card, with '!' or in your terminal) and raise it after." \
-  && df --check | grep -qF "To build software in a session, lower to Standard (on the App's Defenses card" \
-  && ok "--set raised and --check carry the signed network wording exactly" || no "the network wording differs from the signed text" "$OUT"
+OUT=$(df --set raised); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard with /aios:defenses and raise it after." \
+  && df --check | grep -qF "To build software in a session, lower to Standard with /aios:defenses" \
+  && ok "--set raised and --check carry the network wording exactly" || no "the network wording differs" "$OUT"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
 js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
@@ -41,6 +41,8 @@ js "$S" '"~/.config/gh" in d["sandbox"]["filesystem"]["denyRead"] and "~/aios/mc
   && ok "reads are denied to the gh token and the browser-login folder" || no "denyRead lacks the gh token or the browser login"
 js "$S" '"Edit(~/aios/hooks/**)" in d["permissions"]["ask"] and "Edit(~/.claude/settings.json)" in d["permissions"]["ask"]' | grep -q True \
   && ok "the file tools ask before editing hooks/ and the settings" || no "Edit asks missing"
+js "$S" 'not any(x.startswith("Write(") for x in d["permissions"]["ask"])' | grep -q True \
+  && ok "no Write(path) rule: Claude Code never matches one and warns about it at every start" || no "a Write(path) rule was written"
 js "$S" 'not any("github.com" in json.dumps(v) for v in [d.get("sandbox",{}).get("network",{})])' | grep -q True \
   && ok "no github.com is allowed to sandboxed commands" || no "github.com was allowed"
 [ -d "$H/.aios/spawn-inbox" ] && [ -d "$H/.aios/bus-payloads" ] && ok "the allow-listed bus folders exist (a missing path has no effect on Linux)" || no "bus folders not created"
@@ -80,6 +82,20 @@ OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && pr
 fresh; printf '{"permissions": {"ask": ["Bash(git push *)"]}}' > "$S"; df --set raised >/dev/null; rm "$H/.claude/aios-defenses.json"
 OUT=$(df --set standard --yes); [ "$(js "$S" 'd["permissions"]["ask"]')" = "['Bash(git push *)']" ] && printf '%s' "$OUT" | grep -q 'no ledger' \
   && ok "lost ledger: Standard removes only the switch's own rules, and says so" || no "a lost ledger removed the wrong rules" "$OUT"
+# 6b. The operator's own sandbox, set before the switch was ever used: Standard, and no lowering touches it.
+fresh; cat > "$S" <<'EOF'
+{"permissions": {"deny": ["Bash(rm -rf /)", "Bash(rm -rf ~)"]}, "sandbox": {"enabled": true, "excludedCommands": ["osascript *"]}}
+EOF
+cp "$S" "$T/own.json"
+same(){ python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))==json.load(open(sys.argv[2])) else 1)' "$1" "$2"; }
+OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "standard"' && printf '%s' "$OUT" | grep -q '"own_sandbox": true' && printf '%s' "$OUT" | grep -q '"missing": \[\]' \
+  && ok "the operator's own sandbox reads Standard, named as theirs, with no list of differences" || no "an operator's own sandbox read as the switch's" "$OUT"
+echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" python3 "$ROOT/hooks/claude-identity/context-monitor.py" 2>/dev/null | grep -q '🛡' && no "their own sandbox shows a badge" || ok "and no badge"
+OUT=$(df --set standard --yes); same "$S" "$T/own.json" && printf '%s' "$OUT" | grep -q 'nothing was removed' \
+  && ok "lowering without ever raising removes nothing of theirs" || no "a lowering deleted the operator's own sandbox" "$(cat "$S")"
+df --set raised >/dev/null; [ "$(level)" = raised ] || no "their settings did not raise"
+df --set standard --yes >/dev/null; same "$S" "$T/own.json" && [ "$(level)" = standard ] \
+  && ok "raise, then lower: their sandbox is as it was, and the level reads Standard" || no "a round trip changed the operator's own sandbox" "$(cat "$S")"
 # 7. The update flow: lowered while it runs, back to Raised after, re-raised if it died.
 fresh; df --set raised >/dev/null; df --update-lower --yes >/dev/null
 [ "$(level)" = lowered ] && ok "during an update the level reads lowered, never raised" || no "a lowered update read as $(level)"
@@ -134,6 +150,8 @@ df --set raised >/dev/null; [ -L "$S" ] && grep -q denyWrite "$T/real/settings.j
 fresh; mkdir -p "$T/vault"; rm -rf "$H/aios"; ln -s "$T/vault" "$H/aios"; df --set raised >/dev/null
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and any(x.endswith("vault/hooks") and not x.startswith("~/aios") for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
   && ok "a linked AIOS folder is write-denied under both spellings" || no "the real path of a linked AIOS folder is not protected"
+OUT=$(HOME="$H" AIOS_ROOT="$T/outside" python3 "$DF" --emit 2>/dev/null); printf '%s' "$OUT" | grep -qF "Edit(/$T/outside/hooks/**)" && printf '%s' "$OUT" | grep -qF "\"$T/outside/hooks\"" \
+  && ok "an AIOS outside the home folder: the ask rule takes the absolute form (//), the sandbox path one slash" || no "an ask rule for an AIOS outside the home folder matches nothing" "$OUT"
 # 10b. The status-line badge: nothing on Standard, the level otherwise, read from the settings.
 CM="$ROOT/hooks/claude-identity/context-monitor.py"
 badge(){ echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" python3 "$CM" 2>/dev/null; }
