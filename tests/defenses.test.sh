@@ -268,6 +268,8 @@ eq "other computers are named" "k['computers']['names']" "['studio.local']"
 eq "a mounted company is named" "k['companies']['names']" "['acme']"
 eq "a folder their notes name is listed only if it exists" "k['folders']['names']" "['shop']"
 eq "a saved sign-in is named in plain words" "k['sign_ins']['names']" "['your GitHub sign-in']"
+[ "$(python3 -c 'import importlib.util as u,sys; s=u.spec_from_file_location("l",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.listed(["a","b","c"],None,"or")+"|"+m.listed(["a","b"]))' "$ROOT/hooks/install/defenses-losses.py")" = "a, b or c|a and b" ] \
+  && grep -q "Commands can't use %s.\" % listed(names, word=\"or\")" "$ROOT/hooks/install/defenses-losses.py" && ok "sign-ins commands can't use read \"a or b\"" || no "sign-ins read \"a and b\": commands can't use either one"
 eq "added tools are found by what they run; a bare mention, a comment, an install hint and the AIOS's own skills are not" \
   "sorted(k['tools']['names'])" "['acme-pitch', 'portal', 'radar', 'rates', 'token-reader', 'weather']"
 eq "the tools line counts, and never names" "k['tools']['say']" "Some tools you added may stop, in part or fully: 2 skills, 1 agent, 1 plugin and 2 scripts. Ask me which."
@@ -340,5 +342,86 @@ for c in today close-day; do F="$ROOT/plugins/aios/commands/$c.md"; W=plan; [ $c
   && ok "/$c says the level is why a source is missing" || no "/$c blames something else under Raised"
   grep -q 'At `custom`, say "partly raised" in place of "Raised"' "$F" && grep -q 'or `custom` with no `sandbox.enabled` in `missing`' "$F" \
   && ok "/$c says partly raised when it is, and only while the sandbox is on" || no "/$c claims Raised at custom, or blames a sandbox that is off"; done
+# 13. One protected session: its rules in a file of its own, one JSON line for the App, and nothing else touched.
+PB="$T/pbin"; mkdir -p "$PB"; printf '#!/bin/sh\necho "${FAKE_VER:-2.1.357} (Claude Code)"\n' > "$PB/claude"; printf '#!/bin/sh\n' > "$PB/bwrap"; cp "$PB/bwrap" "$PB/socat"; chmod +x "$PB"/*
+ps_(){ HOME="$H" AIOS_ROOT="$H/aios" PATH="$PB:$PATH" python3 "$DF" --protected-session "$@"; }
+psfresh(){ fresh; mkdir -p "$H/aios/plugins/aios/commands"; cp "$ROOT/plugins/aios/commands/protected.md" "$H/aios/plugins/aios/commands/"; printf '{"model": "opus"}' > "$S"; }
+psfresh; PF="$H/.claude/aios-protected-session.json"; cp "$S" "$T/mine.json"; OUT=$(ps_ 2>"$T/err"); RC=$?
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+t=sys.stdin.read(); d=json.loads(t); a=d["args"]
+ok = "\n" not in t.strip() and d["contract"]==2 and os.path.isabs(d["cwd"]) and os.path.isdir(d["cwd"]) and a[0]=="--restricted" and d["prompt"]=="/aios:protected"
+ok = ok and a[a.index("--tools")+1]=="Bash,Read,Edit,Write" and "--strict-mcp-config" in a and "--no-chrome" in a and os.path.isfile(a[a.index("--settings")+1])
+sys.exit(0 if ok else 1)' && [ "$RC" = 0 ] && [ ! -s "$T/err" ] && ok "one JSON line and nothing else, with the folder and the flags that close it" || no "the plan is off" "rc=$RC $OUT $(cat "$T/err")"
+cmp -s "$S" "$T/mine.json" && [ ! -e "$H/.claude/aios-defenses.json" ] && [ ! -e "$H/.aios" ] && [ "$(level)" = standard ] && ok "the computer's settings, ledger and level are untouched" || no "a protected session changed the computer's settings"
+js "$PF" 'd["sandbox"]["filesystem"]["allowWrite"]==[] and d["sandbox"]["network"]=={"strictAllowlist":True,"allowedDomains":[]} and d["sandbox"]["failIfUnavailable"] and not d["sandbox"]["allowUnsandboxedCommands"] and d["sandbox"]["enabled"]' | grep -q True \
+  && ok "no host, no bus folder, no way around, and no session at all without the sandbox" || no "the protected rules are loose" "$(cat "$PF")"
+js "$PF" 'len(d["env"]["CLAUDE_CODE_TMPDIR"]+"/claude-%d"%__import__("os").getuid())<=43 and d["env"]["CLAUDE_CODE_TMPDIR"].endswith("/tmp/aios-p-%d"%__import__("os").getuid()) and all(x in d["sandbox"]["filesystem"]["denyRead"] and x in d["sandbox"]["filesystem"]["denyWrite"] for x in ("/tmp/claude-%d"%__import__("os").getuid(),"/private/tmp/claude-%d"%__import__("os").getuid()))' | grep -q True && ok "its own short temp folder, and the one every session shares is closed" || no "the shared temp folder is open, or its own is too long"
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.ssh","~/.aws","~/.zshrc","~/.zsh_history")) and {"name":"ANTHROPIC_API_KEY","mode":"deny"} in d["sandbox"]["credentials"]["envVars"]' | grep -q True && ok "key files, startup files, history and loaded keys are hidden" || no "keys are readable"
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/aios","~/.aios","~/.claude","~/.claude.json","~/.config/gh")) and not any(x.startswith("~/.claude/") for x in d["sandbox"]["filesystem"]["denyRead"])' | grep -q True && ok "keys, the AIOS, the bus and past conversations are hidden from its commands" || no "something readable that should be hidden"
+A1=$(ps_); [ "$A1" = "$OUT" ] && ok "asked again: the same folder and flags, so trust is asked once and a reopen is the same session" || no "a second ask differs"
+[ "$(ps_ --lang pt-br | js /dev/stdin 'd["prompt"]')" = "/aios:protected pt-br" ] && ! ps_ --lang 'es; rm' >/dev/null 2>&1 && ok "a language code is passed on, anything else is refused" || no "--lang is loose"
+PM="$ROOT/hooks/claude-identity/context-monitor.py"
+pbadge(){ echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" AIOS_PROTECTED_SESSION="$1" python3 "$PM" 2>/dev/null; }
+pbadge 1 | grep '🛡 protected' >/dev/null && ! pbadge "" | grep '🛡' >/dev/null && ok "the badge shows in that session and in no other" || no "the protected badge is wrong"
+python3 - "$PF" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["enabled"] = False; json.dump(d, open(sys.argv[1], "w"))
+PY
+pbadge 1 | grep 'protection changed' >/dev/null && ok "its rules changed: the badge says so, never protected" || no "the badge claimed protection it no longer has"
+ps_ >/dev/null; js "$PF" 'd["sandbox"]["enabled"]' | grep -q True && ok "the next ask puts the rules back" || no "changed rules survived"
+: > "$T/par"; for i in 1 2 3 4 5 6 7 8; do { rm -f "$PF"; ps_ >/dev/null 2>&1 && echo y >> "$T/par"; } & done; wait
+[ "$(wc -l < "$T/par" | tr -d ' ')" = 8 ] && ! ls "$H/.claude" | grep '\.tmp$' >/dev/null && ok "eight sessions prepared at once all get their answer" || no "sessions prepared at once collide" "$(wc -l < "$T/par") of 8"
+refused(){ local what="$1" out rc; shift; out=$("$@" 2>"$T/err"); rc=$?; [ "$rc" != 0 ] && [ -z "$out" ] && grep 'no protected session was prepared' "$T/err" >/dev/null && ok "$what: refused, nothing on stdout, the reason on stderr" || no "$what was not refused" "rc=$rc $out"; }
+export FAKE_VER=2.1.247; refused "a Claude Code without --restricted" ps_; unset FAKE_VER
+psfresh; ln -s "$T" "$H/aios-protected"; refused "a link where the folder should be" ps_
+psfresh; rm "$H/aios/plugins/aios/commands/protected.md"; refused "an AIOS without the command" ps_
+export PBC="$PB/claude"
+psfresh; OUT=$(OPENAI_API_KEY=k-1 GITHUB_TOKEN=k-2 ANTHROPIC_API_KEY=k-3 HTTPS_PROXY=http://proxy:8080 ps_ 2>/dev/null)
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+e=json.load(sys.stdin)["env"]; v=" ".join(e.values())
+ok = set(("PATH","HOME","TMPDIR","USER","LOGNAME","SHELL","LANG","CLAUDE_CODE_TMPDIR"))<=set(e) and e["TMPDIR"]==e["CLAUDE_CODE_TMPDIR"]
+ok = ok and not any(k in e for k in ("OPENAI_API_KEY","GITHUB_TOKEN","ANTHROPIC_API_KEY")) and "k-" not in v and e.get("HTTPS_PROXY")=="http://proxy:8080"
+ok = ok and os.path.dirname(os.environ["PBC"]) in e["PATH"].split(":") and e["SHELL"] in ("/bin/zsh","/bin/bash")
+sys.exit(0 if ok else 1)' && ok "the plan carries the whole environment: no key comes along, its own temp folder, a PATH to this claude" || no "the plan's environment is off" "$OUT"
+psproxy(){ HTTPS_PROXY=http://me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password" psproxy
+psproxy2(){ HTTPS_PROXY=me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password and no scheme" psproxy2
+pscfg(){ CLAUDE_CONFIG_DIR=rel/cfg ps_ "$@"; }; refused "a CLAUDE_CONFIG_DIR that is not a full path" pscfg
+psfresh; mkdir -p "$T/cfg"; OUT=$(CLAUDE_CONFIG_DIR="$T/cfg" ps_ 2>/dev/null); RT=$(cd "$T/cfg" && pwd -P)
+js "$PF" '"'"$RT"'" in d["sandbox"]["filesystem"]["denyRead"] and "~/.claude" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && [ "$(printf '%s' "$OUT" | js /dev/stdin 'd["env"]["CLAUDE_CONFIG_DIR"]')" = "$RT" ] \
+  && ok "a config folder elsewhere: its sign-in and conversations are hidden too" || no "a CLAUDE_CONFIG_DIR elsewhere left its sign-in readable" "$(cat "$PF")"
+ps_ >/dev/null 2>&1; js "$PF" '"'"$RT"'" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
+  && ok "prepared again without it: what that folder's session had hidden stays hidden" || no "a later preparation dropped another config folder's hidden paths"
+mkdir -p "$T/realclaude"; mv "$H/.claude"/* "$T/realclaude"/ 2>/dev/null; rmdir "$H/.claude" && ln -s "$T/realclaude" "$H/.claude"; ps_ >/dev/null 2>&1
+js "$PF" '"'"$(cd "$T/realclaude" && pwd -P)"'" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && ok "a ~/.claude that is a link: the folder it points to is closed too" || no "a linked ~/.claude left its real folder readable" "$(cat "$PF")"
+psfresh; rm -f "$PF"; HTTPS_PROXY=me:pw@proxy ps_ >/dev/null 2>&1; [ ! -e "$PF" ] && ok "a refused preparation writes no rules" || no "a refused preparation still wrote the rules file"
+psfresh; printf '%s\n' 'export REAL_TOKEN=abc OTHER_SECRET=1' '# my MyKEYword is here' "alias x='echo SomeSECRETword y'" 'export LATER_TOKEN' 'read -r READ_TOKEN' ': ${DEFAULT_TOKEN:=x}' 'set -gx FISH_TOKEN plainTOKENvalue' > "$H/.zshrc"
+mkdir -p "$H/.config/fish"; printf 'set -gx FISH_TOKEN v\n' > "$H/.config/fish/config.fish"; [ -e "$H/.config/fish/config.fish" ] && ps_ >/dev/null 2>&1
+js "$PF" '[e["name"] for e in d["sandbox"]["credentials"]["envVars"] if e["name"] in ("REAL_TOKEN","OTHER_SECRET","MyKEYword","SomeSECRETword","FISH_TOKEN")]' | grep -q "OTHER_SECRET', 'REAL_TOKEN'" \
+  && ! grep -q "MyKEYword\|SomeSECRETword\|plainTOKENvalue" "$PF" && [ "$(grep -c '"LATER_TOKEN"\|"READ_TOKEN"\|"DEFAULT_TOKEN"\|"FISH_TOKEN"' "$PF")" = 4 ] && ok "from startup files only assigned names are taken, never a word from a comment or a value" || no "a word from a startup file's comment or value went into the rules" "$(grep -o '"name": "[^"]*"' "$PF" | tail -8)"
+rm -f "$H/.zshrc"; rm -rf "$H/.config/fish"
+psfresh; : > "$H/.claude/settings.json.aios-defenses-1.bak"; : > "$H/.claude/settings.json.bak-2"; : > "$H/.claude/settings.local.json.old"; : > "$H/.claude.json.backup"
+mkdir -p "$T/dots"; : > "$T/dots/claude-settings.json"; : > "$T/dots/claude-settings.json.old"; ln -s "$T/dots/claude-settings.json" "$H/.claude/settings.local.json"; ps_ >/dev/null 2>&1; RD=$(cd "$T/dots" && pwd -P)
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.claude", "~/.claude.json.backup", "'"$RD"'/claude-settings.json", "'"$RD"'/claude-settings.json.old"))' | grep -q True \
+  && pbadge 1 | grep '🛡 protected' >/dev/null && ok "Claude Code's folder is closed whole; copies of .claude.json and a linked settings file's target are hidden too" || no "a copy beside the folder, or a linked settings file, is readable" "$(cat "$PF")"
+psfresh; mkdir -p "$H/.claude"; mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$H/aios-protected"; refused "a link put where the folder should be" ps_
+psfresh; mkdir -p "$T/away/projects" "$H/.claude"; : > "$T/away/creds.json"; ln -s "$T/away/projects" "$H/.claude/projects"; ln -s "$T/away/creds.json" "$H/.claude/.credentials.json"; ps_ >/dev/null 2>&1; RA=$(cd "$T/away" && pwd -P)
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("'"$RA"'/projects", "'"$RA"'/creds.json"))' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
+  && ok "a link inside Claude Code's folder: where it points is hidden too" || no "a link inside Claude Code's folder leaves its target readable" "$(cat "$PF")"
+psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
+OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+p=json.load(sys.stdin)["env"]["PATH"].split(":"); pd=os.path.realpath(sys.argv[1])
+sys.exit(0 if p and all(os.path.isabs(d) and not os.path.realpath(d).startswith(pd) for d in p) else 1)' "$H/aios-protected" \
+  && printf '%s' "$OUT" | grep -q "\"PATH\": \"$PB:" && ok "the plan's PATH holds only full paths, none inside the protected folder, and starts at the claude it found there" || no "the plan's PATH can run a program from the protected folder" "$OUT $(cat "$T/err")"
+if [ -x /opt/homebrew/bin/claude ] || [ -x /usr/local/bin/claude ]; then ok "no claude anywhere: not measurable on this machine"
+else SB="$T/sbonly"; mkdir -p "$SB"; cp "$PB/bwrap" "$PB/socat" "$SB/"   # Linux checks for the sandbox's tools first
+  PATH="$SB:/usr/bin:/bin" HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" --protected-session >/dev/null 2>"$T/err"; grep 'Claude Code was not found' "$T/err" >/dev/null && ok "no claude anywhere: refused" || no "a plan without claude" "$(cat "$T/err")"; fi
+psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"
+OUT=$(ps_ --open </dev/null 2>&1); [ $? != 0 ] && printf '%s' "$OUT" | grep 'terminal window of its own' >/dev/null && ok "--open refuses to start inside a session" || no "--open ran without a terminal" "$OUT"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

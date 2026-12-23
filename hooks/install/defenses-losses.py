@@ -48,11 +48,11 @@ def name_ok(n):
     return re.sub(r"[^\w .@+&()-]", "", n).strip()[:60]
 
 
-def listed(names, limit=SHOWN):
+def listed(names, limit=SHOWN, word="and"):
     shown, rest = names[:limit], len(names) - (limit or len(names))
     if rest > 0:
-        return "%s and %d more" % (", ".join(shown), rest)
-    return ", ".join(shown[:-1]) + " and " + shown[-1] if len(shown) > 1 else "".join(shown)
+        return "%s %s %d more" % (", ".join(shown), word, rest)
+    return ", ".join(shown[:-1]) + " %s " % word + shown[-1] if len(shown) > 1 else "".join(shown)
 
 
 def state(path):
@@ -205,7 +205,7 @@ class Lookup:
             ("your GitHub sign-in", at(".config", "gh")), ("your NotebookLM sign-in", at(".notebooklm")),
             ("the keys you saved for your own scripts", at(".config", "aios-secrets")),
             ("your saved Claude accounts", at(".claude", "identities"))) if state(path) != "absent"]
-        self.stop("sign_ins", names, "Commands can't use %s." % listed(names))
+        self.stop("sign_ins", names, "Commands can't use %s." % listed(names, word="or"))
 
     def connectors(self):
         if state(os.path.join(self.home, ".claude.json")) == "hidden":

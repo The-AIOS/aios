@@ -12,6 +12,9 @@ USAGE
   defenses.py --update-restore          /aios:update only: back to Raised after the update, on every way out
   defenses.py --recover                 a session start or /today: re-raise after an update that died lowered
   defenses.py --update-adopt            /aios:update only: a new session takes over the update the marker names
+  defenses.py --protected-session [--lang xx]   prepare ONE session for something the operator doesn't trust, and print
+                                        where to start claude and with which flags, as one JSON line (the App reads it)
+  defenses.py --protected-session --open        the same, then start it in this terminal
   defenses.py --emit                    print the settings Raised would merge into an empty file (tests, IT)
 
 WHAT RAISED WRITES into ~/.claude/settings.json (merged, never replacing an operator's own rules):
@@ -32,6 +35,14 @@ denied to one of the AIOS's own folders, which only Raised writes: with it, Stan
 Raised would have written, and says so; without it, the sandbox or a deny rule in the settings is the
 operator's own, the level reads standard, and lowering removes nothing. A level is never claimed from the
 ledger alone: --check derives it from the settings.
+
+A PROTECTED SESSION is not a level: ~/.claude/settings.json and the ledger are never touched, so every other session keeps
+its internet, connectors and updates. Its rules are Raised's, without the one host and the bus folders, plus reads denied to
+the AIOS, the bus and past conversations. They live in a settings file of its own, outside the folder it works in. claude's
+`--restricted` (2.1.248 or later) loads that file only: no other settings, hooks, CLAUDE.md, or project skills, so nothing a
+stranger's project or an earlier session left in the folder speaks here, and the file tools can't leave it. `--tools` and
+`--strict-mcp-config` leave no connector and no way to reach another session. The flags are the protection: a session
+reopened without them has none of it. `!` commands the operator types run outside any sandbox, here as everywhere.
 Exit: 0 ok · 1 settings unreadable or not writable, or --check given with an action (nothing written) · 2 the write did not verify · 3 the
 change needs --yes, raising and lowering alike (the list is printed, nothing is written). With --yes the
 answer is plain sentences, never the list.
@@ -42,7 +53,10 @@ import datetime
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -58,6 +72,28 @@ LEDGER = os.path.join(CLAUDE, "aios-defenses.json")
 UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
 UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
 UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")      # what sandboxed sessions `uv run` with
+PROTECTED = os.path.join(CLAUDE, "aios-protected-session.json")    # a protected session's settings, never the operator's
+PROTECTED_DIR = os.path.join(HOME, "aios-protected")               # always the same folder, so Claude Code asks to trust it once
+# Its own temp folder. Claude Code adds /claude-<uid> and, past about 44 characters in all (measured on 2.1.357), quietly
+# uses the folder every session shares instead; under a long home folder that would be the case, so it lives in /tmp.
+PROTECTED_TMP = os.path.join(os.path.realpath("/tmp"), "aios-p-%d" % (os.getuid() if hasattr(os, "getuid") else 0))
+TMP_MAX = 43                                                       # the longest whole path measured to work
+PROTECTED_MIN = (2, 1, 257)                                        # --restricted (2.1.248) and every rule used below
+# What a command in a protected session has no reason to read. Claude Code hides some of these by default, but only from
+# 2.1.341, so they are named here.
+KEY_FILES = ["~/.ssh", "~/.aws", "~/.config/gcloud", "~/.azure", "~/.okta", "~/.vault-token", "~/.terraform.d", "~/.terraformrc",
+             "~/.gnupg", "~/.npmrc", "~/.yarnrc.yml", "~/.pypirc", "~/.netrc", "~/.git-credentials", "~/.config/git/credentials",
+             "~/.docker", "~/.kube", "~/.config/op", "~/.password-store", "~/.local/share/keyrings", "~/Library/Keychains",
+             "~/.claude/.credentials.json", "~/.claude/file-history", "~/.claude/backups"]
+STARTUP_FILES = ["~/.zshrc", "~/.zshenv", "~/.zprofile", "~/.zlogin", "~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.profile",
+                 "~/.config/fish", "~/.env"]
+HISTORY_FILES = ["~/.zsh_history", "~/.zsh_sessions", "~/.bash_history", "~/.python_history", "~/.node_repl_history", "~/.psql_history"]
+BROWSERS = ["~/Library/Application Support/" + b for b in ("Google/Chrome", "BraveSoftware", "Microsoft Edge", "Arc", "Firefox", "Chromium")] + [
+    "~/Library/Safari", "~/Library/Cookies", "~/.config/google-chrome", "~/.config/chromium", "~/.config/BraveSoftware", "~/.mozilla"]
+KEY_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|DSN|DATABASE_URL|_PAT$)", re.I)
+KEY_NAMES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY",
+             "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "NPM_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+             "SLACK_TOKEN", "STRIPE_SECRET_KEY", "DATABASE_URL", "SSH_AUTH_SOCK"]
 ABSENT = "__absent__"
 # The Raised network line. Sentence 1 is signed by marketing; use it as written.
 NET_LINE_1 = "Under Raised, session commands reach no internet host except the update check's."
@@ -234,7 +270,7 @@ def write(data):
 
 
 def save_json(path, data):
-    tmp = path + ".tmp"
+    tmp = "%s.%d.tmp" % (path, os.getpid())                # one per process: two sessions prepared at once never share it
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=1)
     os.replace(tmp, path)
@@ -341,6 +377,272 @@ def losses():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.look(sys.modules[__name__])
+
+
+# ── one protected session ───────────────────────────────────────────────────────────────────────────
+def uid():
+    return os.getuid() if hasattr(os, "getuid") else 0
+
+
+def protected_settings():
+    """The whole settings file of a protected session: nothing else is loaded there, so it stands alone."""
+    rules, out = raised(connectors=False), {}
+    for k, v in rules["scalars"].items():
+        put(out, k, v)
+    for k in ("sandbox.filesystem.denyWrite", "sandbox.filesystem.denyRead", "permissions.deny"):
+        put(out, k, list(rules["lists"][k]))
+    out["sandbox"]["filesystem"]["denyRead"] += roots() + [
+        # the temp folders every Claude Code session shares; a protected session gets its own (PROTECTED_TMP) instead
+        "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
+        "~/.aios", "~/.claude.json"]
+    if sys.platform == "darwin":                            # copies of .claude.json: backups by the AIOS, and anyone's
+        out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude.json.*"]
+    out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS
+    # Claude Code's own folder, whole: sign-in, conversations, settings and their copies, and the shell snapshots, its
+    # copy of the startup files' functions and aliases loaded into every command. Commands here need nothing from it,
+    # and a list of names inside it always missed the next file. Names inside it are dropped as redundant.
+    out["sandbox"]["filesystem"]["denyRead"] = [p for p in out["sandbox"]["filesystem"]["denyRead"] if not p.startswith("~/.claude/")]
+    out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude"] + config_dirs()
+    out["sandbox"]["filesystem"]["denyWrite"] += ["/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid()]
+    out["sandbox"]["credentials"] = {"envVars": [{"name": n, "mode": "deny"} for n in KEY_NAMES]}
+    out["env"] = {"CLAUDE_CODE_TMPDIR": PROTECTED_TMP}
+    out["sandbox"]["filesystem"]["allowWrite"] = []         # no bus folder: a message to an open session would be a way out
+    out["sandbox"]["network"]["allowedDomains"] = []
+    out["sandbox"]["failIfUnavailable"] = True              # no sandbox, no session: never a session that only looks protected
+    out["autoMemoryEnabled"] = False                        # what is learned from a stranger's file is not remembered
+    monitor = os.path.join(os.path.realpath(ROOT), "hooks", "claude-identity", "context-monitor.py")
+    out["statusLine"] = {"type": "command", "command": "AIOS_PROTECTED_SESSION=1 AIOS_ROOT=%s python3 %s" % (shlex.quote(ROOT), shlex.quote(monitor))}
+    return out
+
+
+def config_dirs():
+    """Claude Code's folder where it really is, when that is not ~/.claude: CLAUDE_CONFIG_DIR, or the folder ~/.claude
+    links to. Absolute only; protected_env refuses a relative CLAUDE_CONFIG_DIR."""
+    out = []
+    cd = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", ""))
+    for d in ([os.path.realpath(cd)] if os.path.isabs(cd) else []) + [os.path.realpath(CLAUDE)]:
+        if d != CLAUDE and tilde(d) != "~/.claude" and d not in out:
+            out.append(d)
+    return out
+
+
+def settings_copies():
+    """Copies of .claude.json beside it (backups by the AIOS or anyone else), and what a link in Claude Code's folder
+    points to outside it (a linked settings file with its copies): they hold what the originals hold. Listed when a
+    session is prepared, because only macOS takes wildcards."""
+    import glob
+    found = [os.path.join(HOME, ".claude.json")] + glob.glob(os.path.join(glob.escape(HOME), ".claude.json*"))
+    for d in [CLAUDE] + config_dirs():
+        real_d = os.path.realpath(d)
+        try:
+            entries = os.listdir(d)
+        except OSError:
+            entries = []
+        for name in entries:                                # a link in the folder: closing the folder may not close where
+            path = os.path.join(d, name)                    # it points (projects or the sign-in kept elsewhere), so hide that
+            real = os.path.realpath(path)
+            if os.path.islink(path) and os.path.exists(real) and not (real + os.sep).startswith(real_d + os.sep):
+                found.append(real)
+                if name.startswith("settings"):            # a linked settings file: its copies beside it too
+                    found += glob.glob(glob.escape(real) + "*")
+    out = []
+    for f in sorted(found):
+        p = tilde(f)
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def key_names():
+    """Names, never values, of keys a session could inherit: loaded here, or set by a startup file the App's shell will read."""
+    names = {n for n in os.environ if KEY_NAME.search(n)}
+    for f in STARTUP_FILES:
+        try:
+            with open(os.path.expanduser(f), encoding="utf-8", errors="replace") as fh:
+                for line in fh.read(1 << 20).splitlines():
+                    line = line.strip()
+                    if line.startswith("#"):
+                        continue
+                    # what is assigned (NAME=…), or set in fish (set -gx NAME …): never a word that only follows a space,
+                    # which can be part of a value or a comment, and would be written into the rules file
+                    found = re.findall(r"(?:^|[\s;&])([A-Za-z_]\w*)=", line)                 # NAME=
+                    found += re.findall(r"\$\{([A-Za-z_]\w*):?[=?]", line)                      # ${NAME:=…}
+                    for cmd in re.findall(r"(?:^|[;&|]\s*|\b(?:and|or|then|do)\s+)((?:export|typeset|declare|local|readonly|read|set)\b[^;&|#]*)", line):
+                        words = re.sub(r"(['\"]).*?\1", " ", cmd).split()   # quoted values dropped, then the names
+                        names_ = [w.split("=")[0] for w in words[1:] if re.fullmatch(r"[A-Za-z_]\w*(=.*)?", w)]
+                        found += names_[:1] if words[0] == "set" else names_    # fish: set -gx NAME value…
+                    names |= {n for n in found if KEY_NAME.search(n)}
+        except OSError:
+            pass
+    return sorted(n for n in names if re.fullmatch(r"[A-Za-z_]\w*", n))
+
+
+def protected_in_force():
+    """For the badge of a session that says it is protected: its settings file still holds these rules. The key names are
+    this computer's own, so there can be more of them than here, never fewer."""
+    have, want = load_quiet(PROTECTED), protected_settings()
+    try:
+        extra = have["sandbox"]["credentials"].pop("envVars")
+        base = want["sandbox"]["credentials"].pop("envVars")
+        # hidden paths too are only ever added (another config folder's, from an earlier preparation)
+        more, need = have["sandbox"]["filesystem"].pop("denyRead"), want["sandbox"]["filesystem"].pop("denyRead")
+        return (have == want and all(e in extra for e in base) and all(e.get("mode") == "deny" for e in extra)
+                and isinstance(more, list) and all(p in more for p in need))
+    except (AttributeError, KeyError, TypeError):
+        return False
+
+
+def own_folder(path):
+    """A folder of this user's, not a link: a link would start the session, or let it write, somewhere nobody chose."""
+    if os.path.islink(path) or (os.path.lexists(path) and not os.path.isdir(path)):
+        sys.exit("defenses: no protected session was prepared: %s exists and is not a plain folder. Move it away and try again." % tilde(path))
+    try:
+        os.makedirs(path, mode=0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)                                     # never followed: a link put there meanwhile is refused here
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        sys.exit("defenses: no protected session was prepared: %s exists and is not a plain folder. Move it away and try again." % tilde(path))
+    if st.st_uid != os.getuid():
+        sys.exit("defenses: no protected session was prepared: %s belongs to another user." % tilde(path))
+
+
+def find_claude():
+    """The claude a session starts with: on this PATH, else where its installers put it. The App starts it with no profile,
+    so the plan's PATH must find the same one."""
+    found = shutil.which("claude", path=os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if trusted_dir(d)))
+    for c in [found] + [os.path.join(HOME, ".local", "bin", "claude"), os.path.join(HOME, ".claude", "local", "claude"),
+                        "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]:
+        if c and trusted_dir(os.path.dirname(c)) and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return ""
+
+
+def trusted_dir(d):
+    """A folder a protected session may run programs from: absolute, and not inside the protected folder, where a
+    downloaded file named claude would otherwise start outside the sandbox."""
+    if not os.path.isabs(d):
+        return False
+    real, pd = os.path.realpath(d), os.path.realpath(PROTECTED_DIR)
+    return real != pd and not real.startswith(pd + os.sep)
+
+
+PROXY_NAMES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"]
+CERT_NAMES = ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"]
+
+
+def protected_env(exe, stop):
+    """The whole environment a protected session starts with: built here, never inherited, so a key loaded into a terminal
+    or the App does not come along. Claude's own sign-in keys are not passed either: the session asks to sign in."""
+    import pwd
+    me = pwd.getpwuid(os.getuid()).pw_name if hasattr(os, "getuid") else os.environ.get("USER", "")
+    dirs = [os.path.dirname(exe)] + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    path = ":".join(d for i, d in enumerate(dirs) if trusted_dir(d) and os.path.isdir(d) and d not in dirs[:i])
+    lang = os.environ.get("LANG", "")
+    env = {"PATH": path, "HOME": HOME, "USER": me, "LOGNAME": me,
+           "SHELL": "/bin/zsh" if os.path.isfile("/bin/zsh") else "/bin/bash",
+           "TMPDIR": PROTECTED_TMP, "CLAUDE_CODE_TMPDIR": PROTECTED_TMP,
+           "LANG": lang if "utf" in lang.lower() else "en_US.UTF-8"}
+    if "utf" in os.environ.get("LC_ALL", "").lower():
+        env["LC_ALL"] = os.environ["LC_ALL"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        cd = os.path.expanduser(os.environ["CLAUDE_CONFIG_DIR"])
+        if not os.path.isabs(cd):
+            stop("Your CLAUDE_CONFIG_DIR (%s) is not a full path, so its sign-in and conversations can't be hidden." % cd)
+        env["CLAUDE_CONFIG_DIR"] = os.path.realpath(cd)
+    for n in PROXY_NAMES + CERT_NAMES:                     # what Claude Code may need to reach Claude, never a password
+        v = os.environ.get(n, "")
+        if v and n in PROXY_NAMES and "@" in v:
+            stop("Your proxy setting (%s) carries a sign-in, and a protected session doesn't take sign-ins along." % n)
+        if v:
+            env[n] = v
+    bad = [k for k, v in env.items() if not v or re.search(r"[\x00-\x1f\x7f]", k + v)]
+    if bad:
+        stop("A setting on this computer, %s, is empty or damaged." % ", ".join(bad))
+    return env
+
+
+def claude_version(exe=None):
+    exe = exe or shutil.which("claude")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", r.stdout)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def protected_session(lang=""):
+    """Prepare the folder and its rules, or exit saying why not. Returns the plan the App and --open start from."""
+    def stop(why):
+        sys.exit("defenses: no protected session was prepared: " + why)
+    if sys.platform == "win32":
+        stop("Protected sessions don't work on Windows itself, only inside WSL2.")
+    if sys.platform.startswith("linux") and not (shutil.which("bwrap") and shutil.which("socat")):
+        stop("Claude Code needs two programs for this, bubblewrap and socat, and at least one isn't installed. Install them, then try again.")
+    if lang and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", lang):
+        stop("--lang takes a language code, such as es or pt-br.")
+    plugin = os.path.join(os.path.realpath(ROOT), "plugins", "aios")
+    if not os.path.isfile(os.path.join(plugin, "commands", "protected.md")):
+        stop("Your AIOS is too old for this. Run /aios:update, then try again.")
+    exe = find_claude()
+    if not exe:
+        stop("Claude Code was not found on this computer.")
+    have = claude_version(exe)
+    if not have:
+        stop("Claude Code's version could not be read.")
+    if have < PROTECTED_MIN:
+        stop("A protected session needs Claude Code %s or later, and this computer has %s. Run claude update in a terminal, then try again."
+             % (".".join(map(str, PROTECTED_MIN)), ".".join(map(str, have))))
+    if len(PROTECTED_TMP) + len("/claude-%d" % uid()) > TMP_MAX:
+        stop("Its temporary folder's path is too long for Claude Code.")
+    own_folder(PROTECTED_DIR)
+    own_folder(PROTECTED_TMP)
+    os.chmod(PROTECTED_TMP, 0o700)
+    env = protected_env(exe, stop)                         # its refusals come before anything is written
+    want = protected_settings()
+    # Names and hidden paths only ever get added: a session that is still open keeps everything it had hidden.
+    old = load_quiet(PROTECTED) or {}
+    try:
+        want["sandbox"]["filesystem"]["denyRead"] += [p for p in old["sandbox"]["filesystem"]["denyRead"]
+                                                      if isinstance(p, str) and p not in want["sandbox"]["filesystem"]["denyRead"]]
+    except (KeyError, TypeError, AttributeError):
+        pass
+    want["sandbox"]["filesystem"]["denyRead"] += [p for p in settings_copies() if p not in want["sandbox"]["filesystem"]["denyRead"]]
+    try:
+        kept = {e["name"] for e in old["sandbox"]["credentials"]["envVars"] if e.get("mode") == "deny"}
+    except (KeyError, TypeError, AttributeError):
+        kept = set()
+    want["sandbox"]["credentials"]["envVars"] += [{"name": n, "mode": "deny"} for n in sorted((kept | set(key_names())) - set(KEY_NAMES))]
+    os.makedirs(CLAUDE, exist_ok=True)
+    if load_quiet(PROTECTED) != want:                       # rewritten only when it differs: an open session reads it live
+        save_json(PROTECTED, want)
+        os.chmod(PROTECTED, 0o600)
+    if not protected_in_force():
+        stop("Its protections could not be confirmed.")
+    args = ["--restricted", "--tools", "Bash,Read,Edit,Write", "--strict-mcp-config", "--no-chrome",
+            "--permission-mode", "acceptEdits",             # the file tools can't leave the folder, so edits there don't ask
+            "--plugin-dir", plugin, "--settings", PROTECTED]
+    # contract 2: env is the session's WHOLE environment. A reader that knows only 1 opens nothing.
+    return {"contract": 2, "cwd": os.path.realpath(PROTECTED_DIR), "args": args,
+            "prompt": "/aios:protected" + (" " + lang if lang else ""), "env": env}
+
+
+def open_protected(plan):
+    if not sys.stdin.isatty():
+        sys.exit("defenses: open it from a terminal window of its own, not from inside a session (nothing was started)")
+    exe = shutil.which("claude", path=plan["env"]["PATH"])
+    if not exe or not trusted_dir(os.path.dirname(exe)):
+        sys.exit("defenses: claude was not found (nothing was started)")
+    os.chdir(plan["cwd"])
+    # The plan's environment only, as the App does: nothing this terminal loaded comes along.
+    env = dict(plan["env"], CLAUDE_AGENT_NAME="protected")
+    for n in ("TERM", "COLORTERM", "TERM_PROGRAM"):
+        if os.environ.get(n):
+            env[n] = os.environ[n]
+    os.execve(exe, [exe] + plan["args"] + ["--name", "protected", plan["prompt"]], env)
 
 
 def quick_level():
@@ -508,12 +810,20 @@ def main():
     ap.add_argument("--recover", action="store_true")
     ap.add_argument("--emit", action="store_true")
     ap.add_argument("--update-adopt", action="store_true")
+    ap.add_argument("--protected-session", action="store_true")
+    ap.add_argument("--open", action="store_true")
+    ap.add_argument("--lang", default="")
     ap.add_argument("--claude-dir", help=argparse.SUPPRESS)   # tests only: a settings folder other than ~/.claude
+    ap.add_argument("--protected-dir", help=argparse.SUPPRESS)  # tests only: a folder other than ~/aios-protected
     ap.add_argument("--aios-root", help=argparse.SUPPRESS)    # tests only: an AIOS folder other than ~/aios
     a = ap.parse_args()
     # /aios:defenses pre-approves `--check`, so with it this script must only ever read.
-    if a.check and (a.set or a.update_lower or a.update_restore or a.recover or a.update_adopt):
-        sys.exit("defenses: --check only reads; run it without --set, --update-lower, --update-restore, --update-adopt or --recover (nothing written)")
+    if a.check and (a.set or a.update_lower or a.update_restore or a.recover or a.update_adopt or a.protected_session or a.open):
+        sys.exit("defenses: --check only reads; run it without --set, --update-lower, --update-restore, --update-adopt, --recover or --protected-session (nothing written)")
+    if (a.open or a.lang) and not a.protected_session:
+        sys.exit("defenses: --open and --lang go with --protected-session (nothing written)")
+    if a.protected_session and (a.set or a.update_lower or a.update_restore or a.recover or a.update_adopt or a.emit):
+        sys.exit("defenses: --protected-session changes no level; run it by itself (nothing written)")
     if a.losses and not a.check:
         sys.exit("defenses: --losses goes with --check (nothing written)")
     if a.aios_root:
@@ -521,13 +831,21 @@ def main():
         ROOT = os.path.abspath(a.aios_root)
         UPDATE_LOCK = os.path.join(ROOT, ".aios-run", "update-check.lock")
         UV_CACHE = os.path.join(ROOT, ".aios-run", "uv-cache")
+    if a.protected_dir:
+        global PROTECTED_DIR
+        PROTECTED_DIR = os.path.abspath(a.protected_dir)
     if a.claude_dir:
-        global CLAUDE, SETTINGS, LEDGER, UPDATE_MARK
+        global CLAUDE, SETTINGS, LEDGER, UPDATE_MARK, PROTECTED
         CLAUDE = os.path.abspath(a.claude_dir)
         SETTINGS = os.path.join(CLAUDE, "settings.json")
         LEDGER = os.path.join(CLAUDE, "aios-defenses.json")
         UPDATE_MARK = os.path.join(CLAUDE, "aios-defenses-update.json")
+        PROTECTED = os.path.join(CLAUDE, "aios-protected-session.json")
     try:
+        if a.protected_session:
+            plan = protected_session(a.lang)
+            open_protected(plan) if a.open else print(json.dumps(plan))
+            return
         if a.emit:
             out, rules = {}, raised()
             for k, v in rules["scalars"].items():
