@@ -397,6 +397,16 @@ ps_ >/dev/null 2>&1; js "$PF" '"'"$RT"'/.credentials.json" in d["sandbox"]["file
 CLAUDE_CONFIG_DIR="$H/.claude" ps_ >/dev/null 2>&1; js "$PF" '"'"$(cd "$H/.claude" && pwd -P)"'/.claude.json" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
   && ok "CLAUDE_CONFIG_DIR set to ~/.claude: the .claude.json inside it is hidden too" || no "~/.claude/.claude.json stayed readable"
 psfresh; rm -f "$PF"; HTTPS_PROXY=me:pw@proxy ps_ >/dev/null 2>&1; [ ! -e "$PF" ] && ok "a refused preparation writes no rules" || no "a refused preparation still wrote the rules file"
+psfresh; printf '%s\n' 'export REAL_TOKEN=abc OTHER_SECRET=1' '# my MyKEYword is here' "alias x='echo SomeSECRETword y'" 'export LATER_TOKEN' 'read -r READ_TOKEN' ': ${DEFAULT_TOKEN:=x}' 'set -gx FISH_TOKEN plainTOKENvalue' > "$H/.zshrc"
+mkdir -p "$H/.config/fish"; printf 'set -gx FISH_TOKEN v\n' > "$H/.config/fish/config.fish"; [ -e "$H/.config/fish/config.fish" ] && ps_ >/dev/null 2>&1
+js "$PF" '[e["name"] for e in d["sandbox"]["credentials"]["envVars"] if e["name"] in ("REAL_TOKEN","OTHER_SECRET","MyKEYword","SomeSECRETword","FISH_TOKEN")]' | grep -q "OTHER_SECRET', 'REAL_TOKEN'" \
+  && ! grep -q "MyKEYword\|SomeSECRETword\|plainTOKENvalue" "$PF" && [ "$(grep -c '"LATER_TOKEN"\|"READ_TOKEN"\|"DEFAULT_TOKEN"\|"FISH_TOKEN"' "$PF")" = 4 ] && ok "from startup files only assigned names are taken, never a word from a comment or a value" || no "a word from a startup file's comment or value went into the rules" "$(grep -o '"name": "[^"]*"' "$PF" | tail -8)"
+rm -f "$H/.zshrc"; rm -rf "$H/.config/fish"
+psfresh; : > "$H/.claude/settings.json.aios-defenses-1.bak"; : > "$H/.claude/settings.json.bak-2"; : > "$H/.claude/settings.local.json.old"; : > "$H/.claude.json.backup"
+mkdir -p "$T/dots"; : > "$T/dots/claude-settings.json"; : > "$T/dots/claude-settings.json.old"; ln -s "$T/dots/claude-settings.json" "$H/.claude/settings.local.json"; ps_ >/dev/null 2>&1; RD=$(cd "$T/dots" && pwd -P)
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.claude/settings.json.aios-defenses-1.bak", "~/.claude/settings.json.bak-2", "~/.claude/settings.local.json.old", "~/.claude/settings.local.json", "~/.claude/aios-protected-session.json", "~/.claude.json.backup", "'"$RD"'/claude-settings.json", "'"$RD"'/claude-settings.json.old"))' | grep -q True \
+  && pbadge 1 | grep '🛡 protected' >/dev/null && ok "copies of the settings, and its own rules file, are hidden too" || no "a settings backup or the rules file is readable" "$(cat "$PF")"
+psfresh; mkdir -p "$H/.claude"; mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$H/aios-protected"; refused "a link put where the folder should be" ps_
 psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
 OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")
 printf '%s' "$OUT" | python3 -c '

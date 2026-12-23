@@ -56,6 +56,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -393,7 +394,10 @@ def protected_settings():
     out["sandbox"]["filesystem"]["denyRead"] += roots() + [
         # the temp folders every Claude Code session shares: other sessions keep scripts there and run them with no limits
         "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
-        "~/.aios", "~/.claude/projects", "~/.claude/history.jsonl", "~/.claude/CLAUDE.md", "~/.claude/settings.json"]
+        "~/.aios", "~/.claude/projects", "~/.claude/history.jsonl", "~/.claude/CLAUDE.md", "~/.claude/settings.json",
+        "~/.claude/settings.local.json", "~/.claude/aios-protected-session.json"]
+    if sys.platform == "darwin":                            # copies of the settings: the AIOS's backups, and anyone's
+        out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude/settings.json.*", "~/.claude/settings.local.json.*", "~/.claude.json.*"]
     out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS
     out["sandbox"]["filesystem"]["denyRead"] += config_dir_hidden(out["sandbox"]["filesystem"]["denyRead"])
     out["sandbox"]["filesystem"]["denyWrite"] += ["/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid()]
@@ -420,13 +424,47 @@ def config_dir_hidden(hidden):
     return [os.path.join(real, n) for i, n in enumerate(names) if n not in names[:i]]
 
 
+def settings_copies():
+    """Copies of Claude Code's settings and of .claude.json lying beside them (backups by the AIOS or anyone else), and
+    the files a linked settings file points to: they hold what the originals hold, so they are hidden like them. Listed
+    when a session is prepared, because only macOS takes wildcards."""
+    import glob
+    cd = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", ""))
+    folders = [CLAUDE] + ([os.path.realpath(cd)] if os.path.isabs(cd) else [])
+    found = [os.path.join(HOME, ".claude.json")] + glob.glob(os.path.join(glob.escape(HOME), ".claude.json*"))
+    for d in folders:
+        found += glob.glob(os.path.join(glob.escape(d), "settings*.json*")) + glob.glob(os.path.join(glob.escape(d), ".claude.json*"))
+        for name in ("settings.json", "settings.local.json"):
+            real = os.path.realpath(os.path.join(d, name))
+            if real != os.path.join(d, name) and os.path.exists(real):     # a link: hide where it points, and its copies
+                found += [real] + glob.glob(glob.escape(real) + "*")
+    out = []
+    for f in sorted(found):
+        p = tilde(f)
+        if p not in out:
+            out.append(p)
+    return out
+
+
 def key_names():
     """Names, never values, of keys a session could inherit: loaded here, or set by a startup file the App's shell will read."""
     names = {n for n in os.environ if KEY_NAME.search(n)}
     for f in STARTUP_FILES:
         try:
             with open(os.path.expanduser(f), encoding="utf-8", errors="replace") as fh:
-                names |= {n for n in re.findall(r"(?:^|[\s;&])(?:export\s+|set\s+-\S+\s+)?([A-Za-z_]\w*)(?==|\s)", fh.read(1 << 20)) if KEY_NAME.search(n)}
+                for line in fh.read(1 << 20).splitlines():
+                    line = line.strip()
+                    if line.startswith("#"):
+                        continue
+                    # what is assigned (NAME=…), or set in fish (set -gx NAME …): never a word that only follows a space,
+                    # which can be part of a value or a comment, and would be written into the rules file
+                    found = re.findall(r"(?:^|[\s;&])([A-Za-z_]\w*)=", line)                 # NAME=
+                    found += re.findall(r"\$\{([A-Za-z_]\w*):?[=?]", line)                      # ${NAME:=…}
+                    for cmd in re.findall(r"(?:^|[;&|]\s*|\b(?:and|or|then|do)\s+)((?:export|typeset|declare|local|readonly|read|set)\b[^;&|#]*)", line):
+                        words = re.sub(r"(['\"]).*?\1", " ", cmd).split()   # quoted values dropped, then the names
+                        names_ = [w.split("=")[0] for w in words[1:] if re.fullmatch(r"[A-Za-z_]\w*(=.*)?", w)]
+                        found += names_[:1] if words[0] == "set" else names_    # fish: set -gx NAME value…
+                    names |= {n for n in found if KEY_NAME.search(n)}
         except OSError:
             pass
     return sorted(n for n in names if re.fullmatch(r"[A-Za-z_]\w*", n))
@@ -451,8 +489,14 @@ def own_folder(path):
     """A folder of this user's, not a link: a link would start the session, or let it write, somewhere nobody chose."""
     if os.path.islink(path) or (os.path.lexists(path) and not os.path.isdir(path)):
         sys.exit("defenses: no protected session was prepared: %s exists and is not a plain folder. Move it away and try again." % tilde(path))
-    os.makedirs(path, mode=0o700, exist_ok=True)
-    if os.stat(path).st_uid != os.getuid():
+    try:
+        os.makedirs(path, mode=0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)                                     # never followed: a link put there meanwhile is refused here
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        sys.exit("defenses: no protected session was prepared: %s exists and is not a plain folder. Move it away and try again." % tilde(path))
+    if st.st_uid != os.getuid():
         sys.exit("defenses: no protected session was prepared: %s belongs to another user." % tilde(path))
 
 
@@ -559,6 +603,7 @@ def protected_session(lang=""):
                                                       if isinstance(p, str) and p not in want["sandbox"]["filesystem"]["denyRead"]]
     except (KeyError, TypeError, AttributeError):
         pass
+    want["sandbox"]["filesystem"]["denyRead"] += [p for p in settings_copies() if p not in want["sandbox"]["filesystem"]["denyRead"]]
     try:
         kept = {e["name"] for e in old["sandbox"]["credentials"]["envVars"] if e.get("mode") == "deny"}
     except (KeyError, TypeError, AttributeError):
