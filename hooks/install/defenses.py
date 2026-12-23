@@ -419,21 +419,6 @@ def key_names():
     return sorted(n for n in names if re.fullmatch(r"[A-Za-z_]\w*", n))
 
 
-def tmp_set_at_startup():
-    """A startup file that sets Claude Code's temp folder wins over the session's own (measured on 2.1.357): the App
-    starts claude in a login shell, so the session would land on the shared folder, which it can't use."""
-    for f in STARTUP_FILES:
-        try:
-            with open(os.path.expanduser(f), encoding="utf-8", errors="replace") as fh:
-                for line in fh.read(1 << 20).splitlines():
-                    line = line.strip()
-                    if not line.startswith("#") and re.search(r"(?:^|[\s;&])(?:export\s+|set\s+-\S+\s+)?CLAUDE_(?:CODE_)?TMPDIR(?:=|\s)", line):
-                        return f
-        except OSError:
-            pass
-    return ""
-
-
 def protected_in_force():
     """For the badge of a session that says it is protected: its settings file still holds these rules. The key names are
     this computer's own, so there can be more of them than here, never fewer."""
@@ -455,8 +440,51 @@ def own_folder(path):
         sys.exit("defenses: no protected session was prepared: %s belongs to another user." % tilde(path))
 
 
-def claude_version():
-    exe = shutil.which("claude")
+def find_claude():
+    """The claude a session starts with: on this PATH, else where its installers put it. The App starts it with no profile,
+    so the plan's PATH must find the same one."""
+    found = shutil.which("claude")
+    for c in [found] + [os.path.join(HOME, ".local", "bin", "claude"), os.path.join(HOME, ".claude", "local", "claude"),
+                        "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]:
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return ""
+
+
+PROXY_NAMES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"]
+CERT_NAMES = ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"]
+
+
+def protected_env(exe, stop):
+    """The whole environment a protected session starts with: built here, never inherited, so a key loaded into a terminal
+    or the App does not come along. Claude's own sign-in keys are not passed either: the session asks to sign in."""
+    import pwd
+    me = pwd.getpwuid(os.getuid()).pw_name if hasattr(os, "getuid") else os.environ.get("USER", "")
+    dirs = [os.path.dirname(exe)] + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    path = ":".join(d for i, d in enumerate(dirs) if os.path.isdir(d) and d not in dirs[:i])
+    lang = os.environ.get("LANG", "")
+    env = {"PATH": path, "HOME": HOME, "USER": me, "LOGNAME": me,
+           "SHELL": "/bin/zsh" if os.path.isfile("/bin/zsh") else "/bin/bash",
+           "TMPDIR": PROTECTED_TMP, "CLAUDE_CODE_TMPDIR": PROTECTED_TMP,
+           "LANG": lang if "utf" in lang.lower() else "en_US.UTF-8"}
+    if "utf" in os.environ.get("LC_ALL", "").lower():
+        env["LC_ALL"] = os.environ["LC_ALL"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        env["CLAUDE_CONFIG_DIR"] = os.environ["CLAUDE_CONFIG_DIR"]
+    for n in PROXY_NAMES + CERT_NAMES:                     # what Claude Code may need to reach Claude, never a password
+        v = os.environ.get(n, "")
+        if v and n in PROXY_NAMES and re.search(r"//[^/@\s]*@", v):
+            stop("your proxy setting (%s) carries a password, and a protected session doesn't take passwords along." % n)
+        if v:
+            env[n] = v
+    bad = [k for k, v in env.items() if not v or re.search(r"[\x00-\x1f\x7f]", k + v)]
+    if bad:
+        stop("this computer's %s can't be passed on safely." % ", ".join(bad))
+    return env
+
+
+def claude_version(exe=None):
+    exe = exe or shutil.which("claude")
     if not exe:
         return None
     try:
@@ -480,15 +508,17 @@ def protected_session(lang=""):
     plugin = os.path.join(os.path.realpath(ROOT), "plugins", "aios")
     if not os.path.isfile(os.path.join(plugin, "commands", "protected.md")):
         stop("this AIOS has no /aios:protected command. Run /aios:update.")
-    have = claude_version()                                 # not found here: claude itself refuses a flag it doesn't know
-    if have and have < PROTECTED_MIN:
+    exe = find_claude()
+    if not exe:
+        stop("Claude Code was not found on this computer.")
+    have = claude_version(exe)
+    if not have:
+        stop("Claude Code's version could not be read.")
+    if have < PROTECTED_MIN:
         stop("it needs Claude Code %s or later, and this computer has %s. Run: claude update"
              % (".".join(map(str, PROTECTED_MIN)), ".".join(map(str, have))))
     if len(PROTECTED_TMP) + len("/claude-%d" % uid()) > TMP_MAX:
         stop("its temporary folder's path is too long for Claude Code.")
-    f = tmp_set_at_startup()
-    if f:
-        stop("%s sets Claude Code's temporary folder, and this session needs its own. Remove that line to open one." % f)
     own_folder(PROTECTED_DIR)
     own_folder(PROTECTED_TMP)
     os.chmod(PROTECTED_TMP, 0o700)
@@ -509,22 +539,23 @@ def protected_session(lang=""):
     args = ["--restricted", "--tools", "Bash,Read,Edit,Write", "--strict-mcp-config", "--no-chrome",
             "--permission-mode", "acceptEdits",             # the file tools can't leave the folder, so edits there don't ask
             "--plugin-dir", plugin, "--settings", PROTECTED]
-    return {"contract": 1, "cwd": os.path.realpath(PROTECTED_DIR), "args": args,
-            "prompt": "/aios:protected" + (" " + lang if lang else "")}
+    # contract 2: env is the session's WHOLE environment. A reader that knows only 1 opens nothing.
+    return {"contract": 2, "cwd": os.path.realpath(PROTECTED_DIR), "args": args,
+            "prompt": "/aios:protected" + (" " + lang if lang else ""), "env": protected_env(exe, stop)}
 
 
 def open_protected(plan):
     if not sys.stdin.isatty():
         sys.exit("defenses: open it from a terminal window of its own, not from inside a session (nothing was started)")
-    exe = shutil.which("claude")
+    exe = shutil.which("claude", path=plan["env"]["PATH"])
     if not exe:
-        sys.exit("defenses: claude was not found in this terminal (nothing was started)")
+        sys.exit("defenses: claude was not found (nothing was started)")
     os.chdir(plan["cwd"])
-    # Started from inside another session, its temp folder and identity would come along. The keys stay behind too, except the
-    # ones claude itself may sign in with, which its commands can't see.
-    env = {k: v for k, v in os.environ.items() if (not KEY_NAME.search(k) and not k.startswith(("CLAUDE", "AIOS_")))
-           or k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")}
-    env["CLAUDE_AGENT_NAME"] = "protected"
+    # The plan's environment only, as the App does: nothing this terminal loaded comes along.
+    env = dict(plan["env"], CLAUDE_AGENT_NAME="protected")
+    for n in ("TERM", "COLORTERM", "TERM_PROGRAM"):
+        if os.environ.get(n):
+            env[n] = os.environ[n]
     os.execve(exe, [exe] + plan["args"] + ["--name", "protected", plan["prompt"]], env)
 
 

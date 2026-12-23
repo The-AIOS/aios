@@ -301,7 +301,7 @@ psfresh; PF="$H/.claude/aios-protected-session.json"; cp "$S" "$T/mine.json"; OU
 printf '%s' "$OUT" | python3 -c '
 import json,os,sys
 t=sys.stdin.read(); d=json.loads(t); a=d["args"]
-ok = "\n" not in t.strip() and d["contract"]==1 and os.path.isabs(d["cwd"]) and os.path.isdir(d["cwd"]) and a[0]=="--restricted" and d["prompt"]=="/aios:protected"
+ok = "\n" not in t.strip() and d["contract"]==2 and os.path.isabs(d["cwd"]) and os.path.isdir(d["cwd"]) and a[0]=="--restricted" and d["prompt"]=="/aios:protected"
 ok = ok and a[a.index("--tools")+1]=="Bash,Read,Edit,Write" and "--strict-mcp-config" in a and "--no-chrome" in a and os.path.isfile(a[a.index("--settings")+1])
 sys.exit(0 if ok else 1)' && [ "$RC" = 0 ] && [ ! -s "$T/err" ] && ok "one JSON line and nothing else, with the folder and the flags that close it" || no "the plan is off" "rc=$RC $OUT $(cat "$T/err")"
 cmp -s "$S" "$T/mine.json" && [ ! -e "$H/.claude/aios-defenses.json" ] && [ ! -e "$H/.aios" ] && [ "$(level)" = standard ] && ok "the computer's settings, ledger and level are untouched" || no "a protected session changed the computer's settings"
@@ -327,8 +327,18 @@ refused(){ local what="$1" out rc; shift; out=$("$@" 2>"$T/err"); rc=$?; [ "$rc"
 export FAKE_VER=2.1.247; refused "a Claude Code without --restricted" ps_; unset FAKE_VER
 psfresh; ln -s "$T" "$H/aios-protected"; refused "a link where the folder should be" ps_
 psfresh; rm "$H/aios/plugins/aios/commands/protected.md"; refused "an AIOS without the command" ps_
-psfresh; printf '# export CLAUDE_TMPDIR=/x\nexport PATH=/bin\n' > "$H/.zshrc"; ps_ >/dev/null 2>&1 && ok "a commented-out temp folder line is not a reason to refuse" || no "a comment refused the session"
-printf 'export CLAUDE_CODE_TMPDIR=/Volumes/big\n' >> "$H/.zshrc"; refused "a startup file that sets the temp folder" ps_; rm -f "$H/.zshrc"
+export PBC="$PB/claude"
+psfresh; OUT=$(OPENAI_API_KEY=k-1 GITHUB_TOKEN=k-2 ANTHROPIC_API_KEY=k-3 HTTPS_PROXY=http://proxy:8080 ps_ 2>/dev/null)
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+e=json.load(sys.stdin)["env"]; v=" ".join(e.values())
+ok = set(("PATH","HOME","TMPDIR","USER","LOGNAME","SHELL","LANG","CLAUDE_CODE_TMPDIR"))<=set(e) and e["TMPDIR"]==e["CLAUDE_CODE_TMPDIR"]
+ok = ok and not any(k in e for k in ("OPENAI_API_KEY","GITHUB_TOKEN","ANTHROPIC_API_KEY")) and "k-" not in v and e.get("HTTPS_PROXY")=="http://proxy:8080"
+ok = ok and os.path.dirname(os.environ["PBC"]) in e["PATH"].split(":") and e["SHELL"] in ("/bin/zsh","/bin/bash")
+sys.exit(0 if ok else 1)' && ok "the plan carries the whole environment: no key comes along, its own temp folder, a PATH to this claude" || no "the plan's environment is off" "$OUT"
+psproxy(){ HTTPS_PROXY=http://me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password" psproxy
+if [ -x /opt/homebrew/bin/claude ] || [ -x /usr/local/bin/claude ]; then ok "no claude anywhere: not measurable on this machine"
+else PATH="/usr/bin:/bin" HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" --protected-session >/dev/null 2>"$T/err"; grep 'Claude Code was not found' "$T/err" >/dev/null && ok "no claude anywhere: refused" || no "a plan without claude" "$(cat "$T/err")"; fi
 psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"
 OUT=$(ps_ --open </dev/null 2>&1); [ $? != 0 ] && printf '%s' "$OUT" | grep 'terminal window of its own' >/dev/null && ok "--open refuses to start inside a session" || no "--open ran without a terminal" "$OUT"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"

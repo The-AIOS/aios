@@ -27,7 +27,7 @@ Then: *"The first time, Claude Code may ask if you trust the `aios-protected` fo
 
 Their language: the code given as an argument, else the one they write in, else English. Say this, in plain words, then wait:
 
-> **This is a protected session.** Commands here have no internet. They can't open your AIOS, your past conversations, or the places where keys are usually kept. I have no connectors here and can't reach your other sessions, which carry on as usual.
+> **This is a protected session.** Commands here have no internet. They can't open your AIOS, your past conversations, or the files where your keys are kept. I have no connectors here and can't reach your other sessions, which carry on as usual.
 >
 > Commands can still read your other files on this computer, a key kept in one of them included. What I read leaves this computer to reach Claude, as in any session. This session limits what can happen. It can't tell you that something is safe.
 >
