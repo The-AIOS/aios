@@ -56,7 +56,7 @@ type: index
 | [[connect]]      | Find cross-domain bridges in the vault                                           |
 | [[prospect]]     | Mine the vault for unnamed opportunities — blind multi-lens sweep, ranked argued menu |
 | [[uninstall]]    | Remove AIOS from this machine: inventory, a confirmed step at a time, the vault last, the provider checklist |
-| [[defenses]]     | How guarded this AIOS is, Standard or Raised, enforced by Claude Code's settings; raising is one step, lowering asks |
+| [[defenses]]     | How guarded this AIOS is, Standard or Raised, enforced by Claude Code's settings; both directions say what changes, then ask (`--status`, `--raised`, `--standard`, `--dry-run`) |
 | [[learned]]      | Distill insights into publish-ready content                                      |
 | [[housekeeping]] | Vault housekeeping — 12 buckets: link/index repair, merges + archival, carry cleanup, table trim, INTENT drift, antifragile compact, plugin-cache verify, permissions audit |
 | [[role-report]]  | Quarterly role report per pillars in role-expectations.md                        |
