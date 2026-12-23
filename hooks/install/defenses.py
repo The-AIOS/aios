@@ -3,7 +3,7 @@
 
 USAGE
   defenses.py --check [--json]          the level actually in force, read from the live settings
-  defenses.py --set raised              raise it (no confirmation: raising only adds rules)
+  defenses.py --set raised [--yes]      raise it: without --yes, prints what would be tightened and exits 3
   defenses.py --set standard [--yes]    lower it: without --yes, prints what would be loosened and exits 3
   defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
   defenses.py --update-restore          /aios:update only: back to Raised after the update, on every way out
@@ -29,8 +29,8 @@ denied to one of the AIOS's own folders, which only Raised writes: with it, Stan
 Raised would have written, and says so; without it, the sandbox or a deny rule in the settings is the
 operator's own, the level reads standard, and lowering removes nothing. A level is never claimed from the
 ledger alone: --check derives it from the settings.
-Exit: 0 ok · 1 settings unreadable or not writable (nothing written) · 2 the write did not verify · 3 a
-lowering needs --yes (the list is printed).
+Exit: 0 ok · 1 settings unreadable or not writable (nothing written) · 2 the write did not verify · 3 the
+change needs --yes, raising and lowering alike (the list is printed, nothing is written).
 """
 import argparse
 import copy
@@ -364,7 +364,8 @@ def pending_pushes():
 
 
 # ── raise and lower ─────────────────────────────────────────────────────────────────────────────────
-def set_raised():
+def raising_plan():
+    """What raising would write: the merged settings, the ledger that records it, and one line per rule. Writes nothing."""
     data = load(SETTINGS)
     rules = raised()
     led = load_quiet(LEDGER) or {"added": {"lists": {}, "scalars": {}}}
@@ -387,6 +388,11 @@ def set_raised():
                     rec.append(it)
                 lines.append("+ %s: %s" % (key, it))
         put(data, key, cur)
+    return data, led, lines
+
+
+def set_raised():
+    data, led, lines = raising_plan()
     for d in ("~/.aios/spawn-inbox", "~/.aios/bus-payloads"):   # a missing allow-listed path has no effect on Linux
         os.makedirs(os.path.expanduser(d), exist_ok=True)
     if lines:
@@ -483,6 +489,13 @@ def main():
             print(json.dumps(out, indent=2))
             return
         if a.set == "raised":
+            lines = raising_plan()[2]
+            if lines and not a.yes:
+                print("Raising to Raised tightens:")
+                print("\n".join(lines))
+                print("%s %s" % (NET_LINE_1, NET_LINE_2))
+                print("Run again with --yes to do it.")
+                sys.exit(3)
             lines = set_raised()
             print("Raised." if lines else "Already Raised; nothing to add.")
             print("%s %s" % (NET_LINE_1, NET_LINE_2))
