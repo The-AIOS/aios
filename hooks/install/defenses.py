@@ -419,6 +419,21 @@ def key_names():
     return sorted(n for n in names if re.fullmatch(r"[A-Za-z_]\w*", n))
 
 
+def tmp_set_at_startup():
+    """A startup file that sets Claude Code's temp folder wins over the session's own (measured on 2.1.357): the App
+    starts claude in a login shell, so the session would land on the shared folder, which it can't use."""
+    for f in STARTUP_FILES:
+        try:
+            with open(os.path.expanduser(f), encoding="utf-8", errors="replace") as fh:
+                for line in fh.read(1 << 20).splitlines():
+                    line = line.strip()
+                    if not line.startswith("#") and re.search(r"(?:^|[\s;&])(?:export\s+|set\s+-\S+\s+)?CLAUDE_(?:CODE_)?TMPDIR(?:=|\s)", line):
+                        return f
+        except OSError:
+            pass
+    return ""
+
+
 def protected_in_force():
     """For the badge of a session that says it is protected: its settings file still holds these rules. The key names are
     this computer's own, so there can be more of them than here, never fewer."""
@@ -471,6 +486,9 @@ def protected_session(lang=""):
              % (".".join(map(str, PROTECTED_MIN)), ".".join(map(str, have))))
     if len(PROTECTED_TMP) + len("/claude-%d" % uid()) > TMP_MAX:
         stop("its temporary folder's path is too long for Claude Code.")
+    f = tmp_set_at_startup()
+    if f:
+        stop("%s sets Claude Code's temporary folder, and this session needs its own. Remove that line to open one." % f)
     own_folder(PROTECTED_DIR)
     own_folder(PROTECTED_TMP)
     os.chmod(PROTECTED_TMP, 0o700)

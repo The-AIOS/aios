@@ -327,6 +327,8 @@ refused(){ local what="$1" out rc; shift; out=$("$@" 2>"$T/err"); rc=$?; [ "$rc"
 export FAKE_VER=2.1.247; refused "a Claude Code without --restricted" ps_; unset FAKE_VER
 psfresh; ln -s "$T" "$H/aios-protected"; refused "a link where the folder should be" ps_
 psfresh; rm "$H/aios/plugins/aios/commands/protected.md"; refused "an AIOS without the command" ps_
+psfresh; printf '# export CLAUDE_TMPDIR=/x\nexport PATH=/bin\n' > "$H/.zshrc"; ps_ >/dev/null 2>&1 && ok "a commented-out temp folder line is not a reason to refuse" || no "a comment refused the session"
+printf 'export CLAUDE_CODE_TMPDIR=/Volumes/big\n' >> "$H/.zshrc"; refused "a startup file that sets the temp folder" ps_; rm -f "$H/.zshrc"
 psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"
 OUT=$(ps_ --open </dev/null 2>&1); [ $? != 0 ] && printf '%s' "$OUT" | grep 'terminal window of its own' >/dev/null && ok "--open refuses to start inside a session" || no "--open ran without a terminal" "$OUT"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
