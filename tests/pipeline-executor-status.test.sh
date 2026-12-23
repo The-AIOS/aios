@@ -111,6 +111,38 @@ grep -qF 'status.append(_skip_status(sources["calendars_skip"]))' "$EXEC" \
   && ok "the line is added whenever Calendar is configured" \
   || no "the skip-list line is never added to Pipeline Status"
 
+echo "── a sign-in the sandbox hides is never called missing (#346) ──"
+# Under the defenses' Raised level the files exist and commands can't open them. A folder nobody may enter
+# gives the same refusal, on every platform with permissions; root ignores permissions, so it is skipped there.
+if [ "$(id -u 2>/dev/null)" != 0 ] && [ "${OSTYPE#msys}" = "${OSTYPE}" ]; then
+  HB=$(mktemp -d "${TMPDIR:-/tmp}/pes.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
+  mkdir -p "$HB/g/credentials"; echo '{}' > "$HB/g/credentials/me@example.com.json"; echo '{}' > "$HB/slack.json"
+  printf '## Sources\n\n- Google email: `me@example.com`\n- Google Calendar — on\n\n### Communication\n\n- Slack — on\n' > "$HB/USER.md"
+  hid(){ $PYBIN - "$HB" "$1" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("pe", "hooks/pipeline/pipeline-executor.py")
+pe = importlib.util.module_from_spec(spec); spec.loader.exec_module(pe)
+t = Path(sys.argv[1]); pe.log = lambda m: None
+pe.SOURCES_PATH = t / "USER.md"; pe.GOOGLE_CREDS_DIR_PRIMARY = t / "g" / "credentials"; pe.SLACK_TOKENS_PATH = t / "locked" / "slack.json"
+pe._raised = sys.argv[2] == "raised"
+print(pe.run_pipeline("today"))
+PY
+  }
+  mkdir "$HB/locked"; mv "$HB/slack.json" "$HB/locked/"; chmod 000 "$HB/g/credentials" "$HB/locked"
+  R=$(hid raised); O=$(hid other); chmod 700 "$HB/g/credentials" "$HB/locked"
+  [ "$(printf '%s\n' "$R" | grep -c 'your defenses are Raised, and they hide')" = 2 ] && ! printf '%s' "$R" | grep 'not found\|run the setup' >/dev/null \
+    && ok "Raised: each hidden source says so, and nobody is sent to set it up again" || no "a hidden sign-in was reported as something else" "$R"
+  printf '%s' "$O" | grep "sandbox hides the sign-in at" >/dev/null && ! printf '%s' "$O" | grep 'Raised\|run the setup' >/dev/null \
+    && ok "another sandbox: hidden, without naming a level that isn't set" || no "a plain sandbox was misreported" "$O"
+  rm -rf "$HB/locked" "$HB/g/credentials/me@example.com.json"; M=$(hid other)
+  printf '%s' "$M" | grep 'slack:' | grep 'credentials not found at .*slack.json' >/dev/null && printf '%s' "$M" | grep 'calendar:' | grep 'not found at .*me@example.com.json' >/dev/null \
+    && ok "control: a sign-in that is really missing still says so, each source naming its own file" || no "a missing sign-in is misreported" "$M"
+  rm -rf "$HB"
+else
+  echo "  skip permission-based cases (root, or no POSIX permissions)"
+fi
+
 echo "── and the line is documented, so it cannot be silently unset from day one ──"
 grep -qF 'Google Tasks list' SETUP.md \
   && ok "SETUP.md tells the operator the list-ID line exists" \

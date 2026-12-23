@@ -78,7 +78,9 @@ probe() {  # $1 label · $2 repo url · $3 local hash · $4 tracker ref (optiona
   local label="$1" repo="$2" h="$3" ref="${4:-}" mh="${5:-}" r="" refs="" errs="" e hr cls why
   export GIT_TERMINAL_PROMPT=0
   export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10}"
-  e="$(mktemp)"
+  # Never a plain `mktemp`: macOS puts it in the system temp folder whatever TMPDIR says, the Bash sandbox
+  # refuses that, and with nowhere to keep git's error a block read as "unreachable", an ordinary outage.
+  e="$(mktemp "${TMPDIR:-/tmp}/aios-fresh.XXXXXX" 2>/dev/null || mktemp "$ROOT/.aios-run/aios-fresh.XXXXXX")" || e=/dev/null
   # All refs, not only HEAD: a ref= branch counts only while it still exists there.
   refs=$(git ls-remote "$repo" 2>"$e" </dev/null); r=$(printf '%s\n' "$refs" | awk '$2=="HEAD"{print $1}')
   errs="$(cat "$e")"
@@ -90,7 +92,7 @@ probe() {  # $1 label · $2 repo url · $3 local hash · $4 tracker ref (optiona
       errs="$errs"$'\n'"$(cat "$e")"
     fi
   fi
-  rm -f "$e"
+  [ "$e" = /dev/null ] || rm -f "$e"
   if [ -n "$r" ]; then
     local ref_live=""
     # TESTING comes ONLY from an explicit ref= whose branch still exists on the remote we just

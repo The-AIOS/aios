@@ -219,5 +219,79 @@ df --update-restore >/dev/null
 # 11. Settings that are not valid JSON: nothing written.
 fresh; printf '{broken' > "$S"; OUT=$(df --set raised --yes 2>&1); RC=$?
 [ "$RC" = 1 ] && [ "$(cat "$S")" = '{broken' ] && ok "unreadable settings: exit 1, nothing written" || no "a broken settings file was written over" "rc=$RC $OUT"
+# 12. What THIS person loses, looked up on their computer (--check --losses). Read-only, names only what is there.
+losses(){ df --check --losses --json; }
+lj(){ printf '%s' "$L" | python3 -c "import json,sys; d=json.load(sys.stdin)['losses']; k={x['kind']:x for x in d['stops']}; print(eval(sys.argv[1]))" "$1"; }
+V="vault/00 - notes"
+fresh; L=$(losses); [ "$(lj "[x for x in k if x != 'jobs']")" = "[]" ] && ok "an AIOS with nothing connected or added loses nothing by name" || no "an empty AIOS was told it loses something" "$L"
+lj 'any("known signs" in x for x in d["unclear"])' | grep -q True && ok "it always says the look can miss something" || no "a clean look read as a guarantee"
+cp "$ROOT/USER.md" "$H/aios/USER.md"; L=$(losses); [ "$(lj "[x for x in k if x != 'jobs']")" = "[]" ] \
+  && ok "the template's examples are never read as this person's own" || no "the USER.md template's examples were reported" "$L"
+mkdir -p "$H/aios/$V/projects" "$H/aios/$V/context/ventures/acme" "$H/aios/skills/custom/weather" "$H/aios/skills/custom/tidy" "$H/aios/skills/acme/portal" "$H/aios/skills/aios/shipped" \
+  "$H/aios/hooks/custom" "$H/aios/agents/acme/sales" "$H/code/shop" "$H/.config/gh" "$H/.claude/plugins" "$H/plug"
+cat > "$H/aios/USER.md" <<'EOF'
+## Remote machines
+
+- Studio: `ssh studio.local "cd ~/aios"`
+
+## Sources
+
+### Google accounts
+
+- Google email: `me@example.com`
+- Google Calendar — via Google Workspace MCP
+
+### Communication
+
+- Slack — we do not use it
+
+## Command personalizations
+EOF
+printf 'repo=git@github.com:acme/ctx.git\nhash=x\n' > "$H/aios/$V/context/ventures/acme/.acme-sync"
+printf '| Code | `~/code/shop` |\n| Drive | `~/not-there` |\n' > "$H/aios/$V/projects/shop.md"
+printf 'Run it:\n```bash\ncurl https://example.com/w\n```\n' > "$H/aios/skills/custom/weather/SKILL.md"
+printf 'Sort the notes. We dropped `curl` and `gh`. Setup: `brew install jq`.\n' > "$H/aios/skills/custom/tidy/SKILL.md"
+printf 'Open it with `gh repo view`.\n' > "$H/aios/skills/acme/portal/SKILL.md"
+printf 'Use `curl https://x.example`\n' > "$H/aios/skills/aios/shipped/SKILL.md"
+printf '#!/usr/bin/env python3\n# requests.get is not used here\nprint(1)\n' > "$H/aios/hooks/custom/local.py"
+printf 'import json, urllib.request\n' > "$H/aios/hooks/custom/rates.py"
+printf 'p = "~/.config/gh/hosts.yml"\n' > "$H/aios/hooks/custom/token-reader.py"
+printf 'Send with `curl -s https://x.example`\n' > "$H/aios/agents/acme/sales/acme-pitch.md"
+printf 'fetch("https://x.example")\n' > "$H/plug/a.js"
+printf '{"enabledPlugins": {"radar@shop": true, "off@shop": false}}' > "$S"
+printf '{"plugins": {"radar@shop": [{"installPath": "%s/plug"}], "off@shop": [{"installPath": "%s/plug"}]}}' "$H" "$H" > "$H/.claude/plugins/installed_plugins.json"
+printf '{"mcpServers": {"notes": {"command": "node"}}}' > "$H/.claude.json"
+before="$(tree)"; L=$(losses); [ "$(tree)" = "$before" ] && ok "the lookup writes nothing, not even a cache beside the hooks" || no "the lookup wrote something"
+eq(){ [ "$(lj "$2")" = "$3" ] && ok "$1" || no "$1" "$(lj "$2")"; }
+eq "the daily plan's own sources are named, a source they don't use is not" "k['daily_plan']['names']" "['your calendar']"
+eq "other computers are named" "k['computers']['names']" "['studio.local']"
+eq "a mounted company is named" "k['companies']['names']" "['acme']"
+eq "a folder their notes name is listed only if it exists" "k['folders']['names']" "['shop']"
+eq "a saved sign-in is named in plain words" "k['sign_ins']['names']" "['GitHub']"
+eq "added tools are found by what they run; a bare mention, a comment, an install hint and the AIOS's own skills are not" \
+  "sorted(k['tools']['names'])" "['acme-pitch', 'portal', 'radar', 'rates', 'token-reader', 'weather']"
+lj 'any("notes" in x for x in d["keeps"])' | grep -q True && ok "their connectors are named as carrying on" || no "connectors are not named as kept" "$L"
+printf '%s' "$L" | grep -q 'me@example.com\|hosts.yml' && no "an address or a file's content was printed" || ok "no address and no file content is printed"
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$H/.claude.json" "$H/aios/hooks/custom/local.py"; L=$(losses); chmod 600 "$H/.claude.json" "$H/aios/hooks/custom/local.py"
+  lj 'any("local" in x for x in d["unclear"])' | grep -q True && ok "a tool it could not read is said, never passed as fine" || no "an unreadable tool was silent" "$L"
+fi
+df --losses >/dev/null 2>&1 && no "--losses ran without --check" || ok "--losses only goes with --check"
+if [ "$(uname)" = Darwin ]; then
+  mkdir -p "$H/Library/LaunchAgents"
+  job(){ printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ProgramArguments</key><array><string>/bin/bash</string><string>-c</string><string>%s</string></array></dict></plist>' "$2" > "$H/Library/LaunchAgents/$1.plist"; }
+  CL=claude; job nightly "$CL -p &quot;/today&quot;"; job backup 'cp -R ~/.claude/projects ~/claude-archive'
+  L=$(losses); eq "only a scheduled job that starts Claude is named" "k['jobs']['names']" "['nightly']"
+fi
+# 12b. /aios:defenses says when, looks up the losses before it asks, and never promises from silence.
+C="$ROOT/plugins/aios/commands/defenses.md"
+python3 - "$C" <<'PY' && ok "the command: when, then the lookup's own list, then what it can't tell, all before the question" || no "the command's order or wording is off"
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+at = [t.find(x) for x in ("--check --losses --json", "When it's worth it", "First theirs, from `stops`", "What I can't tell", "use the question tool, once")]
+sys.exit(0 if -1 not in at and at == sorted(at) and "Standard is right for every day" in t and "They can only save inside the folder" in t else 1)
+PY
+for c in today close-day; do grep -q 'Nothing is broken: they come back when you lower your defenses' "$ROOT/plugins/aios/commands/$c.md" \
+  && ok "/$c says the level is why a source is missing" || no "/$c blames something else under Raised"; done
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

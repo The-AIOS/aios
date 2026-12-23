@@ -4,6 +4,8 @@
 USAGE
   defenses.py --check [--json]          the level actually in force, read from the live settings; never writes, and is
                                         refused together with any option that does
+  defenses.py --check --losses [--json] the same, plus what this person loses while Raised, looked up on this
+                                        computer (defenses-losses.py); also only reads
   defenses.py --set raised [--yes]      raise it: without --yes, prints what would be tightened and exits 3
   defenses.py --set standard [--yes]    lower it: without --yes, prints what would be loosened and exits 3
   defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
@@ -37,6 +39,7 @@ answer is plain sentences, never the list.
 import argparse
 import copy
 import datetime
+import importlib.util
 import json
 import os
 import shutil
@@ -330,6 +333,16 @@ def check():
     }
 
 
+def losses():
+    """What this person would lose under Raised, looked up here. Asked for by name: it reads more than a level needs."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "defenses-losses.py")
+    sys.dont_write_bytecode = True                  # --check writes nothing, a cache beside a hook included
+    spec = importlib.util.spec_from_file_location("aios_defenses_losses", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.look(sys.modules[__name__])
+
+
 def quick_level():
     """The level for the status line: the same rules minus the connector ones, which need ~/.claude.json
     (large) read on every refresh. --check stays the authority; this only decides the badge."""
@@ -487,6 +500,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--losses", action="store_true")
     ap.add_argument("--set", choices=("standard", "raised"))
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--update-lower", action="store_true")
@@ -500,6 +514,8 @@ def main():
     # /aios:defenses pre-approves `--check`, so with it this script must only ever read.
     if a.check and (a.set or a.update_lower or a.update_restore or a.recover or a.update_adopt):
         sys.exit("defenses: --check only reads; run it without --set, --update-lower, --update-restore, --update-adopt or --recover (nothing written)")
+    if a.losses and not a.check:
+        sys.exit("defenses: --losses goes with --check (nothing written)")
     if a.aios_root:
         global ROOT, UPDATE_LOCK, UV_CACHE
         ROOT = os.path.abspath(a.aios_root)
@@ -586,6 +602,8 @@ def main():
                   " (it was lowered for an update at %s that did not finish)" % (mark or {}).get("at", "?")))
         else:
             r = check()
+            if a.losses:
+                r["losses"] = losses()
             if a.json:
                 print(json.dumps(r, indent=1))
             else:
@@ -604,6 +622,9 @@ def main():
                     print("  %d vault commit(s) wait for a push from your terminal" % r["pending_pushes"])
                 for n in r["notes"]:
                     print("  note: " + n)
+                for part, label in (("stops", "stops while Raised"), ("keeps", "carries on"), ("unclear", "can't tell")):
+                    for x in r.get("losses", {}).get(part, []):
+                        print("  %s: %s" % (label, x["say"] if isinstance(x, dict) else x))
     except (OSError, ValueError) as e:
         sys.exit("defenses: %s (nothing written)" % e)
 
