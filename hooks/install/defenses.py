@@ -392,7 +392,7 @@ def protected_settings():
     for k in ("sandbox.filesystem.denyWrite", "sandbox.filesystem.denyRead", "permissions.deny"):
         put(out, k, list(rules["lists"][k]))
     out["sandbox"]["filesystem"]["denyRead"] += roots() + [
-        # the temp folders every Claude Code session shares: other sessions keep scripts there and run them with no limits
+        # the temp folders every Claude Code session shares; a protected session gets its own (PROTECTED_TMP) instead
         "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
         "~/.aios", "~/.claude.json"]
     if sys.platform == "darwin":                            # copies of .claude.json: backups by the AIOS, and anyone's
