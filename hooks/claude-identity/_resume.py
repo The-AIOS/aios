@@ -75,6 +75,10 @@ then continues only work the user had explicitly approved.
 Dry-run: pass `--dry-run` to skip kills + respawns but still write markers.
 Useful for verifying the fix before the next real swap fires.
 """
+# launchd starts the watcher with the system PATH, so on a Mac this can run on /usr/bin/python3 (3.9),
+# where `dict | None` in a signature stops the file from loading.
+from __future__ import annotations
+
 import json
 import os
 import re
