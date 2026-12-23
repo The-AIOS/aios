@@ -98,7 +98,7 @@ python3 ~/aios/hooks/install/defenses.py --set raised --yes
 
 If a sandbox or a permission check refuses it, don't look for another way: give them the same line with `!` in front, alone in a code block, to paste here.
 
-Then run § 1 again and report the level you read, never the one you asked for: *"Done, your defenses are Raised. This applies right away, in open sessions too. To change it, open Edit defenses again, or run `/aios:defenses`."*
+Then run § 1 again and report the level you read, never the one you asked for: *"Done, your defenses are Raised. This applies right away, in open sessions too. To change it later, type `/aios:defenses` here."*
 
 **Lower, from `raised`: they do it.** The sandbox refuses this change to a command run here. Never try it, with a command or any other tool. Say: *"This last step is yours. Paste this line here and press Enter:"* and give it alone in a code block:
 

@@ -40,9 +40,10 @@ OUT=$(df --set raised --yes); [ "$(level)" = raised ] && ok "--set raised, then 
   && ok "the sandbox is on, sandboxed commands run without a prompt" || no "sandbox scalars missing"
 [ "$(js "$S" 'd["sandbox"]["allowUnsandboxedCommands"]')" = False ] && ok "a command the sandbox blocks is not retried outside it" || no "allowUnsandboxedCommands is not false"
 [ "$(js "$S" 'd["sandbox"]["network"]["strictAllowlist"]')" = True ] && ok "an unlisted host is refused, never asked (strictAllowlist)" || no "strictAllowlist is not true"
-OUT=$(df --set raised --yes); printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard with /aios:defenses and raise it after." \
+cp "$S" "$T/keep.json"; mv "$H/.claude/aios-defenses.json" "$T/keep-ledger.json"; cp "$T/orig.json" "$S"; OUT=$(df --set raised); cp "$T/keep.json" "$S"; mv "$T/keep-ledger.json" "$H/.claude/aios-defenses.json"
+printf '%s' "$OUT" | grep -qF "Under Raised, session commands reach no internet host except the update check's. To build software in a session, lower to Standard with /aios:defenses and raise it after." \
   && df --check | grep -qF "To build software in a session, lower to Standard with /aios:defenses" \
-  && ok "--set raised and --check carry the network wording exactly" || no "the network wording differs" "$OUT"
+  && ok "the raise list and --check carry the network wording exactly" || no "the network wording differs" "$OUT"
 js "$S" '"~/aios/hooks" in d["sandbox"]["filesystem"]["denyWrite"] and "~/aios/.git/hooks" in d["sandbox"]["filesystem"]["denyWrite"]' | grep -q True \
   && ok "writes are denied to hooks/ and .git/hooks" || no "the protected folders are not write-denied"
 js "$S" 'not any(".aios-run" in x for x in d["sandbox"]["filesystem"]["denyWrite"])' | grep -q True \
@@ -67,8 +68,8 @@ PY
 [ ! -f "$H/.claude/aios-defenses.json" ] && ok "the ledger goes with the rules" || no "the ledger stayed"
 # 2b. Lowering clears the uv cache a sandboxed session could have written (it would run unsandboxed later).
 fresh; df --set raised --yes >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; echo x > "$H/aios/.aios-run/uv-cache/pkg/f"
-OUT=$(df --set standard --yes); [ ! -e "$H/aios/.aios-run/uv-cache" ] && printf '%s' "$OUT" | grep -q 'uv cache' \
-  && ok "lowering to Standard clears the sandboxed sessions' uv cache, and says so" || no "the uv cache survived a lowering" "$OUT"
+df --check | grep -q 'clears the uv cache' && df --set standard --yes >/dev/null; [ ! -e "$H/aios/.aios-run/uv-cache" ] \
+  && ok "lowering to Standard clears the sandboxed sessions' uv cache, and --check says it will" || no "the uv cache survived a lowering"
 df --set raised --yes >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache/pkg"; df --update-lower --yes >/dev/null
 [ ! -e "$H/aios/.aios-run/uv-cache" ] && ok "lowering for an update clears it too" || no "the uv cache survived the update's lowering"
 df --update-restore >/dev/null
@@ -89,17 +90,48 @@ fresh; printf '{"model": "opus"}' > "$S"; cp "$S" "$T/before-raise.json"; OUT=$(
 [ "$RC" = 3 ] && cmp -s "$S" "$T/before-raise.json" && [ ! -e "$H/.claude/aios-defenses.json" ] && [ ! -e "$H/.aios" ] && [ "$(level)" = standard ] \
   && ok "raising without --yes writes nothing" || no "an unconfirmed raise acted" "rc=$RC"
 df --set raised --yes >/dev/null; printf '%s\n' "$OUT" | grep '^+ ' | sort > "$T/listed"
-printf '{"model": "opus"}' > "$S"; rm -f "$H/.claude/aios-defenses.json"; df --set raised --yes | grep '^+ ' | sort > "$T/written"
+printf '{"model": "opus"}' > "$S"; rm -f "$H/.claude/aios-defenses.json"; df --set raised --yes >/dev/null
+python3 - "$H/.claude/aios-defenses.json" "$S" <<'PY' | sort > "$T/written"
+import json, sys                                    # each rule the ledger records, if the settings really hold it
+a = json.load(open(sys.argv[1]))["added"]; s = json.load(open(sys.argv[2]))
+def at(k):
+    d = s
+    for p in k.split("."): d = d[p]
+    return d
+for k in a["scalars"]: print("+ %s = %s" % (k, json.dumps(at(k))))
+for k, v in a["lists"].items():
+    for i in v:
+        if i in at(k): print("+ %s: %s" % (k, i))
+PY
 [ -s "$T/listed" ] && cmp -s "$T/listed" "$T/written" && ok "the list shown before the yes is exactly what the yes writes" || no "the raise list and what was written differ"
 cp "$S" "$T/raised2.json"; OUT=$(df --set raised); RC=$?
 [ "$RC" = 0 ] && cmp -s "$S" "$T/raised2.json" && printf '%s' "$OUT" | grep -q 'Already Raised' && ok "already Raised: nothing to ask" || no "raising twice asked again or wrote" "rc=$RC"
+# 4c. A confirmed change answers in plain sentences: whoever pastes the line never sees a rule.
+says(){ [ "$2" = "$3" ] && ! printf '%s\n' "$2" | grep -qE '^[-+]' && ok "$1: plain sentences, no rules" || no "$1 printed something else" "$2"; }
+fresh; printf '{"model": "opus"}' > "$S"
+says "--set raised --yes" "$(df --set raised --yes)" "Your defenses are now Raised. This applies right away, in open sessions too. If one still works the old way, restart it."
+says "--set raised --yes, already Raised" "$(df --set raised --yes)" "Your defenses were already Raised. Nothing changed."
+OUT=$(df --set standard); RC=$?; [ "$RC" = 3 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^- ')" -gt 20 ] && ok "without --yes the lowering still lists every rule" || no "the lowering list is gone" "rc=$RC $OUT"
+says "--update-lower --yes" "$(df --update-lower --yes)" "Your defenses are at Standard for this update. Raised comes back when it ends."
+df --update-restore >/dev/null; mkdir -p "$H/aios/.aios-run/uv-cache"
+says "--set standard --yes" "$(df --set standard --yes)" "Your defenses are now at Standard. What Raised had added is off, and everything you had set yourself stays. This applies right away, in open sessions too. If one still works the old way, restart it."
+says "--set standard --yes, already Standard" "$(df --set standard --yes)" "Your defenses were already at Standard. Nothing changed."
+# The level is read back: another settings file can win over the switch's, and then neither answer claims it.
+printf '{"sandbox": {"enabled": false}}' > "$H/aios/.claude/settings.json"
+says "raised, but a project file turns the sandbox off" "$(df --set raised --yes)" "Your defenses are partly raised: another settings file turns some protections off. Type /aios:defenses in a session to see which."
+df --emit > "$H/aios/.claude/settings.json"
+says "lowered, but a project file still holds Raised's rules" "$(df --set standard --yes)" "Some of your settings still differ. Type /aios:defenses in a session to see them."
+rm "$H/aios/.claude/settings.json"; df --set raised --yes >/dev/null; df --update-lower --yes >/dev/null
+says "raised by hand while an update holds it lowered" "$(df --set raised --yes)" "Your defenses are lowered for an update. Raised comes back when it ends."
+df --update-restore >/dev/null
 # 5. A project file that turns the sandbox off makes the level custom (it outranks the user file).
 printf '{"sandbox": {"enabled": false}}' > "$H/aios/.claude/settings.json"
 OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "custom"' && printf '%s' "$OUT" | grep -q 'aios/.claude/settings.json' \
   && ok "a project settings file turning the sandbox off reads custom, naming the file" || no "a project override was missed" "$OUT"
 # 6. Without a ledger, Standard removes only what Raised writes, and says so.
 fresh; printf '{"permissions": {"ask": ["Bash(git push *)"]}}' > "$S"; df --set raised --yes >/dev/null; rm "$H/.claude/aios-defenses.json"
-OUT=$(df --set standard --yes); [ "$(js "$S" 'd["permissions"]["ask"]')" = "['Bash(git push *)']" ] && printf '%s' "$OUT" | grep -q 'no ledger' \
+OUT=$(df --set standard --yes); [ "$(js "$S" 'd["permissions"]["ask"]')" = "['Bash(git push *)']" ] \
+  && [ "$OUT" = "Your defenses are now at Standard. The record of what Raised added was missing, so every rule Raised sets was removed. If you had set one of them yourself, add it again. This applies right away, in open sessions too. If one still works the old way, restart it." ] \
   && ok "lost ledger: Standard removes only the switch's own rules, and says so" || no "a lost ledger removed the wrong rules" "$OUT"
 # 6b. The operator's own sandbox, set before the switch was ever used: Standard, and no lowering touches it.
 fresh; cat > "$S" <<'EOF'
@@ -110,7 +142,7 @@ same(){ python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))=
 OUT=$(df --check --json); printf '%s' "$OUT" | grep -q '"level": "standard"' && printf '%s' "$OUT" | grep -q '"own_sandbox": true' && printf '%s' "$OUT" | grep -q '"missing": \[\]' \
   && ok "the operator's own sandbox reads Standard, named as theirs, with no list of differences" || no "an operator's own sandbox read as the switch's" "$OUT"
 echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" python3 "$ROOT/hooks/claude-identity/context-monitor.py" 2>/dev/null | grep -q '🛡' && no "their own sandbox shows a badge" || ok "and no badge"
-OUT=$(df --set standard --yes); same "$S" "$T/own.json" && printf '%s' "$OUT" | grep -q 'nothing was removed' \
+OUT=$(df --set standard --yes); same "$S" "$T/own.json" && printf '%s' "$OUT" | grep -q 'Nothing changed' \
   && ok "lowering without ever raising removes nothing of theirs" || no "a lowering deleted the operator's own sandbox" "$(cat "$S")"
 df --set raised --yes >/dev/null; [ "$(level)" = raised ] || no "their settings did not raise"
 df --set standard --yes >/dev/null; same "$S" "$T/own.json" && [ "$(level)" = standard ] \

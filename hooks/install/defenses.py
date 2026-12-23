@@ -31,7 +31,8 @@ Raised would have written, and says so; without it, the sandbox or a deny rule i
 operator's own, the level reads standard, and lowering removes nothing. A level is never claimed from the
 ledger alone: --check derives it from the settings.
 Exit: 0 ok · 1 settings unreadable or not writable, or --check given with an action (nothing written) · 2 the write did not verify · 3 the
-change needs --yes, raising and lowering alike (the list is printed, nothing is written).
+change needs --yes, raising and lowering alike (the list is printed, nothing is written). With --yes the
+answer is plain sentences, never the list.
 """
 import argparse
 import copy
@@ -58,6 +59,20 @@ ABSENT = "__absent__"
 # The Raised network line. Sentence 1 is signed by marketing; use it as written.
 NET_LINE_1 = "Under Raised, session commands reach no internet host except the update check's."
 NET_LINE_2 = "To build software in a session, lower to Standard with /aios:defenses and raise it after."
+# What a confirmed change prints: these sentences and nothing else. The person who pastes the line sees the
+# output, and the rules are for whoever asks: the same command without --yes lists them.
+APPLIES = "This applies right away, in open sessions too. If one still works the old way, restart it."
+DONE_RAISED = "Your defenses are now Raised. " + APPLIES
+DONE_STANDARD = "Your defenses are now at Standard. What Raised had added is off, and everything you had set yourself stays. " + APPLIES
+NO_RECORD = ("The record of what Raised added was missing, so every rule Raised sets was removed. If you had set one of "
+             "them yourself, add it again. ")
+SAME_RAISED = "Your defenses were already Raised. Nothing changed."
+SAME_STANDARD = "Your defenses were already at Standard. Nothing changed."
+PARTLY_RAISED = ("Your defenses are partly raised: another settings file turns some protections off. Type /aios:defenses in a "
+                 "session to see which.")
+STILL_DIFFER = "Some of your settings still differ. Type /aios:defenses in a session to see them."
+IN_UPDATE = "Your defenses are lowered for an update. Raised comes back when it ends."
+DONE_UPDATE = "Your defenses are at Standard for this update. Raised comes back when it ends."
 
 # Connector tools that send, post, share or change access, by the connector they belong to. A server is
 # recognised by its registered name or by the package in its command, so any name an operator chose works.
@@ -451,10 +466,21 @@ def set_standard(yes):
     # the update's lowered window, in an approved retry outside the sandbox, or at Standard. It rebuilds.
     if os.path.isdir(UV_CACHE) and os.path.realpath(UV_CACHE).startswith(os.path.realpath(ROOT) + os.sep):
         shutil.rmtree(UV_CACHE, ignore_errors=True)
-        plan.append("- the uv cache sandboxed sessions used (%s), cleared; it rebuilds on the next run" % tilde(UV_CACHE))
-    if not known:
-        plan.append("(no ledger was found, so only rules Raised itself writes were removed)")
-    return plan
+    return known                                    # False: no ledger, so the rules Raised writes were removed by their text
+
+
+def answer(target, changed, known=True):
+    """What a confirmed --set says, from the level read back after the write, never from the one asked for."""
+    level = check()["level"]
+    if level == "lowered":
+        return IN_UPDATE
+    if target == "raised":
+        return PARTLY_RAISED if level != "raised" else DONE_RAISED if changed else SAME_RAISED
+    if level != "standard":
+        return (NO_RECORD if not known else "") + STILL_DIFFER
+    if not changed:
+        return SAME_STANDARD
+    return DONE_STANDARD if known else "Your defenses are now at Standard. " + NO_RECORD + APPLIES
 
 
 def main():
@@ -502,19 +528,18 @@ def main():
                 print("%s %s" % (NET_LINE_1, NET_LINE_2))
                 print("Run again with --yes to do it.")
                 sys.exit(3)
-            lines = set_raised()
-            print("Raised." if lines else "Already Raised; nothing to add.")
-            print("%s %s" % (NET_LINE_1, NET_LINE_2))
-            print("\n".join(lines))
-            if lines:
-                print(check()["restart"])
+            set_raised()
+            if a.yes:
+                print(answer("raised", bool(lines)))
+            else:
+                print("Already Raised; nothing to add.")
+                print("%s %s" % (NET_LINE_1, NET_LINE_2))
         elif a.set == "standard":
             if not lowering_plan()[3] and not os.path.exists(LEDGER):
-                print("Already Standard. Nothing here was added by Raised, so nothing was removed.")
+                print(answer("standard", False) if a.yes else
+                      "Already Standard. Nothing here was added by Raised, so nothing was removed.")
                 return
-            plan = set_standard(a.yes)
-            print("Standard. Loosened:" if plan else "Already Standard.")
-            print("\n".join(plan))
+            print(answer("standard", True, set_standard(a.yes)))
         elif a.update_lower:
             if check()["level"] != "raised":
                 print("defenses: not Raised; nothing to lower for the update")
@@ -526,9 +551,8 @@ def main():
             # --update-adopt pins one; an unadopted lowering is re-raised after the hour.
             save_json(UPDATE_MARK, {"from": "raised", "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                                     "session": ""})
-            plan = set_standard(True)
-            print("Lowered to Standard for this update; back to Raised when it ends. Loosened:")
-            print("\n".join(plan))
+            set_standard(True)
+            print(DONE_UPDATE)
         elif a.update_adopt:
             mark = load_quiet(UPDATE_MARK)
             if not mark:
