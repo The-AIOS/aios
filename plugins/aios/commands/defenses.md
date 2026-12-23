@@ -75,7 +75,7 @@ Then say, always:
 >
 > Raised limits what commands can do. It is not a lock against a session that sets out to get around it.
 >
-> If you use the App or Glass, update them first: Raised needs their latest version.
+> If you use the App or Glass, update them first: Raised needs the versions released with framework v0.8.27, or later.
 
 **Lower to Standard.** Say what comes off and what comes back:
 
