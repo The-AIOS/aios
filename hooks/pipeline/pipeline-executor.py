@@ -85,29 +85,32 @@ _log_broken = False  # so an unwritable log warns once, not once per call
 
 
 def _on_disk(path):
-    """"here", "hidden" or "absent". A sandbox hides a file by refusing it (macOS) or by putting a device
+    """"here", "hidden", "absent" or "unsure". A sandbox hides a file by refusing it (macOS) or by putting a device
     over it (Linux). `Path.exists()` calls that absent, or raises on Python 3.11 to 3.13, so a session under
     the defenses' Raised level was told to set up a source that was set up and fine."""
     try:
         return "hidden" if stat.S_ISCHR(path.stat().st_mode) else "here"
     except (FileNotFoundError, NotADirectoryError):
         # On Linux a hidden FOLDER looks empty, so a file inside one is never proof that it is missing.
-        return "hidden" if sys.platform.startswith("linux") and _defenses_raised() else "absent"
+        return "unsure" if sys.platform.startswith("linux") and _defenses_raised() else "absent"
     except OSError:
         return "hidden"
 
 
 def _defenses_raised():
-    """Whether this AIOS's defenses are Raised (hooks/install/defenses.py reads it from the live settings)."""
+    """"Raised", "partly raised" or "" (hooks/install/defenses.py reads the level from the live settings). Partly
+    raised counts only with the sandbox on: without it nothing is hidden from a command, so the level explains nothing."""
     global _raised
     if _raised is None:
         try:
             spec = importlib.util.spec_from_file_location("aios_defenses", AIOS_ROOT / "hooks" / "install" / "defenses.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            _raised = mod.quick_level() in ("raised", "custom")
+            level = mod.quick_level()
+            boxed = mod.effective(mod.raised(connectors=False))[1].get("sandbox.enabled", (False,))[0] is True
+            _raised = "Raised" if level == "raised" else "partly raised" if level == "custom" and boxed else ""
         except (Exception, SystemExit):
-            _raised = False
+            _raised = ""
     return _raised
 
 
@@ -115,10 +118,14 @@ _raised = None
 
 
 def _sign_in_reason(path, fix):
-    """Why a configured source was not read, when its sign-in could not be: hidden here, or not there."""
-    if _on_disk(path) == "hidden":
+    """Why a configured source was not read, when its sign-in could not be: hidden here, not there, or no telling."""
+    found = _on_disk(path)
+    if found == "unsure":
+        return ("your defenses are %s, so commands can't tell whether this source's sign-in is there. Look again once "
+                "they are at Standard (`/aios:defenses`)" % _defenses_raised())
+    if found == "hidden":
         if _defenses_raised():
-            return ("your defenses are Raised, and they hide this source's sign-in from commands. Nothing is broken and "
+            return ("your defenses are " + _defenses_raised() + ", and they hide this source's sign-in from commands. Nothing is broken and "
                     "nothing needs setting up: it is read again once they are at Standard (`/aios:defenses`)")
         return ("this session's sandbox hides the sign-in at %s from commands. Nothing says it is broken, so don't "
                 "set it up again: run this outside the sandbox" % path)
@@ -1001,7 +1008,7 @@ SLACK_UNREADS_BUDGET_S = 8  # + the list calls before it + one ≤3 s retry stay
 
 def _slack_auth():
     """(token, headers, cookies) from the Slack MCP's token file."""
-    if _on_disk(SLACK_TOKENS_PATH) == "hidden":
+    if _on_disk(SLACK_TOKENS_PATH) in ("hidden", "unsure"):
         raise PermissionError(_sign_in_reason(SLACK_TOKENS_PATH, ""))
     if _on_disk(SLACK_TOKENS_PATH) == "absent":
         raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
