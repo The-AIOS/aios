@@ -386,6 +386,19 @@ ok = ok and not any(k in e for k in ("OPENAI_API_KEY","GITHUB_TOKEN","ANTHROPIC_
 ok = ok and os.path.dirname(os.environ["PBC"]) in e["PATH"].split(":") and e["SHELL"] in ("/bin/zsh","/bin/bash")
 sys.exit(0 if ok else 1)' && ok "the plan carries the whole environment: no key comes along, its own temp folder, a PATH to this claude" || no "the plan's environment is off" "$OUT"
 psproxy(){ HTTPS_PROXY=http://me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password" psproxy
+psproxy2(){ HTTPS_PROXY=me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password and no scheme" psproxy2
+pscfg(){ CLAUDE_CONFIG_DIR=rel/cfg ps_ "$@"; }; refused "a CLAUDE_CONFIG_DIR that is not a full path" pscfg
+psfresh; mkdir -p "$T/cfg"; OUT=$(CLAUDE_CONFIG_DIR="$T/cfg" ps_ 2>/dev/null); RT=$(cd "$T/cfg" && pwd -P)
+js "$PF" 'all("%s/%s" % ("'"$RT"'", x) in d["sandbox"]["filesystem"]["denyRead"] for x in (".credentials.json", ".claude.json", "projects", "history.jsonl"))' | grep -q True \
+  && [ "$(printf '%s' "$OUT" | js /dev/stdin 'd["env"]["CLAUDE_CONFIG_DIR"]')" = "$RT" ] \
+  && ok "a config folder elsewhere: its sign-in and conversations are hidden too" || no "a CLAUDE_CONFIG_DIR elsewhere left its sign-in readable" "$(cat "$PF")"
+psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
+OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+p=json.load(sys.stdin)["env"]["PATH"].split(":"); pd=os.path.realpath(sys.argv[1])
+sys.exit(0 if p and all(os.path.isabs(d) and not os.path.realpath(d).startswith(pd) for d in p) else 1)' "$H/aios-protected" \
+  && printf '%s' "$OUT" | grep -q "\"PATH\": \"$PB:" && ok "the plan's PATH holds only full paths, none inside the protected folder, and starts at the claude it found there" || no "the plan's PATH can run a program from the protected folder" "$OUT $(cat "$T/err")"
 if [ -x /opt/homebrew/bin/claude ] || [ -x /usr/local/bin/claude ]; then ok "no claude anywhere: not measurable on this machine"
 else PATH="/usr/bin:/bin" HOME="$H" AIOS_ROOT="$H/aios" python3 "$DF" --protected-session >/dev/null 2>"$T/err"; grep 'Claude Code was not found' "$T/err" >/dev/null && ok "no claude anywhere: refused" || no "a plan without claude" "$(cat "$T/err")"; fi
 psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"

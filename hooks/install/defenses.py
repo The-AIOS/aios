@@ -394,7 +394,7 @@ def protected_settings():
         # the temp folders every Claude Code session shares: other sessions keep scripts there and run them with no limits
         "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
         "~/.aios", "~/.claude/projects", "~/.claude/history.jsonl", "~/.claude/CLAUDE.md", "~/.claude/settings.json"]
-    out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS
+    out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS + config_dir_hidden()
     out["sandbox"]["filesystem"]["denyWrite"] += ["/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid()]
     out["sandbox"]["credentials"] = {"envVars": [{"name": n, "mode": "deny"} for n in KEY_NAMES]}
     out["env"] = {"CLAUDE_CODE_TMPDIR": PROTECTED_TMP}
@@ -405,6 +405,19 @@ def protected_settings():
     monitor = os.path.join(os.path.realpath(ROOT), "hooks", "claude-identity", "context-monitor.py")
     out["statusLine"] = {"type": "command", "command": "AIOS_PROTECTED_SESSION=1 AIOS_ROOT=%s python3 %s" % (shlex.quote(ROOT), shlex.quote(monitor))}
     return out
+
+
+CONFIG_HIDDEN = [".credentials.json", ".claude.json", "projects", "history.jsonl", "file-history", "backups", "settings.json", "CLAUDE.md"]
+
+
+def config_dir_hidden():
+    """Claude Code keeps its sign-in, conversations and settings in CLAUDE_CONFIG_DIR when that is set: hide the same
+    things there as in ~/.claude. Absolute only; protected_env refuses a relative one."""
+    cd = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    if not os.path.isabs(os.path.expanduser(cd)):
+        return []
+    real = os.path.realpath(os.path.expanduser(cd))
+    return [] if real == os.path.realpath(os.path.join(HOME, ".claude")) else [os.path.join(real, x) for x in CONFIG_HIDDEN]
 
 
 def key_names():
@@ -443,12 +456,21 @@ def own_folder(path):
 def find_claude():
     """The claude a session starts with: on this PATH, else where its installers put it. The App starts it with no profile,
     so the plan's PATH must find the same one."""
-    found = shutil.which("claude")
+    found = shutil.which("claude", path=os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if trusted_dir(d)))
     for c in [found] + [os.path.join(HOME, ".local", "bin", "claude"), os.path.join(HOME, ".claude", "local", "claude"),
                         "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]:
-        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+        if c and trusted_dir(os.path.dirname(c)) and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return ""
+
+
+def trusted_dir(d):
+    """A folder a protected session may run programs from: absolute, and not inside the protected folder, where a
+    downloaded file named claude would otherwise start outside the sandbox."""
+    if not os.path.isabs(d):
+        return False
+    real, pd = os.path.realpath(d), os.path.realpath(PROTECTED_DIR)
+    return real != pd and not real.startswith(pd + os.sep)
 
 
 PROXY_NAMES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"]
@@ -461,7 +483,7 @@ def protected_env(exe, stop):
     import pwd
     me = pwd.getpwuid(os.getuid()).pw_name if hasattr(os, "getuid") else os.environ.get("USER", "")
     dirs = [os.path.dirname(exe)] + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    path = ":".join(d for i, d in enumerate(dirs) if os.path.isdir(d) and d not in dirs[:i])
+    path = ":".join(d for i, d in enumerate(dirs) if trusted_dir(d) and os.path.isdir(d) and d not in dirs[:i])
     lang = os.environ.get("LANG", "")
     env = {"PATH": path, "HOME": HOME, "USER": me, "LOGNAME": me,
            "SHELL": "/bin/zsh" if os.path.isfile("/bin/zsh") else "/bin/bash",
@@ -470,11 +492,14 @@ def protected_env(exe, stop):
     if "utf" in os.environ.get("LC_ALL", "").lower():
         env["LC_ALL"] = os.environ["LC_ALL"]
     if os.environ.get("CLAUDE_CONFIG_DIR"):
-        env["CLAUDE_CONFIG_DIR"] = os.environ["CLAUDE_CONFIG_DIR"]
+        cd = os.path.expanduser(os.environ["CLAUDE_CONFIG_DIR"])
+        if not os.path.isabs(cd):
+            stop("your CLAUDE_CONFIG_DIR (%s) is not a full path, so its sign-in and conversations can't be hidden." % cd)
+        env["CLAUDE_CONFIG_DIR"] = os.path.realpath(cd)
     for n in PROXY_NAMES + CERT_NAMES:                     # what Claude Code may need to reach Claude, never a password
         v = os.environ.get(n, "")
-        if v and n in PROXY_NAMES and re.search(r"//[^/@\s]*@", v):
-            stop("your proxy setting (%s) carries a password, and a protected session doesn't take passwords along." % n)
+        if v and n in PROXY_NAMES and "@" in v:
+            stop("your proxy setting (%s) carries a sign-in, and a protected session doesn't take sign-ins along." % n)
         if v:
             env[n] = v
     bad = [k for k, v in env.items() if not v or re.search(r"[\x00-\x1f\x7f]", k + v)]
@@ -548,7 +573,7 @@ def open_protected(plan):
     if not sys.stdin.isatty():
         sys.exit("defenses: open it from a terminal window of its own, not from inside a session (nothing was started)")
     exe = shutil.which("claude", path=plan["env"]["PATH"])
-    if not exe:
+    if not exe or not trusted_dir(os.path.dirname(exe)):
         sys.exit("defenses: claude was not found (nothing was started)")
     os.chdir(plan["cwd"])
     # The plan's environment only, as the App does: nothing this terminal loaded comes along.
