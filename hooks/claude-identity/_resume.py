@@ -470,13 +470,20 @@ def session_id_from_pid(pid: int, info: dict) -> str:
     return os.path.basename(candidates[0][1]).replace(".jsonl", "")
 
 
+def _file_safe(name: str) -> str:
+    """A session can be renamed to anything, so every character of the name that is not in
+    [A-Za-z0-9_-] becomes "-" in a file name (#628): a "/" would point into a folder that
+    does not exist."""
+    return re.sub(r"[^A-Za-z0-9_-]", "-", name)
+
+
 def write_swap_marker(name: str, session_id: str, cwd: str) -> str:
     """Write a pre-swap snapshot to the private run dir so the resumed session can
     reconcile filesystem vs. transcript state. Always returns the marker
     path (even on partial failure — the file is cheap and helpful even if
     git fields are blank)."""
     ts = time.strftime("%Y%m%dT%H%M%S")
-    path = os.path.join(_run_dir(), f"swap-marker-{name}-{ts}.json")
+    path = os.path.join(_run_dir(), f"swap-marker-{_file_safe(name)}-{ts}.json")
     marker = {
         "kill_time": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
         "name": name,
@@ -592,7 +599,7 @@ def _write_prompt_to_tempfile(name: str, prompt: str) -> str:
     Mirrors the spawn-wrapper fix in ~/.zshrc (Apr 22) where `$task`
     always goes to ~/.aios/run/spawn-task-$name.md and only a fixed bootstrap
     prompt is interpolated. Same class of bug, same fix."""
-    path = os.path.join(_run_dir(), f"resume-prompt-{name}.md")
+    path = os.path.join(_run_dir(), f"resume-prompt-{_file_safe(name)}.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write(prompt + "\n")
     return path
