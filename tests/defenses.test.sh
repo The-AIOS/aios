@@ -358,7 +358,7 @@ js "$PF" 'd["sandbox"]["filesystem"]["allowWrite"]==[] and d["sandbox"]["network
   && ok "no host, no bus folder, no way around, and no session at all without the sandbox" || no "the protected rules are loose" "$(cat "$PF")"
 js "$PF" 'len(d["env"]["CLAUDE_CODE_TMPDIR"]+"/claude-%d"%__import__("os").getuid())<=43 and d["env"]["CLAUDE_CODE_TMPDIR"].endswith("/tmp/aios-p-%d"%__import__("os").getuid()) and all(x in d["sandbox"]["filesystem"]["denyRead"] and x in d["sandbox"]["filesystem"]["denyWrite"] for x in ("/tmp/claude-%d"%__import__("os").getuid(),"/private/tmp/claude-%d"%__import__("os").getuid()))' | grep -q True && ok "its own short temp folder, and the one every session shares is closed" || no "the shared temp folder is open, or its own is too long"
 js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.ssh","~/.aws","~/.zshrc","~/.zsh_history")) and {"name":"ANTHROPIC_API_KEY","mode":"deny"} in d["sandbox"]["credentials"]["envVars"]' | grep -q True && ok "key files, startup files, history and loaded keys are hidden" || no "keys are readable"
-js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/aios","~/.aios","~/.claude/projects","~/.claude.json","~/.config/gh"))' | grep -q True && ok "keys, the AIOS, the bus and past conversations are hidden from its commands" || no "something readable that should be hidden"
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/aios","~/.aios","~/.claude","~/.claude.json","~/.config/gh")) and not any(x.startswith("~/.claude/") for x in d["sandbox"]["filesystem"]["denyRead"])' | grep -q True && ok "keys, the AIOS, the bus and past conversations are hidden from its commands" || no "something readable that should be hidden"
 A1=$(ps_); [ "$A1" = "$OUT" ] && ok "asked again: the same folder and flags, so trust is asked once and a reopen is the same session" || no "a second ask differs"
 [ "$(ps_ --lang pt-br | js /dev/stdin 'd["prompt"]')" = "/aios:protected pt-br" ] && ! ps_ --lang 'es; rm' >/dev/null 2>&1 && ok "a language code is passed on, anything else is refused" || no "--lang is loose"
 PM="$ROOT/hooks/claude-identity/context-monitor.py"
@@ -389,13 +389,14 @@ psproxy(){ HTTPS_PROXY=http://me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy set
 psproxy2(){ HTTPS_PROXY=me:pw@proxy:8080 ps_ "$@"; }; refused "a proxy setting with a password and no scheme" psproxy2
 pscfg(){ CLAUDE_CONFIG_DIR=rel/cfg ps_ "$@"; }; refused "a CLAUDE_CONFIG_DIR that is not a full path" pscfg
 psfresh; mkdir -p "$T/cfg"; OUT=$(CLAUDE_CONFIG_DIR="$T/cfg" ps_ 2>/dev/null); RT=$(cd "$T/cfg" && pwd -P)
-js "$PF" 'all("%s/%s" % ("'"$RT"'", x) in d["sandbox"]["filesystem"]["denyRead"] for x in (".credentials.json", ".claude.json", "projects", "history.jsonl", "identities", "spotify-cache.json", "backups"))' | grep -q True \
+js "$PF" '"'"$RT"'" in d["sandbox"]["filesystem"]["denyRead"] and "~/.claude" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
   && [ "$(printf '%s' "$OUT" | js /dev/stdin 'd["env"]["CLAUDE_CONFIG_DIR"]')" = "$RT" ] \
   && ok "a config folder elsewhere: its sign-in and conversations are hidden too" || no "a CLAUDE_CONFIG_DIR elsewhere left its sign-in readable" "$(cat "$PF")"
-ps_ >/dev/null 2>&1; js "$PF" '"'"$RT"'/.credentials.json" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
+ps_ >/dev/null 2>&1; js "$PF" '"'"$RT"'" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True && pbadge 1 | grep '🛡 protected' >/dev/null \
   && ok "prepared again without it: what that folder's session had hidden stays hidden" || no "a later preparation dropped another config folder's hidden paths"
-CLAUDE_CONFIG_DIR="$H/.claude" ps_ >/dev/null 2>&1; js "$PF" '"'"$(cd "$H/.claude" && pwd -P)"'/.claude.json" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
-  && ok "CLAUDE_CONFIG_DIR set to ~/.claude: the .claude.json inside it is hidden too" || no "~/.claude/.claude.json stayed readable"
+mkdir -p "$T/realclaude"; mv "$H/.claude"/* "$T/realclaude"/ 2>/dev/null; rmdir "$H/.claude" && ln -s "$T/realclaude" "$H/.claude"; ps_ >/dev/null 2>&1
+js "$PF" '"'"$(cd "$T/realclaude" && pwd -P)"'" in d["sandbox"]["filesystem"]["denyRead"]' | grep -q True \
+  && ok "a ~/.claude that is a link: the folder it points to is closed too" || no "a linked ~/.claude left its real folder readable" "$(cat "$PF")"
 psfresh; rm -f "$PF"; HTTPS_PROXY=me:pw@proxy ps_ >/dev/null 2>&1; [ ! -e "$PF" ] && ok "a refused preparation writes no rules" || no "a refused preparation still wrote the rules file"
 psfresh; printf '%s\n' 'export REAL_TOKEN=abc OTHER_SECRET=1' '# my MyKEYword is here' "alias x='echo SomeSECRETword y'" 'export LATER_TOKEN' 'read -r READ_TOKEN' ': ${DEFAULT_TOKEN:=x}' 'set -gx FISH_TOKEN plainTOKENvalue' > "$H/.zshrc"
 mkdir -p "$H/.config/fish"; printf 'set -gx FISH_TOKEN v\n' > "$H/.config/fish/config.fish"; [ -e "$H/.config/fish/config.fish" ] && ps_ >/dev/null 2>&1
@@ -404,8 +405,8 @@ js "$PF" '[e["name"] for e in d["sandbox"]["credentials"]["envVars"] if e["name"
 rm -f "$H/.zshrc"; rm -rf "$H/.config/fish"
 psfresh; : > "$H/.claude/settings.json.aios-defenses-1.bak"; : > "$H/.claude/settings.json.bak-2"; : > "$H/.claude/settings.local.json.old"; : > "$H/.claude.json.backup"
 mkdir -p "$T/dots"; : > "$T/dots/claude-settings.json"; : > "$T/dots/claude-settings.json.old"; ln -s "$T/dots/claude-settings.json" "$H/.claude/settings.local.json"; ps_ >/dev/null 2>&1; RD=$(cd "$T/dots" && pwd -P)
-js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.claude/settings.json.aios-defenses-1.bak", "~/.claude/settings.json.bak-2", "~/.claude/settings.local.json.old", "~/.claude/settings.local.json", "~/.claude/aios-protected-session.json", "~/.claude.json.backup", "'"$RD"'/claude-settings.json", "'"$RD"'/claude-settings.json.old"))' | grep -q True \
-  && pbadge 1 | grep '🛡 protected' >/dev/null && ok "copies of the settings, and its own rules file, are hidden too" || no "a settings backup or the rules file is readable" "$(cat "$PF")"
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.claude", "~/.claude.json.backup", "'"$RD"'/claude-settings.json", "'"$RD"'/claude-settings.json.old"))' | grep -q True \
+  && pbadge 1 | grep '🛡 protected' >/dev/null && ok "Claude Code's folder is closed whole; copies of .claude.json and a linked settings file's target are hidden too" || no "a copy beside the folder, or a linked settings file, is readable" "$(cat "$PF")"
 psfresh; mkdir -p "$H/.claude"; mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$H/aios-protected"; refused "a link put where the folder should be" ps_
 psfresh; mkdir -p "$H/aios-protected/bin" "$T/relbin"; cp "$PB/claude" "$H/aios-protected/bin/claude"; cp "$PB/claude" "$T/relbin/claude"
 OUT=$(cd "$T" && HOME="$H" AIOS_ROOT="$H/aios" PATH="relbin:$H/aios-protected/bin:.:$PB:$PATH" python3 "$DF" --protected-session 2>"$T/err")

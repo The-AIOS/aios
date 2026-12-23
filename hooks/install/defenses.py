@@ -394,12 +394,15 @@ def protected_settings():
     out["sandbox"]["filesystem"]["denyRead"] += roots() + [
         # the temp folders every Claude Code session shares: other sessions keep scripts there and run them with no limits
         "/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid(),
-        "~/.aios", "~/.claude/projects", "~/.claude/history.jsonl", "~/.claude/CLAUDE.md", "~/.claude/settings.json",
-        "~/.claude/settings.local.json", "~/.claude/aios-protected-session.json"]
-    if sys.platform == "darwin":                            # copies of the settings: the AIOS's backups, and anyone's
-        out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude/settings.json.*", "~/.claude/settings.local.json.*", "~/.claude.json.*"]
+        "~/.aios", "~/.claude.json"]
+    if sys.platform == "darwin":                            # copies of .claude.json: backups by the AIOS, and anyone's
+        out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude.json.*"]
     out["sandbox"]["filesystem"]["denyRead"] += KEY_FILES + STARTUP_FILES + HISTORY_FILES + BROWSERS
-    out["sandbox"]["filesystem"]["denyRead"] += config_dir_hidden(out["sandbox"]["filesystem"]["denyRead"])
+    # Claude Code's own folder, whole: sign-in, conversations, settings and their copies, and the shell snapshots, its
+    # copy of the startup files' functions and aliases loaded into every command. Commands here need nothing from it,
+    # and a list of names inside it always missed the next file. Names inside it are dropped as redundant.
+    out["sandbox"]["filesystem"]["denyRead"] = [p for p in out["sandbox"]["filesystem"]["denyRead"] if not p.startswith("~/.claude/")]
+    out["sandbox"]["filesystem"]["denyRead"] += ["~/.claude"] + config_dirs()
     out["sandbox"]["filesystem"]["denyWrite"] += ["/tmp/claude", "/private/tmp/claude", "/tmp/claude-%d" % uid(), "/private/tmp/claude-%d" % uid()]
     out["sandbox"]["credentials"] = {"envVars": [{"name": n, "mode": "deny"} for n in KEY_NAMES]}
     out["env"] = {"CLAUDE_CODE_TMPDIR": PROTECTED_TMP}
@@ -412,28 +415,24 @@ def protected_settings():
     return out
 
 
-def config_dir_hidden(hidden):
-    """Claude Code keeps its sign-in, conversations and settings in CLAUDE_CONFIG_DIR when that is set, ~/.claude.json
-    included: hide there every ~/.claude entry that is hidden, read from the list itself so the two can't drift apart.
-    Absolute only; protected_env refuses a relative one."""
+def config_dirs():
+    """Claude Code's folder where it really is, when that is not ~/.claude: CLAUDE_CONFIG_DIR, or the folder ~/.claude
+    links to. Absolute only; protected_env refuses a relative CLAUDE_CONFIG_DIR."""
+    out = []
     cd = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", ""))
-    if not os.path.isabs(cd):
-        return []
-    real = os.path.realpath(cd)
-    names = [".claude.json"] + [h[len("~/.claude/"):] for h in hidden if h.startswith("~/.claude/")]
-    return [os.path.join(real, n) for i, n in enumerate(names) if n not in names[:i]]
+    for d in ([os.path.realpath(cd)] if os.path.isabs(cd) else []) + [os.path.realpath(CLAUDE)]:
+        if d != CLAUDE and tilde(d) != "~/.claude" and d not in out:
+            out.append(d)
+    return out
 
 
 def settings_copies():
-    """Copies of Claude Code's settings and of .claude.json lying beside them (backups by the AIOS or anyone else), and
-    the files a linked settings file points to: they hold what the originals hold, so they are hidden like them. Listed
-    when a session is prepared, because only macOS takes wildcards."""
+    """Copies of .claude.json beside it (backups by the AIOS or anyone else), and the file a linked settings file points
+    to when that lies outside Claude Code's folder: they hold what the originals hold. Listed when a session is
+    prepared, because only macOS takes wildcards."""
     import glob
-    cd = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", ""))
-    folders = [CLAUDE] + ([os.path.realpath(cd)] if os.path.isabs(cd) else [])
     found = [os.path.join(HOME, ".claude.json")] + glob.glob(os.path.join(glob.escape(HOME), ".claude.json*"))
-    for d in folders:
-        found += glob.glob(os.path.join(glob.escape(d), "settings*.json*")) + glob.glob(os.path.join(glob.escape(d), ".claude.json*"))
+    for d in [CLAUDE] + config_dirs():
         for name in ("settings.json", "settings.local.json"):
             real = os.path.realpath(os.path.join(d, name))
             if real != os.path.join(d, name) and os.path.exists(real):     # a link: hide where it points, and its copies
