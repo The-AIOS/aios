@@ -356,6 +356,8 @@ sys.exit(0 if ok else 1)' && [ "$RC" = 0 ] && [ ! -s "$T/err" ] && ok "one JSON 
 cmp -s "$S" "$T/mine.json" && [ ! -e "$H/.claude/aios-defenses.json" ] && [ ! -e "$H/.aios" ] && [ "$(level)" = standard ] && ok "the computer's settings, ledger and level are untouched" || no "a protected session changed the computer's settings"
 js "$PF" 'd["sandbox"]["filesystem"]["allowWrite"]==[] and d["sandbox"]["network"]=={"strictAllowlist":True,"allowedDomains":[]} and d["sandbox"]["failIfUnavailable"] and not d["sandbox"]["allowUnsandboxedCommands"] and d["sandbox"]["enabled"]' | grep -q True \
   && ok "no host, no bus folder, no way around, and no session at all without the sandbox" || no "the protected rules are loose" "$(cat "$PF")"
+js "$PF" 'd["permissions"]["deny"].count("mcp__*")==1 and "Bash(gh auth token)" in d["permissions"]["deny"] and d["enabledPlugins"]=={"cc-plugin-easel@builtin":False}' | grep -q True \
+  && ok "every connector tool is denied and the built-in chart plugin is off" || no "a protected session keeps a tool it should not have" "$(js "$PF" '(d["permissions"], d.get("enabledPlugins"))')"
 js "$PF" 'len(d["env"]["CLAUDE_CODE_TMPDIR"]+"/claude-%d"%__import__("os").getuid())<=43 and d["env"]["CLAUDE_CODE_TMPDIR"].endswith("/tmp/aios-p-%d"%__import__("os").getuid()) and all(x in d["sandbox"]["filesystem"]["denyRead"] and x in d["sandbox"]["filesystem"]["denyWrite"] for x in ("/tmp/claude-%d"%__import__("os").getuid(),"/private/tmp/claude-%d"%__import__("os").getuid()))' | grep -q True && ok "its own short temp folder, and the one every session shares is closed" || no "the shared temp folder is open, or its own is too long"
 js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/.ssh","~/.aws","~/.zshrc","~/.zsh_history")) and {"name":"ANTHROPIC_API_KEY","mode":"deny"} in d["sandbox"]["credentials"]["envVars"]' | grep -q True && ok "key files, startup files, history and loaded keys are hidden" || no "keys are readable"
 js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/aios","~/.aios","~/.claude","~/.claude.json","~/.config/gh")) and not any(x.startswith("~/.claude/") for x in d["sandbox"]["filesystem"]["denyRead"])' | grep -q True && ok "keys, the AIOS, the bus and past conversations are hidden from its commands" || no "something readable that should be hidden"
@@ -370,6 +372,12 @@ d = json.load(open(sys.argv[1])); d["sandbox"]["enabled"] = False; json.dump(d, 
 PY
 pbadge 1 | grep 'protection changed' >/dev/null && ok "its rules changed: the badge says so, never protected" || no "the badge claimed protection it no longer has"
 ps_ >/dev/null; js "$PF" 'd["sandbox"]["enabled"]' | grep -q True && ok "the next ask puts the rules back" || no "changed rules survived"
+for W in 'd["permissions"]["deny"].remove("mcp__*")' 'd.pop("enabledPlugins")'; do
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d,open(sys.argv[1],"w"))' "$PF" "$W"
+  pbadge 1 | grep 'protection changed' >/dev/null && ps_ >/dev/null && pbadge 1 | grep '🛡 protected' >/dev/null && ok "without it the badge says so, and the next ask puts it back: $W" || no "a dropped tool rule went unnoticed" "$W"
+done
+OUT=$(df --emit --set raised 2>/dev/null); printf '%s' "$OUT" | grep 'Bash(gh auth token)' >/dev/null && ! printf '%s' "$OUT" | grep -E '"mcp__\*"|enabledPlugins' >/dev/null \
+  && ok "Raised itself keeps its connectors and plugins" || no "Raised gained a protected session's tool rules, or printed nothing" "$OUT"
 : > "$T/par"; for i in 1 2 3 4 5 6 7 8; do { rm -f "$PF"; ps_ >/dev/null 2>&1 && echo y >> "$T/par"; } & done; wait
 [ "$(wc -l < "$T/par" | tr -d ' ')" = 8 ] && ! ls "$H/.claude" | grep '\.tmp$' >/dev/null && ok "eight sessions prepared at once all get their answer" || no "sessions prepared at once collide" "$(wc -l < "$T/par") of 8"
 refused(){ local what="$1" out rc; shift; out=$("$@" 2>"$T/err"); rc=$?; [ "$rc" != 0 ] && [ -z "$out" ] && grep 'no protected session was prepared' "$T/err" >/dev/null && ok "$what: refused, nothing on stdout, the reason on stderr" || no "$what was not refused" "rc=$rc $out"; }

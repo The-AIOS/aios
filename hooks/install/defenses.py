@@ -410,6 +410,10 @@ def protected_settings():
     out["sandbox"]["network"]["allowedDomains"] = []
     out["sandbox"]["failIfUnavailable"] = True              # no sandbox, no session: never a session that only looks protected
     out["autoMemoryEnabled"] = False                        # what is learned from a stranger's file is not remembered
+    # The files, commands and folder are the whole job: no connector tool, and not the chart plugin Claude Code comes with,
+    # which --tools and --strict-mcp-config leave in. A version without that plugin ignores its name.
+    out["permissions"]["deny"] += ["mcp__*"]
+    out["enabledPlugins"] = {"cc-plugin-easel@builtin": False}
     monitor = os.path.join(os.path.realpath(ROOT), "hooks", "claude-identity", "context-monitor.py")
     out["statusLine"] = {"type": "command", "command": "AIOS_PROTECTED_SESSION=1 AIOS_ROOT=%s python3 %s" % (shlex.quote(ROOT), shlex.quote(monitor))}
     return out
