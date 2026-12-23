@@ -118,26 +118,51 @@ if [ "$(id -u 2>/dev/null)" != 0 ] && [ "${OSTYPE#msys}" = "${OSTYPE}" ]; then
   HB=$(mktemp -d "${TMPDIR:-/tmp}/pes.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }
   mkdir -p "$HB/g/credentials"; echo '{}' > "$HB/g/credentials/me@example.com.json"; echo '{}' > "$HB/slack.json"
   printf '## Sources\n\n- Google email: `me@example.com`\n- Google Calendar — on\n\n### Communication\n\n- Slack — on\n' > "$HB/USER.md"
-  hid(){ $PYBIN - "$HB" "$1" <<'PY'
+  hid(){ $PYBIN - "$HB" "$@" <<'PY'
 import importlib.util, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("pe", "hooks/pipeline/pipeline-executor.py")
 pe = importlib.util.module_from_spec(spec); spec.loader.exec_module(pe)
 t = Path(sys.argv[1]); pe.log = lambda m: None
 pe.SOURCES_PATH = t / "USER.md"; pe.GOOGLE_CREDS_DIR_PRIMARY = t / "g" / "credentials"; pe.SLACK_TOKENS_PATH = t / "locked" / "slack.json"
-pe._raised = sys.argv[2] == "raised"
+pe._raised = {"raised": "Raised", "partly": "partly raised"}.get(sys.argv[2], "")
+if len(sys.argv) > 3: sys.platform = sys.argv[3]
 print(pe.run_pipeline("today"))
 PY
   }
   mkdir "$HB/locked"; mv "$HB/slack.json" "$HB/locked/"; chmod 000 "$HB/g/credentials" "$HB/locked"
-  R=$(hid raised); O=$(hid other); chmod 700 "$HB/g/credentials" "$HB/locked"
+  R=$(hid raised); P=$(hid partly); O=$(hid other); chmod 700 "$HB/g/credentials" "$HB/locked"
   [ "$(printf '%s\n' "$R" | grep -c 'your defenses are Raised, and they hide')" = 2 ] && ! printf '%s' "$R" | grep 'not found\|run the setup' >/dev/null \
     && ok "Raised: each hidden source says so, and nobody is sent to set it up again" || no "a hidden sign-in was reported as something else" "$R"
+  [ "$(printf '%s\n' "$P" | grep -c 'your defenses are partly raised, and they hide')" = 2 ] && ! printf '%s' "$P" | grep 'are Raised' >/dev/null \
+    && ok "partly raised: the reason says partly raised" || no "partly raised was called Raised" "$P"
   printf '%s' "$O" | grep "sandbox hides the sign-in at" >/dev/null && ! printf '%s' "$O" | grep 'Raised\|run the setup' >/dev/null \
     && ok "another sandbox: hidden, without naming a level that isn't set" || no "a plain sandbox was misreported" "$O"
   rm -rf "$HB/locked" "$HB/g/credentials/me@example.com.json"; M=$(hid other)
   printf '%s' "$M" | grep 'slack:' | grep 'credentials not found at .*slack.json' >/dev/null && printf '%s' "$M" | grep 'calendar:' | grep 'not found at .*me@example.com.json' >/dev/null \
     && ok "control: a sign-in that is really missing still says so, each source naming its own file" || no "a missing sign-in is misreported" "$M"
+  # Linux: a hidden folder looks empty, so a file that isn't found there may be hidden or missing. Neither is claimed.
+  U=$(hid raised linux)
+  [ "$(printf '%s\n' "$U" | grep -c "your defenses are Raised, so commands can't tell whether this source's sign-in is there")" = 2 ] && ! printf '%s' "$U" | grep 'Nothing is broken\|run the setup\|not found' >/dev/null \
+    && ok "Linux, Raised, not found: it says it can't tell" || no "an unchecked sign-in was called fine, or missing" "$U"
+  M=$(hid other linux); printf '%s' "$M" | grep 'slack:' | grep 'credentials not found at' >/dev/null && ok "Linux at Standard: really missing" || no "Linux at Standard misreported" "$M"
+  # The level itself: partly raised counts only while the sandbox is on.
+  lvl(){ HOME="$HB/h" AIOS_ROOT="$HB/h/aios" $PYBIN - "$PWD" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("pe", "hooks/pipeline/pipeline-executor.py")
+pe = importlib.util.module_from_spec(spec); spec.loader.exec_module(pe)
+from pathlib import Path
+pe.AIOS_ROOT = Path(sys.argv[1]); print(pe._defenses_raised() or "none")
+PY
+  }
+  mkdir -p "$HB/h/.claude" "$HB/h/aios"; SW(){ HOME="$HB/h" AIOS_ROOT="$HB/h/aios" $PYBIN hooks/install/defenses.py "$@" >/dev/null; }
+  setj(){ $PYBIN - "$HB/h/.claude/settings.json" "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d, open(sys.argv[1], "w"))
+PY
+  }
+  A=$(lvl); SW --set raised --yes; B=$(lvl); setj 'd["permissions"]["deny"].remove("Bash(sh)")'; C=$(lvl); setj 'd["sandbox"]["enabled"] = False'; D=$(lvl)
+  [ "$A|$B|$C|$D" = "none|Raised|partly raised|none" ] && ok "the reason names Raised, partly raised, or nothing when the sandbox is off" || no "the level behind the reason is wrong" "$A|$B|$C|$D"
   rm -rf "$HB"
 else
   echo "  skip permission-based cases (root, or no POSIX permissions)"

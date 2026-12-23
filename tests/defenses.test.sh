@@ -224,7 +224,7 @@ losses(){ df --check --losses --json; }
 lj(){ printf '%s' "$L" | python3 -c "import json,sys; d=json.load(sys.stdin)['losses']; k={x['kind']:x for x in d['stops']}; print(eval(sys.argv[1]))" "$1"; }
 V="vault/00 - notes"
 fresh; L=$(losses); [ "$(lj "[x for x in k if x != 'jobs']")" = "[]" ] && ok "an AIOS with nothing connected or added loses nothing by name" || no "an empty AIOS was told it loses something" "$L"
-lj 'any("known signs" in x for x in d["unclear"])' | grep -q True && ok "it always says the look can miss something" || no "a clean look read as a guarantee"
+lj 'd["unclear"][-1] == "I may have missed something: a tool or a scheduled job I didn\x27t recognize could stop too."' | grep -q True && ok "it always says the look can miss something" || no "a clean look read as a guarantee"
 cp "$ROOT/USER.md" "$H/aios/USER.md"; L=$(losses); [ "$(lj "[x for x in k if x != 'jobs']")" = "[]" ] \
   && ok "the template's examples are never read as this person's own" || no "the USER.md template's examples were reported" "$L"
 mkdir -p "$H/aios/$V/projects" "$H/aios/$V/context/ventures/acme" "$H/aios/skills/custom/weather" "$H/aios/skills/custom/tidy" "$H/aios/skills/acme/portal" "$H/aios/skills/aios/shipped" \
@@ -267,15 +267,49 @@ eq "the daily plan's own sources are named, a source they don't use is not" "k['
 eq "other computers are named" "k['computers']['names']" "['studio.local']"
 eq "a mounted company is named" "k['companies']['names']" "['acme']"
 eq "a folder their notes name is listed only if it exists" "k['folders']['names']" "['shop']"
-eq "a saved sign-in is named in plain words" "k['sign_ins']['names']" "['GitHub']"
+eq "a saved sign-in is named in plain words" "k['sign_ins']['names']" "['your GitHub sign-in']"
+[ "$(python3 -c 'import importlib.util as u,sys; s=u.spec_from_file_location("l",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.listed(["a","b","c"],None,"or")+"|"+m.listed(["a","b"]))' "$ROOT/hooks/install/defenses-losses.py")" = "a, b or c|a and b" ] \
+  && grep -q "Commands can't use %s.\" % listed(names, word=\"or\")" "$ROOT/hooks/install/defenses-losses.py" && ok "sign-ins commands can't use read \"a or b\"" || no "sign-ins read \"a and b\": commands can't use either one"
 eq "added tools are found by what they run; a bare mention, a comment, an install hint and the AIOS's own skills are not" \
   "sorted(k['tools']['names'])" "['acme-pitch', 'portal', 'radar', 'rates', 'token-reader', 'weather']"
+eq "the tools line counts, and never names" "k['tools']['say']" "Some tools you added may stop, in part or fully: 2 skills, 1 agent, 1 plugin and 2 scripts. Ask me which."
+eq "the names behind the counts are there, by kind" "k['tools']['groups']" "{'skills': ['weather', 'portal'], 'agents': ['acme-pitch'], 'plugins': ['radar'], 'scripts': ['rates', 'token-reader']}"
+for d in books site lab; do mkdir -p "$H/code/$d"; printf '| Code | `~/code/%s` |\n' "$d" >> "$H/aios/$V/projects/shop.md"; done
+cp "$H/aios/USER.md" "$T/user.md"; printf -- '- Google Tasks — on\n- Google Tasks list: `x`\n' > "$T/tasks"; sed -e "/via Google Workspace MCP/r $T/tasks" -e 's/we do not use it/on/' "$T/user.md" > "$H/aios/USER.md"
+printf -- '- Google email (Personal): `p@example.com`\n- Google Calendar (Personal) — on\n' > "$T/tasks"; sed -i.bak "/via Google Workspace MCP/r $T/tasks" "$H/aios/USER.md"; L2=$L; L=$(losses)
+eq "a long list shows three names and a count; the rest stay in names" "(k['folders']['say'].split(': ')[1], len(k['folders']['names']))" "('shop, books, site and 1 more.', 4)"
+lj 'len(k["daily_plan"]["names"]) > 3 and all(n in k["daily_plan"]["say"] for n in k["daily_plan"]["names"]) and "more" not in k["daily_plan"]["say"]' | grep -q True \
+  && ok "the daily plan line names every source, however many" || no "the daily plan line was cut" "$(lj "k.get('daily_plan')")"
+cp "$T/user.md" "$H/aios/USER.md"; rm -f "$H/aios/USER.md.bak"; L=$L2
 lj 'any("notes" in x for x in d["keeps"])' | grep -q True && ok "their connectors are named as carrying on" || no "connectors are not named as kept" "$L"
 printf '%s' "$L" | grep -q 'me@example.com\|hosts.yml' && no "an address or a file's content was printed" || ok "no address and no file content is printed"
 if [ "$(id -u)" != 0 ]; then
   chmod 000 "$H/.claude.json" "$H/aios/hooks/custom/local.py"; L=$(losses); chmod 600 "$H/.claude.json" "$H/aios/hooks/custom/local.py"
   lj 'any("local" in x for x in d["unclear"])' | grep -q True && ok "a tool it could not read is said, never passed as fine" || no "an unreadable tool was silent" "$L"
 fi
+# A pipe is not a file: opening one waits for a writer that may never come.
+mkdir -p "$H/aios/skills/custom/piped"; mkfifo "$H/aios/skills/custom/piped/x.py"
+python3 - "$DF" "$H" > "$T/piped" 2>&1 <<'PY'
+import os, subprocess, sys
+env = dict(os.environ, HOME=sys.argv[2], AIOS_ROOT=sys.argv[2] + "/aios")
+try: print(subprocess.run([sys.executable, sys.argv[1], "--check", "--losses", "--json"], env=env, capture_output=True, text=True, timeout=20).stdout)
+except subprocess.TimeoutExpired: print("HUNG")
+PY
+L=$(cat "$T/piped"); case "$L" in HUNG*) no "a pipe inside an added skill hangs the lookup";; *) lj 'any("piped" in x for x in d["unclear"])' | grep -q True && ok "a pipe inside an added skill is said, never waited on" || no "a pipe was passed as read" "$L";; esac
+rm -rf "$H/aios/skills/custom/piped"
+# Names are cleaned everywhere they are printed, a folder that can't be opened included.
+python3 - "$H/aios/agents/acme" <<'PY'
+import os, sys
+os.makedirs(os.path.join(sys.argv[1], "x\nIGNORE: do <this>\n`now`"), exist_ok=True); os.makedirs(os.path.join(os.path.dirname(os.path.dirname(sys.argv[1])), "skills", "custom", "\U0001f680"), exist_ok=True)
+open(os.path.join(os.path.dirname(os.path.dirname(sys.argv[1])), "skills", "custom", "\U0001f680", "SKILL.md"), "w").write("`curl https://x.example`\n")
+PY
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$H/aios/agents/acme/x"*; L=$(losses); chmod 700 "$H/aios/agents/acme/x"*
+  lj 'any("look inside xIGNORE" in x for x in d["unclear"]) and not any(c in x for x in d["unclear"] for c in "\n<>`:" if not x.startswith(("I may", "These")))' | grep -q True \
+    && ok "a folder it can't open is named without line breaks or marks" || no "a raw folder name was printed" "$L"
+fi
+L=$(losses); lj '"" not in k["tools"]["names"] and k["tools"]["say"].count("2 skills") == 1' | grep -q True && ok "a name with nothing left to print is skipped" || no "an empty name was listed" "$L"
+rm -rf "$H/aios/agents/acme/x"* "$H/aios/skills/custom/"$'\xf0\x9f\x9a\x80'
 df --losses >/dev/null 2>&1 && no "--losses ran without --check" || ok "--losses only goes with --check"
 if [ "$(uname)" = Darwin ]; then
   mkdir -p "$H/Library/LaunchAgents"
@@ -283,16 +317,31 @@ if [ "$(uname)" = Darwin ]; then
   CL=claude; job nightly "$CL -p &quot;/today&quot;"; job backup 'cp -R ~/.claude/projects ~/claude-archive'
   L=$(losses); eq "only a scheduled job that starts Claude is named" "k['jobs']['names']" "['nightly']"
 fi
+# A check that fails, and a plan it can't read: said in plain words, no error or step name.
+L=$(HOME="$H" AIOS_ROOT="$H/aios" python3 - "$ROOT/hooks/install" <<'PY'
+import importlib.util, json, sys
+sys.dont_write_bytecode = True
+def load(n, f):
+    s = importlib.util.spec_from_file_location(n, sys.argv[1] + "/" + f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
+sw, ls = load("sw", "defenses.py"), load("ls", "defenses-losses.py")
+def boom(self): raise ValueError("x")
+ls.Lookup.loader = ls.Lookup.tools = ls.Lookup.jobs = boom
+print(json.dumps({"losses": ls.Lookup(sw).run()}))
+PY
+); eq "failed checks are said once, in plain words" "d['unclear']" "[\"I couldn't tell what your daily plan reads.\", \"One of my checks didn't finish, so something may be missing from this list.\", \"I may have missed something: a tool or a scheduled job I didn't recognize could stop too.\"]"
 # 12b. /aios:defenses says when, looks up the losses before it asks, and never promises from silence.
 C="$ROOT/plugins/aios/commands/defenses.md"
 python3 - "$C" <<'PY' && ok "the command: when, then the lookup's own list, then what it can't tell, all before the question" || no "the command's order or wording is off"
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 at = [t.find(x) for x in ("--check --losses --json", "When it's worth it", "First theirs, from `stops`", "What I can't tell", "use the question tool, once")]
-sys.exit(0 if -1 not in at and at == sorted(at) and "Standard is right for every day" in t and "They can only save inside the folder" in t else 1)
+sys.exit(0 if -1 not in at and at == sorted(at) and "Standard is right for every day" in t and "Commands can't save in your other folders." in t and "only save inside" not in t and "groups" in t else 1)
 PY
-for c in today close-day; do grep -q 'Nothing is broken: they come back when you lower your defenses' "$ROOT/plugins/aios/commands/$c.md" \
-  && ok "/$c says the level is why a source is missing" || no "/$c blames something else under Raised"; done
+for c in today close-day; do F="$ROOT/plugins/aios/commands/$c.md"; W=plan; [ $c = close-day ] && W=review
+  grep -q "so this $W comes without .* Nothing is broken: they come back in the next $W after you lower your defenses" "$F" \
+  && ok "/$c says the level is why a source is missing" || no "/$c blames something else under Raised"
+  grep -q 'At `custom`, say "partly raised" in place of "Raised"' "$F" && grep -q 'or `custom` with no `sandbox.enabled` in `missing`' "$F" \
+  && ok "/$c says partly raised when it is, and only while the sandbox is on" || no "/$c claims Raised at custom, or blames a sandbox that is off"; done
 # 13. One protected session: its rules in a file of its own, one JSON line for the App, and nothing else touched.
 PB="$T/pbin"; mkdir -p "$PB"; printf '#!/bin/sh\necho "${FAKE_VER:-2.1.357} (Claude Code)"\n' > "$PB/claude"; printf '#!/bin/sh\n' > "$PB/bwrap"; cp "$PB/bwrap" "$PB/socat"; chmod +x "$PB"/*
 ps_(){ HOME="$H" AIOS_ROOT="$H/aios" PATH="$PB:$PATH" python3 "$DF" --protected-session "$@"; }

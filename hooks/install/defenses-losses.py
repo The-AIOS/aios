@@ -4,7 +4,7 @@
 Loaded by `defenses.py --check --losses`; it has no command line of its own. It only reads, starts nothing but
 `crontab -l`, prints no key, address or file content, and returns names and plain sentences:
 
-  stops     what stops working, each {"kind", "names", "say"}
+  stops     what stops working, each {"kind", "names", "say"}; the tools also carry "groups", names by kind
   keeps     what carries on, one sentence each
   unclear   what could not be looked at or told apart, one sentence each. Never dropped: a silence here would
             read as "it keeps working"
@@ -25,7 +25,7 @@ import stat
 import subprocess
 import sys
 
-SHOWN = 5                         # names per sentence; `names` always holds all of them
+SHOWN = 3                         # names per sentence, the daily plan's apart; `names` always holds all of them
 MAX_FILES, MAX_BYTES = 300, 300_000
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", "venv", ".venv", "tests", "test", "dist", "build"}
 SHELL = {"", ".sh", ".bash", ".zsh"}
@@ -48,11 +48,11 @@ def name_ok(n):
     return re.sub(r"[^\w .@+&()-]", "", n).strip()[:60]
 
 
-def listed(names, word="more"):
-    shown, rest = names[:SHOWN], len(names) - SHOWN
+def listed(names, limit=SHOWN, word="and"):
+    shown, rest = names[:limit], len(names) - (limit or len(names))
     if rest > 0:
-        return "%s and %d %s" % (", ".join(shown), rest, word)
-    return ", ".join(shown[:-1]) + " and " + shown[-1] if len(shown) > 1 else "".join(shown)
+        return "%s %s %d more" % (", ".join(shown), word, rest)
+    return ", ".join(shown[:-1]) + " %s " % word + shown[-1] if len(shown) > 1 else "".join(shown)
 
 
 def state(path):
@@ -68,8 +68,15 @@ def state(path):
         return "hidden"
 
 
+def ordinary(path):
+    """A real file. Opening a pipe waits for whoever writes to it, which can be forever."""
+    return stat.S_ISREG(os.stat(path).st_mode)
+
+
 def read(path, limit=MAX_BYTES):
     try:
+        if not ordinary(path):
+            return None
         if os.path.getsize(path) > limit:
             return ""
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -88,9 +95,9 @@ class Lookup:
         self.hidden = re.compile("|".join(re.escape(m) for m in sorted(marks) if len(m) > 6))
         self.companies = self.trackers()
 
-    def stop(self, kind, names, say):
+    def stop(self, kind, names, say, **more):
         if names:
-            self.stops.append({"kind": kind, "names": names, "say": say})
+            self.stops.append(dict({"kind": kind, "names": names, "say": say}, **more))
 
     def ls(self, *parts):
         d = os.path.join(*parts)
@@ -99,7 +106,7 @@ class Lookup:
         except FileNotFoundError:
             return []
         except OSError:
-            self.unclear.append("I couldn't look inside %s." % self.sw.tilde(d))
+            self.unclear.append("I couldn't look inside %s." % (name_ok(os.path.basename(d)) or "one of your folders"))
             return []
 
     # ── what USER.md says is connected ──────────────────────────────────────────────────────────────
@@ -121,14 +128,14 @@ class Lookup:
         try:
             mod = self.loader()
             src = mod.parse_sources()
-        except Exception as e:                           # a reader that fails must not read as "nothing connected"
-            self.unclear.append("I couldn't tell what your daily plan reads (%s)." % type(e).__name__)
+        except Exception:                                # a reader that fails must not read as "nothing connected"
+            self.unclear.append("I couldn't tell what your daily plan reads.")
             return
         on = src["configured"]
         names = [label for key, label in (("calendar", "your calendar"), ("calendar-personal", "your personal calendar"),
                                           ("tasks", "your task list"), ("slack", "your Slack messages")) if key in on]
         names += ["your %s calendar" % name_ok(label) for label, _email in src.get("google_accounts_extra", [])]
-        self.stop("daily_plan", names, "Your morning plan and evening review come without %s. They read these with a command." % listed(names))
+        self.stop("daily_plan", names, "Your morning plan and evening review come without %s." % listed(names, None))
         self.computers(mod, text)
         self.folders(text)
 
@@ -148,9 +155,9 @@ class Lookup:
                 if h and h not in hosts:
                     hosts.append(h)
         if hosts:
-            self.stop("computers", hosts, "Claude can't reach your other computers from a session: %s." % listed(hosts))
+            self.stop("computers", hosts, "Commands can't reach your other computers: %s." % listed(hosts))
         elif lines:
-            self.stop("computers", ["the computers in your USER.md"], "Claude can't reach your other computers from a session.")
+            self.stop("computers", ["the computers in your USER.md"], "Commands can't reach your other computers.")
 
     def folders(self, text):
         """Folders outside the AIOS that the person's own notes name: commands started here can't save there."""
@@ -166,7 +173,7 @@ class Lookup:
             n = name_ok(os.path.basename(p))
             if os.path.isdir(p) and "/." not in p and p not in (inside, self.home) and not p.startswith(inside + os.sep) and n and n not in names:
                 names.append(n)
-        self.stop("folders", names, "In a session opened in your AIOS, commands can't save files in your other folders: %s." % listed(names))
+        self.stop("folders", names, "In a session opened in your AIOS, commands can't save in your other folders: %s." % listed(names))
 
     # ── companies ───────────────────────────────────────────────────────────────────────────────────
     def trackers(self):
@@ -185,9 +192,9 @@ class Lookup:
         return found
 
     def company_updates(self):
-        names = [name_ok(n) for n, by_git in sorted(self.companies.items()) if by_git]
-        self.stop("companies", names, "New files from your companies don't arrive, and Claude can't check for them: %s." % listed(names))
-        other = [name_ok(n) for n, by_git in sorted(self.companies.items()) if not by_git]
+        names = [name_ok(n) for n, by_git in sorted(self.companies.items()) if by_git and name_ok(n)]
+        self.stop("companies", names, "New files from your companies wait until you lower your defenses: %s." % listed(names))
+        other = [name_ok(n) for n, by_git in sorted(self.companies.items()) if not by_git and name_ok(n)]
         if other:
             self.unclear.append("I can't tell whether these companies still update: %s." % listed(other))
 
@@ -195,10 +202,10 @@ class Lookup:
     def sign_ins(self):
         at = lambda *p: os.path.join(self.home, *p)
         names = [label for label, path in (
-            ("GitHub", at(".config", "gh")), ("NotebookLM", at(".notebooklm")),
+            ("your GitHub sign-in", at(".config", "gh")), ("your NotebookLM sign-in", at(".notebooklm")),
             ("the keys you saved for your own scripts", at(".config", "aios-secrets")),
             ("your saved Claude accounts", at(".claude", "identities"))) if state(path) != "absent"]
-        self.stop("sign_ins", names, "Commands can't use what you signed in to or saved for them: %s." % listed(names))
+        self.stop("sign_ins", names, "Commands can't use %s." % listed(names, word="or"))
 
     def connectors(self):
         if state(os.path.join(self.home, ".claude.json")) == "hidden":
@@ -274,14 +281,17 @@ class Lookup:
         hit, blind = {}, []
         for kind, n, p in self.added():
             n, found = name_ok(n), self.signs(p)
+            if not n:                                    # nothing of the name is fit to print
+                continue
             if found and n not in hit.setdefault(kind, []):
                 hit[kind].append(n)
             elif found is None:
                 blind.append(n)
         kinds = [k for k in ("skills", "agents", "plugins", "commands", "scripts") if hit.get(k)]
+        counts = ["%d %s" % (len(hit[k]), k if len(hit[k]) > 1 else k[:-1]) for k in kinds]
         self.stop("tools", [n for k in kinds for n in hit[k]],
-                  "Some tools you added go online or use a saved sign-in, so in a session they stop, in part or fully: %s."
-                  % "; ".join("%s %s" % (k, listed(hit[k])) for k in kinds))
+                  "Some tools you added may stop, in part or fully: %s. Ask me which." % listed(counts, None),
+                  groups={k: hit[k] for k in kinds})
         if blind:
             self.unclear.append("I couldn't look through all of: %s." % listed(blind))
 
@@ -296,12 +306,14 @@ class Lookup:
                     p = part.replace("$HOME", self.home).replace("~", self.home, 1)
                     if os.path.isfile(p) and os.path.splitext(p)[1].lower() in CODE | {""}:
                         text += "\n" + re.sub(r"^\s*#.*$", "", read(p, 100_000) or "", flags=re.M)
-            if STARTS_CLAUDE.search(text):
+            if STARTS_CLAUDE.search(text) and name_ok(name):
                 found.append(name_ok(name))
         if sys.platform == "darwin":
             for n, p in self.ls(self.home, "Library", "LaunchAgents"):
                 if n.endswith(".plist"):
                     try:
+                        if not ordinary(p):
+                            raise OSError("not a file")
                         with open(p, "rb") as fh:
                             d = plistlib.load(fh)
                         judge(n[:-6], [str(a) for a in d.get("ProgramArguments") or [d.get("Program", "")]])
@@ -314,24 +326,25 @@ class Lookup:
                 r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=5)
                 for line in r.stdout.splitlines():
                     if line.strip() and not line.lstrip().startswith("#"):
-                        judge("a cron job", [line])
+                        judge("a job in your crontab", [line])
                 if r.returncode and "no crontab" not in r.stderr.lower():
-                    self.unclear.append("I couldn't read your cron jobs. One that starts Claude has the same limits.")
+                    self.unclear.append("I couldn't read your scheduled jobs. One that starts Claude gets the same limits.")
             except FileNotFoundError:
                 pass
             except (OSError, subprocess.SubprocessError):
-                self.unclear.append("I couldn't read your cron jobs. One that starts Claude has the same limits.")
+                self.unclear.append("I couldn't read your scheduled jobs. One that starts Claude gets the same limits.")
         found = sorted(set(found))
-        self.stop("jobs", found, "These scheduled jobs look like they start Claude, and that session has the same limits: %s." % listed(found))
+        self.stop("jobs", found, "These scheduled jobs seem to start Claude, so they get the same limits: %s." % listed(found))
         self.keeps.append("Scheduled jobs that don't start Claude, and what your settings run by themselves.")
 
     def run(self):
         for step in (self.user_md, self.company_updates, self.tools, self.sign_ins, self.jobs, self.connectors):
             try:
                 step()
-            except Exception as e:                       # one failed look is said, and the rest still counts
-                self.unclear.append("One check didn't finish (%s: %s)." % (step.__name__.replace("_", " "), type(e).__name__))
-        self.unclear.append("I looked for known signs, so something you use that reaches the internet another way could stop too.")
+            except Exception:                            # one failed look is said, and the rest still counts
+                self.unclear.append("One of my checks didn't finish, so something may be missing from this list.")
+        self.unclear.append("I may have missed something: a tool or a scheduled job I didn't recognize could stop too.")
+        self.unclear = list(dict.fromkeys(self.unclear))
         return {"stops": self.stops, "keeps": self.keeps, "unclear": self.unclear}
 
 
