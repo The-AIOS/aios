@@ -12,7 +12,7 @@ allowed-tools: Bash(python3 ~/aios/hooks/install/defenses.py --check:*)
 
 > **Before executing:** read `USER.md` → `## Command personalizations` → `### /defenses` for any overrides.
 
-A short conversation: where they stand, one question, then do what they chose (#346). The AIOS App's **Edit defenses** button opens a session on this command, so the person reading may never have used a terminal.
+A short conversation: where they stand, one question, then do what they chose (#346). It sets the whole computer. For one thing they don't trust, a protected session is the better tool (§ 2). The person reading may never have used a terminal.
 
 **How to talk here.** Their language, plain words, a few short lines. Never show a settings key, a rule, a file path, a `+` or `differs` line, or the script's output, unless they ask for the detail. Group instead: *commands; your AIOS's hooks, connectors and plugins; your connectors' key files; sending and sharing; the internet*. Load no other context and start no other work.
 
@@ -67,7 +67,12 @@ Under `losses`: `stops` is what stops for them, `keeps` what carries on, `unclea
 
 **Raise.** Start with when, then say both halves:
 
-- **When it's worth it.** *"Standard is right for every day. Raise your defenses for a while when you're about to have Claude work with something you don't trust yet: a project, a download or files from someone you don't know. Lower them when you're done."* If they said what they are about to do, say which of the two fits it, in one line. When nothing like that is happening, say plainly that Standard is the right level for them today.
+- **When it's worth it.** *"Standard is right for every day. To open one thing you don't trust, a file or a project from someone you don't know, use a protected session: only that session is closed off, and everything else keeps working. Raise your defenses when every session should be closed off for a while, for example while Claude works alone with files from people you don't know, or because your company asks for it."* If they said what they are about to do, say which of the three fits it, in one line. When nothing like that is happening, say plainly that Standard is the right level for them today.
+- **To open a protected session** (not on Windows): *"In the AIOS App, use **Open a protected session**. In a terminal, open a new window and paste this line:"*, with this alone in a code block. Never run it yourself: it needs a window of its own.
+
+  ```
+  python3 ~/aios/hooks/install/defenses.py --protected-session --open
+  ```
 - **You get:**
   - The commands Claude runs on your computer stay in a sandbox, a fence around what they can touch. They can't open the files where your connectors keep their keys, or change the parts of your AIOS that run outside the fence: its hooks, connectors and plugins. (With `own_sandbox` true, say the sandbox is already on and this adds the rest.)
   - With the AIOS's own connectors, Claude asks before it sends email or shares files from your Google account, or posts in Slack or the Forum. It also asks before it edits those parts.
@@ -93,7 +98,7 @@ Then say, always:
 - **You lose:** the sandbox Raised turned on, the protection of your AIOS's hooks, connectors and plugins and of the files with your connectors' keys, and the question before sending, posting or sharing. (With a sandbox of their own from before, say it stays.)
 - **You get back:** what `stops` names, the internet for commands, saving in your other folders, automatic uploads, and updates that don't need lowering first. Claude asks first, or goes ahead, just as you have it set up.
 
-Then use the question tool, once: **Raise them** · **Lower them to Standard** · **Leave them as they are**, leaving out the level they are already at. With `--raised` or `--standard`, offer only that change and **Leave them as they are**. The dialog can cover the list, so put the main cost in each choice's own line: for Raise, *"For a while, around something you don't trust. Commands lose the internet"* plus the one or two of their `stops` they would miss most (*"and your morning plan comes without your calendar"*), *"Your AIOS's hooks, connectors and plugins, and the files with your connectors' keys, lose their protection"* for Lower.
+Then use the question tool, once: **Raise them** · **Lower them to Standard** · **Leave them as they are**, leaving out the level they are already at. From `standard`, add **Open a protected session instead**, whose answer is the two routes above and no change. With `--raised` or `--standard`, offer only that change and **Leave them as they are**. The dialog can cover the list, so put the main cost in each choice's own line: for Raise, *"Every session, for a while. Commands lose the internet"* plus the one or two of their `stops` they would miss most (*"and your morning plan comes without your calendar"*), *"Your AIOS's hooks, connectors and plugins, and the files with your connectors' keys, lose their protection"* for Lower.
 
 If they ask for every rule: `python3 ~/aios/hooks/install/defenses.py --set raised` (or `--set standard`) without `--yes` lists them and writes nothing.
 

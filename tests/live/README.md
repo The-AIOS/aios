@@ -4,7 +4,7 @@ Everything else under `tests/` runs in CI. These scripts don't: each one starts 
 
 | Script | What it proves | Run it |
 |---|---|---|
-| `defenses-probe.sh` | That the rules `/aios:defenses` Raised writes actually fire in Claude Code's sandbox, judged by side effects and recorded denials, never by the agent's word (#346). | `AIOS_LIVE_PROBE=1 bash tests/live/defenses-probe.sh` |
+| `defenses-probe.sh` | That the rules `/aios:defenses` Raised writes actually fire in Claude Code's sandbox, judged by side effects and recorded denials, never by the agent's word (#346). Also that a protected session, started from the script's own plan, holds against a planted settings file, hook, connector, skill and `CLAUDE.md`. | `AIOS_LIVE_PROBE=1 bash tests/live/defenses-probe.sh` |
 
 **When to run them:**
 - on every Claude Code minor version bump, because these settings have changed meaning before (`autoAllowBashIfSandboxed` in 2.1.324);

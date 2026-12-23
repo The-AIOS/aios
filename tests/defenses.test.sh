@@ -293,5 +293,39 @@ sys.exit(0 if -1 not in at and at == sorted(at) and "Standard is right for every
 PY
 for c in today close-day; do grep -q 'Nothing is broken: they come back when you lower your defenses' "$ROOT/plugins/aios/commands/$c.md" \
   && ok "/$c says the level is why a source is missing" || no "/$c blames something else under Raised"; done
+# 13. One protected session: its rules in a file of its own, one JSON line for the App, and nothing else touched.
+PB="$T/pbin"; mkdir -p "$PB"; printf '#!/bin/sh\necho "${FAKE_VER:-2.1.357} (Claude Code)"\n' > "$PB/claude"; printf '#!/bin/sh\n' > "$PB/bwrap"; cp "$PB/bwrap" "$PB/socat"; chmod +x "$PB"/*
+ps_(){ HOME="$H" AIOS_ROOT="$H/aios" PATH="$PB:$PATH" python3 "$DF" --protected-session "$@"; }
+psfresh(){ fresh; mkdir -p "$H/aios/plugins/aios/commands"; cp "$ROOT/plugins/aios/commands/protected.md" "$H/aios/plugins/aios/commands/"; printf '{"model": "opus"}' > "$S"; }
+psfresh; PF="$H/.claude/aios-protected-session.json"; cp "$S" "$T/mine.json"; OUT=$(ps_ 2>"$T/err"); RC=$?
+printf '%s' "$OUT" | python3 -c '
+import json,os,sys
+t=sys.stdin.read(); d=json.loads(t); a=d["args"]
+ok = "\n" not in t.strip() and d["contract"]==1 and os.path.isabs(d["cwd"]) and os.path.isdir(d["cwd"]) and a[0]=="--restricted" and d["prompt"]=="/aios:protected"
+ok = ok and a[a.index("--tools")+1]=="Bash,Read,Edit,Write" and "--strict-mcp-config" in a and "--no-chrome" in a and os.path.isfile(a[a.index("--settings")+1])
+sys.exit(0 if ok else 1)' && [ "$RC" = 0 ] && [ ! -s "$T/err" ] && ok "one JSON line and nothing else, with the folder and the flags that close it" || no "the plan is off" "rc=$RC $OUT $(cat "$T/err")"
+cmp -s "$S" "$T/mine.json" && [ ! -e "$H/.claude/aios-defenses.json" ] && [ ! -e "$H/.aios" ] && [ "$(level)" = standard ] && ok "the computer's settings, ledger and level are untouched" || no "a protected session changed the computer's settings"
+js "$PF" 'd["sandbox"]["filesystem"]["allowWrite"]==[] and d["sandbox"]["network"]=={"strictAllowlist":True,"allowedDomains":[]} and d["sandbox"]["failIfUnavailable"] and not d["sandbox"]["allowUnsandboxedCommands"] and d["sandbox"]["enabled"]' | grep -q True \
+  && ok "no host, no bus folder, no way around, and no session at all without the sandbox" || no "the protected rules are loose" "$(cat "$PF")"
+js "$PF" 'all(x in d["sandbox"]["filesystem"]["denyRead"] for x in ("~/aios","~/.aios","~/.claude/projects","~/.claude.json","~/.config/gh"))' | grep -q True && ok "keys, the AIOS, the bus and past conversations are hidden from its commands" || no "something readable that should be hidden"
+A1=$(ps_); [ "$A1" = "$OUT" ] && ok "asked again: the same folder and flags, so trust is asked once and a reopen is the same session" || no "a second ask differs"
+[ "$(ps_ --lang pt-br | js /dev/stdin 'd["prompt"]')" = "/aios:protected pt-br" ] && ! ps_ --lang 'es; rm' >/dev/null 2>&1 && ok "a language code is passed on, anything else is refused" || no "--lang is loose"
+PM="$ROOT/hooks/claude-identity/context-monitor.py"
+pbadge(){ echo '{}' | HOME="$H" AIOS_ROOT="$H/aios" AIOS_PROTECTED_SESSION="$1" python3 "$PM" 2>/dev/null; }
+pbadge 1 | grep '🛡 protected' >/dev/null && ! pbadge "" | grep '🛡' >/dev/null && ok "the badge shows in that session and in no other" || no "the protected badge is wrong"
+python3 - "$PF" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["enabled"] = False; json.dump(d, open(sys.argv[1], "w"))
+PY
+pbadge 1 | grep 'protection changed' >/dev/null && ok "its rules changed: the badge says so, never protected" || no "the badge claimed protection it no longer has"
+ps_ >/dev/null; js "$PF" 'd["sandbox"]["enabled"]' | grep -q True && ok "the next ask puts the rules back" || no "changed rules survived"
+: > "$T/par"; for i in 1 2 3 4 5 6 7 8; do { rm -f "$PF"; ps_ >/dev/null 2>&1 && echo y >> "$T/par"; } & done; wait
+[ "$(wc -l < "$T/par" | tr -d ' ')" = 8 ] && ! ls "$H/.claude" | grep '\.tmp$' >/dev/null && ok "eight sessions prepared at once all get their answer" || no "sessions prepared at once collide" "$(wc -l < "$T/par") of 8"
+refused(){ local what="$1" out rc; shift; out=$("$@" 2>"$T/err"); rc=$?; [ "$rc" != 0 ] && [ -z "$out" ] && grep 'no protected session was prepared' "$T/err" >/dev/null && ok "$what: refused, nothing on stdout, the reason on stderr" || no "$what was not refused" "rc=$rc $out"; }
+export FAKE_VER=2.1.247; refused "a Claude Code without --restricted" ps_; unset FAKE_VER
+psfresh; ln -s "$T" "$H/aios-protected"; refused "a link where the folder should be" ps_
+psfresh; rm "$H/aios/plugins/aios/commands/protected.md"; refused "an AIOS without the command" ps_
+psfresh; OUT=$(df --check --protected-session 2>&1); [ $? = 1 ] && [ ! -e "$PF" ] && ok "--check refuses it too: it writes" || no "--check prepared a session" "$OUT"
+OUT=$(ps_ --open </dev/null 2>&1); [ $? != 0 ] && printf '%s' "$OUT" | grep 'terminal window of its own' >/dev/null && ok "--open refuses to start inside a session" || no "--open ran without a terminal" "$OUT"
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -656,6 +656,10 @@ def get_defenses_display():
         spec = importlib.util.spec_from_file_location("aios_defenses", p)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        # Set only by a protected session's own settings file, which no other session loads. The computer's
+        # level is not this session's, so it is not shown here.
+        if os.environ.get("AIOS_PROTECTED_SESSION") == "1":
+            return " \033[92m🛡 protected\033[0m" if mod.protected_in_force() else " \033[93m⚠ protection changed: close this session\033[0m"
         level = mod.quick_level()
         since = (mod.load_quiet(mod.UPDATE_MARK) or {}).get("at", "") if level == "lowered" else ""
     except Exception:
