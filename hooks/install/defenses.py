@@ -2,7 +2,8 @@
 """defenses.py: how guarded this AIOS is, Standard or Raised, enforced by Claude Code's own settings (#346).
 
 USAGE
-  defenses.py --check [--json]          the level actually in force, read from the live settings
+  defenses.py --check [--json]          the level actually in force, read from the live settings; never writes, and is
+                                        refused together with any option that does
   defenses.py --set raised [--yes]      raise it: without --yes, prints what would be tightened and exits 3
   defenses.py --set standard [--yes]    lower it: without --yes, prints what would be loosened and exits 3
   defenses.py --update-lower --yes      /aios:update only: lower for the update, remembering to come back
@@ -29,7 +30,7 @@ denied to one of the AIOS's own folders, which only Raised writes: with it, Stan
 Raised would have written, and says so; without it, the sandbox or a deny rule in the settings is the
 operator's own, the level reads standard, and lowering removes nothing. A level is never claimed from the
 ledger alone: --check derives it from the settings.
-Exit: 0 ok · 1 settings unreadable or not writable (nothing written) · 2 the write did not verify · 3 the
+Exit: 0 ok · 1 settings unreadable or not writable, or --check given with an action (nothing written) · 2 the write did not verify · 3 the
 change needs --yes, raising and lowering alike (the list is printed, nothing is written).
 """
 import argparse
@@ -285,7 +286,9 @@ def check():
     extra_hosts = sorted({x for x in lists.get("sandbox.network.allowedDomains", []) if x not in own_hosts})
     _, names = connector_rules()
     notes = [
-        "The sandbox confines Bash commands only. MCP servers, Claude Code hooks and the App's own processes run outside it.",
+        "The sandbox confines Bash commands only. Claude's own file and web tools, which can read and change "
+        "files and open web pages, MCP servers, Claude Code hooks and the App's own processes run outside it. With the AIOS's own connectors, Claude asks before it sends email or shares "
+        "files from your Google account, or posts in Slack or the Forum.",
         "Sessions here can message and start other sessions through the session bus (~/.aios/spawn-inbox).",
         "%s %s" % (NET_LINE_1, NET_LINE_2),
         "Vault commits wait for a push from your own terminal: Raised does not let a sandboxed command reach github.com.",
@@ -468,6 +471,9 @@ def main():
     ap.add_argument("--claude-dir", help=argparse.SUPPRESS)   # tests only: a settings folder other than ~/.claude
     ap.add_argument("--aios-root", help=argparse.SUPPRESS)    # tests only: an AIOS folder other than ~/aios
     a = ap.parse_args()
+    # /aios:defenses pre-approves `--check`, so with it this script must only ever read.
+    if a.check and (a.set or a.update_lower or a.update_restore or a.recover or a.update_adopt):
+        sys.exit("defenses: --check only reads; run it without --set, --update-lower, --update-restore, --update-adopt or --recover (nothing written)")
     if a.aios_root:
         global ROOT, UPDATE_LOCK, UV_CACHE
         ROOT = os.path.abspath(a.aios_root)

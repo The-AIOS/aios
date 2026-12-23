@@ -14,7 +14,7 @@ allowed-tools: Bash(python3 ~/aios/hooks/install/defenses.py --check:*)
 
 A short conversation: where they stand, one question, then do what they chose (#346). The AIOS App's **Edit defenses** button opens a session on this command, so the person reading may never have used a terminal.
 
-**How to talk here.** Their language, plain words, a few short lines. Never show a settings key, a rule, a file path, a `+` or `differs` line, or the script's output, unless they ask for the detail. Group instead: *commands, your AIOS's own code, your connectors' keys, sending and sharing, the internet*. Load no other context and start no other work.
+**How to talk here.** Their language, plain words, a few short lines. Never show a settings key, a rule, a file path, a `+` or `differs` line, or the script's output, unless they ask for the detail. Group instead: *commands; your AIOS's hooks, connectors and plugins; your connectors' key files; sending and sharing; the internet*. Load no other context and start no other work.
 
 ## What they can type
 
@@ -38,12 +38,20 @@ python3 ~/aios/hooks/install/defenses.py --check --json
 
 | `level` | Say |
 |---|---|
-| `standard` | *"Your defenses are at **Standard**: Claude asks before it acts, as always."* With `own_sandbox` true, add: *"You already run commands in a sandbox, from your own settings. That stays yours."* |
-| `raised` | *"Your defenses are **Raised**."* and, in one line, what that protects |
+| `standard` | *"Your defenses are at **Standard**. Claude asks first, or goes ahead, just as you have it set up."* With `own_sandbox` true, add: *"You already run commands in a sandbox, from your own settings. That stays yours."* |
+| `raised` | *"Your defenses are **Raised**. Commands stay in a sandbox, and Claude asks before it sends, posts or shares with the AIOS's own connectors."* |
 | `custom` | *"Your defenses are **partly raised**: some protections are missing."* Name the missing groups, not the rules |
 | `lowered` | *"Your defenses are down for an update and come back by themselves when it ends."* Then stop: no question |
 
-Add one line only for each of these that is true: `pending_pushes` above 0 (*"{n} saved changes are waiting to be uploaded from your own terminal"*); under `raised` or `custom`, an `extra_hosts` entry (*"commands can still reach {host}"*) or an `excluded_commands` entry (*"these run without the sandbox: {names}"*).
+Add one line only for each of these that is true: `pending_pushes` above 0 (*"{n} saved changes are waiting to go to GitHub. Ask me, and I'll give you the line to paste."*); under `raised` or `custom`, an `extra_hosts` entry (*"commands can still reach {host}"*) or an `excluded_commands` entry (*"these run without the sandbox: {names}"*).
+
+When they ask for the GitHub line, give it alone in a code block, and only then:
+
+```
+! git -C ~/aios push
+```
+
+Never run it yourself, and never add `--force` or skip a hook.
 
 ## 2. Tell, then ask once
 
@@ -52,25 +60,33 @@ Add one line only for each of these that is true: `pending_pushes` above 0 (*"{n
 **Raise.** Say both halves:
 
 - **You get:**
-  - Commands run in a sandbox. They can't change your AIOS's own code or read your connectors' keys. (With `own_sandbox` true, say the sandbox is already on and this adds the rest.)
-  - Claude asks before it sends, posts or shares through a connector, and before it edits your AIOS's own code.
-- **You give up, until you lower it:**
-  - **The internet, for commands.** Installing or building software, GitHub and reaching another computer stop working inside a session. Claude itself and your connectors keep working.
-  - **Automatic uploads.** Your notes are still saved here, but they reach GitHub only when you upload them from your own terminal.
-  - **A second try.** A command the sandbox blocks stops there, and you run it yourself.
-  - **Updates on their own.** An AIOS update waits for you, and you lower the defenses for it first.
-  - **Some questions.** Commands that stay inside the sandbox run without asking you each time.
+  - The commands Claude runs on your computer stay in a sandbox, a fence around what they can touch. They can't open the files where your connectors keep their keys, or change the parts of your AIOS that run outside the fence: its hooks, connectors and plugins. (With `own_sandbox` true, say the sandbox is already on and this adds the rest.)
+  - With the AIOS's own connectors, Claude asks before it sends email or shares files from your Google account, or posts in Slack or the Forum. It also asks before it edits those parts.
+- **You give up, until you lower your defenses:**
+  - **The internet, for commands.** They can only check for updates. Installing or building software, GitHub and connecting to another computer stop working inside a session. Claude itself and your connectors keep working.
+  - **Automatic uploads.** Your notes are still saved on this computer. If you keep a copy on GitHub, updating it waits for you.
+  - **A way around a block.** If the sandbox stops a command, Claude can't run it outside the sandbox. You can run it yourself.
+  - **Updates on their own.** An AIOS update waits for you to lower your defenses for it. They come back when it ends.
+  - **Being asked each time.** Commands that stay inside the sandbox run without asking you first.
+
+Then say, always:
+
+> The fence is only around commands. Claude's other tools can still read and change your files, and open web pages.
+>
+> Raised limits what commands can do. It is not a lock against a session that sets out to get around it.
+>
+> If you use the App or Glass, update them first: Raised needs their latest version.
 
 **Lower to Standard.** Say what comes off and what comes back:
 
-- **You lose:** the sandbox Raised turned on, the protection of your AIOS's own code and your connectors' keys, and the question before sending or sharing. (With a sandbox of their own from before, say it stays.)
-- **You get back:** the internet for commands, automatic uploads, and updates that don't need lowering first. Claude asks before it acts, as always.
+- **You lose:** the sandbox Raised turned on, the protection of your AIOS's hooks, connectors and plugins and of the files with your connectors' keys, and the question before sending, posting or sharing. (With a sandbox of their own from before, say it stays.)
+- **You get back:** the internet for commands, automatic uploads, and updates that don't need lowering first. Claude asks first, or goes ahead, just as you have it set up.
 
-Then use the question tool, once: **Raise them** · **Lower them to Standard** · **Leave them as they are**, leaving out the level they are already at. The dialog can cover the list, so put the main cost in each choice's own line: *"Commands lose the internet, and uploads wait for you"* for Raise, *"Your AIOS's code and your connectors' keys lose their protection"* for Lower.
+Then use the question tool, once: **Raise them** · **Lower them to Standard** · **Leave them as they are**, leaving out the level they are already at. With `--raised` or `--standard`, offer only that change and **Leave them as they are**. The dialog can cover the list, so put the main cost in each choice's own line: *"Commands lose the internet, and updating GitHub waits for you"* for Raise, *"Your AIOS's hooks, connectors and plugins, and the files with your connectors' keys, lose their protection"* for Lower.
 
 If they ask for every rule: `python3 ~/aios/hooks/install/defenses.py --set raised` (or `--set standard`) without `--yes` lists them and writes nothing.
 
-If they ask what it does **not** protect: the sandbox confines commands only. Connectors, hooks and the AIOS App run outside it, sessions can message and start each other, and the list of blocked accidents is not a guarantee. The `notes` hold the rest.
+If they ask what it does **not** protect: the sandbox confines commands only. Claude's own file and web tools, which can read and change files and open web pages, connectors, hooks and the AIOS App run outside it, sessions can message and start each other, and the list of blocked accidents is not a guarantee. Say too: *"Some connectors' keys are kept in your terminal's startup file. Commands can still read those."* The `notes` hold the rest.
 
 ## 3. Do it
 
@@ -84,7 +100,7 @@ If a sandbox or a permission check refuses it, don't look for another way: give 
 
 Then run § 1 again and report the level you read, never the one you asked for: *"Done, your defenses are Raised. This applies right away, in open sessions too. To change it, open Edit defenses again, or run `/aios:defenses`."*
 
-**Lower, from `raised`: only they can do it.** This session runs inside the sandbox, which can't change its own protections. Never try. Say: *"For your safety, no session can lower these, so this last step is yours. Paste this line here and press Enter:"* and give it alone in a code block:
+**Lower, from `raised`: they do it.** The sandbox refuses this change to a command run here. Never try it, with a command or any other tool. Say: *"This last step is yours. Paste this line here and press Enter:"* and give it alone in a code block:
 
 ```
 ! python3 ~/aios/hooks/install/defenses.py --set standard --yes

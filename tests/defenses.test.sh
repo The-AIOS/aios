@@ -19,6 +19,16 @@ js(){ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sy
 
 # 1. Nothing written yet: Standard.
 fresh; [ "$(level)" = standard ] && ok "no rules of the switch: Standard" || no "an empty settings file is not Standard"
+# 1b. --check is pre-approved by /aios:defenses, so it never acts: with any option that writes, both are refused.
+tree(){ (cd "$H" && find . -type f -o -type d | sort | while IFS= read -r f; do printf '%s ' "$f"; [ -f "$f" ] && cksum < "$f" || echo; done); }
+readonly_check(){ # <what> <options...>: refused, saying so, and nothing under the home folder changed
+  local what="$1" before out rc; shift; before="$(tree)"; out=$(df --check "$@" 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'only reads' && [ "$(tree)" = "$before" ] \
+    && ok "--check with $what: refused, nothing written" || no "--check with $what acted" "rc=$rc $out"; }
+fresh; readonly_check "--set raised" --set raised --yes
+df --set raised --yes >/dev/null; readonly_check "--set standard" --set standard --yes; readonly_check "--update-lower" --update-lower --yes
+df --update-lower --yes >/dev/null; readonly_check "--update-restore" --update-restore; SID=s1 readonly_check "--update-adopt" --update-adopt
+python3 -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$H/.claude/aios-defenses-update.json"; readonly_check "--recover" --recover
 # 2. Raise; the operator's own rules survive a round trip to Standard.
 fresh; cat > "$S" <<'EOF'
 {"model": "opus", "permissions": {"allow": ["Bash(ls *)"], "deny": ["Bash(sh)"]},

@@ -305,7 +305,7 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
   python3 ~/aios/hooks/install/defenses.py --update-lower
   ```
 
-  **Lowering is the operator's own action, never this session's.** Under Raised this session's commands run in the sandbox, which can't write `~/.claude/settings.json` and can't step outside, so a session can't lower its own defenses. That is the point of Raised. Say:
+  **Lowering is the operator's own action, never this session's.** Under Raised the sandbox refuses a command that writes `~/.claude/settings.json`. Never try it, with a command or any other tool. Say:
 
   *"Your defenses are Raised, and they protect the files this update replaces. To update, lower them for this update yourself. These protections come off until it ends: {what comes off, in plain words, grouped, never the raw rules}. Type this in the prompt, with the `!` in front, or run it in your terminal:*
 
