@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-23 — A renamed session comes back after an account change, whatever its name
+
+`hash: ` · [#628](https://github.com/The-AIOS/aios/issues/628)
+
+> **What you can now do.** Name a session anything you like, a `/` included, and still have it brought back in a new tab after an account change.
+
+**A session renamed with a `/` in its name is respawned too** (#628). When the quota watcher brings a session back in a new tab, it first writes that session's prompt to a file in `~/.aios/run/`. The file was named after the session as it is, so a name with a `/` pointed into a folder that doesn't exist, and that session was not brought back. The file name now has a `-` for every character other than letters, digits, `_` and `-`. The prompt and the session's own name are unchanged.
+
+**No action required.**
+
 ## 2026-12-16 — A spawned session opens on its task, every computer sharing a vault runs its own update steps, and a session no longer answers its own name after an account change
 
 `hash: 1a0f547 · 0a8e5f6` · [#581](https://github.com/The-AIOS/aios/issues/581) · [#582](https://github.com/The-AIOS/aios/pull/582) · [#587](https://github.com/The-AIOS/aios/issues/587) · [#593](https://github.com/The-AIOS/aios/issues/593)
