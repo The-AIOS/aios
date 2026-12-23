@@ -548,17 +548,17 @@ def protected_env(exe, stop):
     if os.environ.get("CLAUDE_CONFIG_DIR"):
         cd = os.path.expanduser(os.environ["CLAUDE_CONFIG_DIR"])
         if not os.path.isabs(cd):
-            stop("your CLAUDE_CONFIG_DIR (%s) is not a full path, so its sign-in and conversations can't be hidden." % cd)
+            stop("Your CLAUDE_CONFIG_DIR (%s) is not a full path, so its sign-in and conversations can't be hidden." % cd)
         env["CLAUDE_CONFIG_DIR"] = os.path.realpath(cd)
     for n in PROXY_NAMES + CERT_NAMES:                     # what Claude Code may need to reach Claude, never a password
         v = os.environ.get(n, "")
         if v and n in PROXY_NAMES and "@" in v:
-            stop("your proxy setting (%s) carries a sign-in, and a protected session doesn't take sign-ins along." % n)
+            stop("Your proxy setting (%s) carries a sign-in, and a protected session doesn't take sign-ins along." % n)
         if v:
             env[n] = v
     bad = [k for k, v in env.items() if not v or re.search(r"[\x00-\x1f\x7f]", k + v)]
     if bad:
-        stop("this computer's %s can't be passed on safely." % ", ".join(bad))
+        stop("A setting on this computer, %s, is empty or damaged." % ", ".join(bad))
     return env
 
 
@@ -581,12 +581,12 @@ def protected_session(lang=""):
     if sys.platform == "win32":
         stop("Protected sessions don't work on Windows itself, only inside WSL2.")
     if sys.platform.startswith("linux") and not (shutil.which("bwrap") and shutil.which("socat")):
-        stop("Claude Code's sandbox needs bubblewrap and socat, and they aren't installed on this computer.")
+        stop("Claude Code needs two programs for this, bubblewrap and socat, and at least one isn't installed. Install them, then try again.")
     if lang and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", lang):
         stop("--lang takes a language code, such as es or pt-br.")
     plugin = os.path.join(os.path.realpath(ROOT), "plugins", "aios")
     if not os.path.isfile(os.path.join(plugin, "commands", "protected.md")):
-        stop("this AIOS has no /aios:protected command. Run /aios:update.")
+        stop("Your AIOS is too old for this. Run /aios:update, then try again.")
     exe = find_claude()
     if not exe:
         stop("Claude Code was not found on this computer.")
@@ -594,10 +594,10 @@ def protected_session(lang=""):
     if not have:
         stop("Claude Code's version could not be read.")
     if have < PROTECTED_MIN:
-        stop("it needs Claude Code %s or later, and this computer has %s. Run: claude update"
+        stop("A protected session needs Claude Code %s or later, and this computer has %s. Run claude update in a terminal, then try again."
              % (".".join(map(str, PROTECTED_MIN)), ".".join(map(str, have))))
     if len(PROTECTED_TMP) + len("/claude-%d" % uid()) > TMP_MAX:
-        stop("its temporary folder's path is too long for Claude Code.")
+        stop("Its temporary folder's path is too long for Claude Code.")
     own_folder(PROTECTED_DIR)
     own_folder(PROTECTED_TMP)
     os.chmod(PROTECTED_TMP, 0o700)
@@ -621,7 +621,7 @@ def protected_session(lang=""):
         save_json(PROTECTED, want)
         os.chmod(PROTECTED, 0o600)
     if not protected_in_force():
-        stop("its protections could not be confirmed, so nothing was opened.")
+        stop("Its protections could not be confirmed.")
     args = ["--restricted", "--tools", "Bash,Read,Edit,Write", "--strict-mcp-config", "--no-chrome",
             "--permission-mode", "acceptEdits",             # the file tools can't leave the folder, so edits there don't ask
             "--plugin-dir", plugin, "--settings", PROTECTED]
