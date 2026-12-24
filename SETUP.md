@@ -921,7 +921,7 @@ OS-specific debugging fixes documented as the team hit them. Cross-reference if 
 | Terminal in Obsidian doesn't work | polyipseity plugin incompatible | Use VS Code or Antigravity terminal instead. Uninstall the plugin. |
 | Atlassian auth doesn't open popup | VS Code OAuth popup blocked | Authenticate at claude.ai → Settings → Connectors → Atlassian. VS Code detects it after. *(Skip if you don't use Jira/Confluence.)* |
 
-**Quota autopilot on Windows:** it works here too, with its own installer (§ 11). With one account, skip it.
+**Quota autopilot on Windows:** supported, with its own installer. § 11 has the steps and what hasn't been tested there yet. With one account, skip it.
 
 ### macOS
 

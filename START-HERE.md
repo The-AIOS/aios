@@ -182,7 +182,7 @@ If you customize how a command behaves, put it in `USER.md` → `## Command pers
 
 ## (Optional) Quota autopilot — switch between your own Claude accounts
 
-If you have more than one Claude account of your own, the AIOS can switch between them, with the scripts in `hooks/claude-identity/`. It switches when the 5-hour or 7-day limit is nearly reached, and running sessions are not restarted. It works on macOS, Linux and Windows. With one account, skip this: the scripts stay dormant.
+If you have more than one Claude account of your own, the AIOS can switch between them, with the scripts in `hooks/claude-identity/`. It switches when the 5-hour or 7-day limit is nearly reached, and running sessions are not restarted. It runs on macOS, Linux and Windows; on Windows, a switch between two real accounts hasn't been tested yet. With one account, skip this: the scripts stay dormant.
 
 To set up: in any Claude session, say *"set up the quota autopilot"*. Claude reads `hooks/claude-identity/README.md` and walks you through 7 steps.
 
