@@ -33,6 +33,12 @@ import subprocess
 import sys
 import tempfile
 
+if sys.platform == "win32":
+    # newline: update.md takes the commit from the end of this line, and a text stdout here would end it
+    # with CRLF (#644).
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 KEYRING = ".github/release-keys/allowed_signers"
 
 

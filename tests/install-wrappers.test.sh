@@ -84,36 +84,41 @@ rm -rf "$tmp"
 [ "$out" = "ALI" ] && ok "emphasis row skipped, backticked uppercase row used" || no "got '$out', expected ALI"
 
 echo ""
-echo "── --effort / --advisor reach the claude command line (and nothing when omitted) ──"
+echo "── --effort reaches the claude command line; --advisor is accepted and does nothing (#646) ──"
 # The REAL spawn + launcher functions against a stand-in claude that records its arguments.
 tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/aios" "$tmp/bin"
-# It also copies any --settings file it is handed: the launcher deletes that file when the session
-# ends, so reading it after spawn returns would find nothing.
 cat > "$tmp/bin/claude" <<STUB
 #!/bin/sh
 printf "%s\\n" "\$@" > "$tmp/args"
-prev=""; for a in "\$@"; do [ "\$prev" = "--settings" ] && cat "\$a" > "$tmp/settings" && printf "%s" "\$a" > "$tmp/settings-path"; prev="\$a"; done
+prev=""; for a in "\$@"; do prev="\$a"; done
 printf "%s" "\$prev" > "$tmp/lastarg"   # the prompt, byte for byte (args above is one line per argument)
 exit 0
 STUB
 chmod +x "$tmp/bin/claude"
-FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _spawn_advisor_block _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
-runspawn(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT -u CLAUDE_ADVISOR_MODEL HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" "$@" >/dev/null 2>&1; }
-rm -f "$tmp/args"; runspawn --effort low --advisor scale worker "task"
+FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
+runspawn(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" "$@" >/dev/null 2>&1; }
+runspawn_out(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" "$@" 2>&1; }
+rm -f "$tmp/args"; runspawn --effort low worker "task"
 A=$(cat "$tmp/args" 2>/dev/null)
 printf '%s\n' "$A" | grep -x -- '--effort' >/dev/null && printf '%s\n' "$A" | grep -x low >/dev/null && ok "--effort low reaches claude as --effort low" || no "--effort did not reach claude" "$A"
-SET=$(printf '%s\n' "$A" | grep -A1 -x -- '--settings' | tail -1)
-[ -n "$SET" ] && grep -q '"advisorModel":"claude-sonnet-5-6"' "$tmp/settings" 2>/dev/null && ok "--advisor scale reaches claude as a settings file naming claude-sonnet-5-6" || no "--advisor did not reach claude" "settings: $SET"
-[ -n "$SET" ] && [ ! -e "$SET" ] && ok "the advisor settings file is deleted when the session exits" || no "advisor settings file left behind" "$SET"
-rm -f "$tmp/args" "$tmp/settings"; runspawn --advisor claude-opus-5-5 worker "task"
-SET=$(grep -A1 -x -- '--settings' "$tmp/args" 2>/dev/null | tail -1)
-[ -n "$SET" ] && grep -q '"advisorModel":"claude-opus-5-5"' "$tmp/settings" && ok "--advisor <model id> is passed through as given" || no "--advisor model id not passed"
-# The launcher validates too: an inbox request or a hand-set env var reaches it without spawn().
-rm -f "$tmp/args" "$tmp/settings"
-out=$( env -u CLAUDECODE CLAUDE_ADVISOR_MODEL='x","permissions":{"allow":["Bash"]},"y":"' HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn worker ""' _ "$FNS" 2>&1 )
-[ -f "$tmp/args" ] && ! grep -x -- '--settings' "$tmp/args" >/dev/null && case "$out" in *"not a model id"*) true ;; *) false ;; esac \
-  && ok "_claude_with_respawn refuses an advisor id that would inject settings JSON (starts without one)" || no "launcher wrote an unvalidated advisor id into settings JSON" "$out"
-ls "$tmp"/aios-advisor-* >/dev/null 2>&1 && no "a refused advisor still left a settings file" || ok "no advisor settings file left in TMPDIR"
+# The advisor (#646): any value is accepted, and the worker is the one the same spawn without it starts:
+# same arguments (but for the random folder and file names), same task, one line saying so.
+plain(){ sed -E 's#handoff-[0-9a-f]+#handoff-X#g' "$tmp/args"; }
+rm -f "$tmp/args"; runspawn --tier scale worker "task"; WANT=$(plain)
+[ -n "$WANT" ] || no "the reference spawn reached no claude"
+for v in judgment scale claude-opus-5-5 'x","permissions":{"allow":["Bash"]},"y":"'; do
+  rm -f "$tmp/args"; out=$(runspawn_out --tier scale --advisor "$v" worker "task")
+  [ "$(plain 2>/dev/null)" = "$WANT" ] && [ "$(printf '%s\n' "$out" | grep -c 'turns its advisor off')" = 1 ] \
+    && ok "--advisor $(printf %.16s "$v"): the same worker as without it, and one line says it's retired" || no "--advisor $v changed the worker, or said nothing" "$out"
+done
+rm -f "$tmp/args"; out=$(runspawn_out --tier scale --advisor=judgment worker "task")
+[ "$(plain)" = "$WANT" ] && case "$out" in *"use --tier judgment"*) true ;; *) false ;; esac && ok "--advisor=<value> too, and the line names what to use instead" || no "--advisor= form" "$out"
+out=$(runspawn_out worker "task"); case "$out" in *advisor*) no "a spawn without the flag talks about the advisor" "$out" ;; *) ok "a spawn without the flag says nothing about it" ;; esac
+rm -f "$tmp/args"; out=$(runspawn_out --advisor --tier scale worker "task")
+[ ! -f "$tmp/args" ] && case "$out" in *"--advisor needs a value"*) true ;; *) false ;; esac && ok "--advisor followed by another flag is refused, not read as its value" || no "--advisor swallowed the next flag" "$out"
+# A variable an older launcher file, or an operator's shell, still sets has no effect either.
+rm -f "$tmp/args"; env -u CLAUDECODE CLAUDE_ADVISOR_MODEL=claude-opus-5-6 HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; _claude_with_respawn worker ""' _ "$FNS" >/dev/null 2>&1
+[ -f "$tmp/args" ] && ! grep -x -- '--settings' "$tmp/args" >/dev/null && ok "a leftover CLAUDE_ADVISOR_MODEL adds nothing to the launch" || no "CLAUDE_ADVISOR_MODEL still reaches claude" "$(cat "$tmp/args" 2>&1)"
 rm -f "$tmp/args"; runspawn worker "task"
 grep -x -- '--effort\|--settings' "$tmp/args" >/dev/null 2>&1 && no "a spawn without the flags passed --effort or --settings" || ok "without the flags, no --effort and no --settings (byte-identical to before)"
 # The task (#231, The-AIOS/aios-app#212): it is written to its OWN private handoff folder, and the
@@ -134,11 +139,9 @@ PF=$(grep -A1 -x -- '--append-system-prompt-file' "$tmp/args" 2>/dev/null | tail
 [ -n "$PF" ] && grep -q '^# Before the task' "$PF" 2>/dev/null && ok "that file holds the context preamble" || no "the preamble file is missing or empty" "$PF"
 grep -q 'Before the task' "$TF" 2>/dev/null && no "the task file still holds the preamble" || ok "the task file holds no preamble"
 NXT=$(grep -A2 -x -- '--append-system-prompt-file' "$tmp/args" | sed -n 3p); case "$NXT" in --*) ok "--append-system-prompt-file is followed by a flag, never by the prompt" ;; *) no "--append-system-prompt-file is followed by '$NXT'" ;; esac
-# The advisor block (an advised Sonnet- or Haiku-class worker) stays with the task: it is this
-# worker's instruction, so it is the one thing the first message may carry besides the task.
+# Nor does --advisor put anything beside the task any more (#646).
 rm -f "$tmp/args"; runspawn --tier scale --advisor judgment worker "task"
-case "$(cat "$tmp/lastarg")" in "task"*"# You have an advisor"*) ok "an advised Sonnet worker's prompt is the task, then the advisor block" ;; *) no "the advisor block is not after the task" "$(head -c 160 "$tmp/lastarg")" ;; esac
-grep -q 'Before the task' "$tmp/lastarg" && no "the advised worker's prompt holds the preamble" || ok "the advised worker's prompt holds no preamble"
+[ "$(cat "$tmp/lastarg")" = "task" ] && ok "a worker spawned with --advisor gets its task exactly as written" || no "something was added to the task" "$(head -c 160 "$tmp/lastarg")"
 # The path is read ONCE and unset (#582): the primary session's function runs through the same
 # launcher, so a shell that inherited the variable must not hand a worker's preamble on.
 mkdir -p "$tmp/bin2"; printf '#!/bin/sh\nprintf "%%s" "${CLAUDE_SPAWN_PREAMBLE-unset}" > "%s/child-env"\nprintf "%%s\\n" "$@" > "%s/args2"\nexit 0\n' "$tmp" "$tmp" > "$tmp/bin2/claude"; chmod +x "$tmp/bin2/claude"
@@ -216,7 +219,7 @@ done
 # so the operator's saved model. The launcher otherwise ALWAYS passes --model (its pin), so without
 # this flag the same request started two different models depending on which surface took it.
 modelof(){ grep -A1 -x -- '--model' "$tmp/args" 2>/dev/null | tail -1; }
-ispawn(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT -u CLAUDE_ADVISOR_MODEL -u CLAUDE_INHERIT_MODEL -u CLAUDE_MODEL "$@"; }
+ispawn(){ env -u CLAUDECODE -u AIOS_GLASS_TERM -u CLAUDE_EFFORT -u CLAUDE_INHERIT_MODEL -u CLAUDE_MODEL "$@"; }
 runi(){ ispawn HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; shift; spawn "$@"' _ "$FNS" "$@" 2>&1; }
 rm -f "$tmp/args"; runi worker "task" >/dev/null
 [ "$(modelof)" = 'claude-opus-5-6[1m]' ] && ok "control: a plain spawn passes the launcher's pin as --model" || no "control: a plain spawn passed '$(modelof)'" "$(tr '\n' ' ' < "$tmp/args" 2>/dev/null)"
@@ -253,14 +256,6 @@ grep -q '^      --inherit-model) inherit_model=1; shift ;;$' "$SRC" && ok "the f
 grep -q 'mv "$run_dir/resume-prompt-$name.md" "$_h/"' "$SRC" && ok "an account-switch resume moves its prompt into a fresh handoff folder" || no "the resume prompt is still read from the run dir itself"
 out=$( env -u CLAUDECODE HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; spawn --effort ultra worker task' _ "$FNS" 2>&1 ); rc=$?
 [ "$rc" != 0 ] && case "$out" in *"unknown --effort"*) true ;; *) false ;; esac && ok "an unknown --effort is refused, naming the flag" || no "--effort ultra not refused (rc=$rc)" "$out"
-runspawn --tier scale --advisor judgment advw "task" >/dev/null 2>&1
-grep -q 'You have an advisor' "$tmp"/.aios/run/handoff-*/aios-spawn-task-advw.md 2>/dev/null && ok "an advised scale worker gets the consult instruction" || no "advised scale worker has no consult instruction"
-runspawn --advisor frontier advj "task" >/dev/null 2>&1
-ADVJ=$(ls "$tmp"/.aios/run/handoff-*/aios-spawn-task-advj.md 2>/dev/null | head -1)
-[ -n "$ADVJ" ] && ! grep -q 'You have an advisor' "$ADVJ" && ok "an advised judgment worker does not (it lowers Opus pass rates)" || no "judgment worker got the consult instruction, or no task file"
-grep -q "spawnModel -match 'sonnet|haiku'" "$(dirname "$SRC")/install-wrappers.ps1" && ok "ps1 gates the consult instruction the same way" || no "ps1 consult gate missing"
-out=$( env -u CLAUDECODE HOME="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; spawn --advisor '"'"'x","permissions":{"allow":["Bash"]},"y":"'"'"' worker task' _ "$FNS" 2>&1 ); rc=$?
-[ "$rc" != 0 ] && case "$out" in *"not a rung or a model id"*) true ;; *) false ;; esac && ok "an --advisor that would inject settings JSON is refused" || no "--advisor with JSON characters accepted (rc=$rc)" "$out"
 rm -rf "$tmp"
 
 echo ""
@@ -288,7 +283,7 @@ echo "── spawn/swap scratch files live in a private per-user dir, never at f
 # the move AND that a hostile run dir is refused rather than silently replaced by /tmp.
 tmp=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; mkdir -p "$tmp/bin" "$tmp/aios"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/claude"; chmod +x "$tmp/bin/claude"
-FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _spawn_advisor_block _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
+FNS=$( for f in _aios_run_dir _aios_handoff_dir _spawn_adj_animal _spawn_task_preamble _claude_with_respawn spawn; do sed -n "/^$f() {/,/^}/p" "$SRC"; done )
 probe="privdir-$$"
 env -u CLAUDECODE -u AIOS_GLASS_TERM HOME="$tmp" TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash -c 'eval "$1"; spawn "$2" task' _ "$FNS" "$probe" >/dev/null 2>&1
 PT=$(ls "$tmp"/.aios/run/handoff-*/aios-spawn-task-$probe.md 2>/dev/null | head -1)
@@ -424,13 +419,12 @@ grep -q 'CLAUDE_MCP_PROFILE' "$SRC" && ok "launcher exports CLAUDE_MCP_PROFILE f
 grep -q -- '--strict-mcp-config --mcp-config' "$SRC" && ok "_claude_with_respawn passes --strict-mcp-config + --mcp-config" || no "the strict flag pair is missing"
 grep -q '"${mcp_args\[@\]}"' "$SRC" && ok "mcp_args reach the claude invocation" || no "mcp_args built but never passed"
 
-echo "── -Effort / -Advisor: the Windows twin is wired end to end (static; the Windows lane runs it) ──"
+echo "── -Effort: the Windows twin is wired end to end (static; the Windows lane runs it) ──"
 PS1="$(dirname "$SRC")/install-wrappers.ps1"
 grep -q "ValidateSet('low','medium','high','xhigh','max')\] \[string\] \$Effort" "$PS1" && ok "ps1 spawn validates -Effort to the five levels" || no "ps1 -Effort missing or unvalidated"
 grep -q "\$effortArgs = @('--effort', \$env:CLAUDE_EFFORT)" "$PS1" && ok "ps1 passes CLAUDE_EFFORT as --effort" || no "ps1 never passes --effort"
-grep -q "\$advisorArgs = @('--settings', \$advFile)" "$PS1" && ok "ps1 passes the advisor as a settings file" || no "ps1 never passes the advisor"
-grep -q '\$modelArgs + \$effortArgs + \$advisorArgs' "$PS1" && ok "ps1 effort/advisor args reach the claude invocation" || no "ps1 args built but never passed"
-grep -q 'CLAUDE_ADVISOR_MODEL = .\$spawnAdvisor' "$PS1" && ok "ps1 new-window path carries the advisor" || no "ps1 new-window path drops the advisor"
+grep -q '\$modelArgs + \$effortArgs + ' "$PS1" && ok "ps1 effort args reach the claude invocation" || no "ps1 effort args built but never passed"
+grep -q "PSBoundParameters.ContainsKey('Advisor')" "$PS1" && grep -q 'turns its advisor off' "$PS1" && ok "ps1 accepts -Advisor and says it is retired" || no "ps1 -Advisor says nothing"
 grep -q '\[switch\] \$InheritModel' "$PS1" && ok "ps1 spawn takes -InheritModel (twin of --inherit-model)" || no "ps1 spawn has no -InheritModel"
 grep -q "if (\$env:CLAUDE_INHERIT_MODEL -eq '1') { \$modelArgs = @() }" "$PS1" && ok "ps1 launcher drops --model when asked to inherit" || no "ps1 launcher ignores CLAUDE_INHERIT_MODEL"
 grep -q 'CLAUDE_INHERIT_MODEL = if (\$InheritModel)' "$PS1" && grep -q '^\$inheritStmt' "$PS1" && grep -q 'CLAUDE_INHERIT_MODEL = \$prev.I' "$PS1" \
@@ -440,7 +434,7 @@ grep -q '\[string\[\]\] \$AddDir' "$PS1" && ok "ps1 spawn takes -AddDir (twin of
 grep -q "match '\^handoff-\[0-9a-f\]{16}\$'" "$PS1" && ok "ps1 grants only a handoff folder, never %TEMP% itself" || no "ps1 can grant the folder a file merely sits in (all of %TEMP%)"
 grep -q 'taskFile = Join-Path \$handoff "aios-spawn-task-' "$PS1" && ok "ps1 spawn writes its task into a fresh handoff folder" || no "ps1 task still written straight into %TEMP%"
 grep -q 'Move-Item -LiteralPath \$BootstrapFile -Destination \$h' "$PS1" && ok "ps1 resume moves its prompt into a fresh handoff folder" || no "ps1 resume prompt still read from %TEMP%"
-grep -q '\$advisorArgs + \$addDirArgs + \$resumeArgs' "$PS1" && ok "ps1 --add-dir args reach the claude invocation" || no "ps1 --add-dir args built but never passed"
+grep -q '\$effortArgs + \$addDirArgs + \$resumeArgs' "$PS1" && ok "ps1 --add-dir args reach the claude invocation" || no "ps1 --add-dir args built but never passed"
 grep -q 'CLAUDE_ADD_DIRS = ' "$PS1" && grep -q '\$addDirStmt' "$PS1" && ok "ps1 in-process and new-window paths both carry -AddDir" || no "a ps1 spawn path drops -AddDir"
 # The new-window path writes a script for another shell. PowerShell reads ' and the curly quotes
 # as string delimiters, so a folder name spliced into that script as text could run code.

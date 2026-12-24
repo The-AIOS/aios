@@ -46,7 +46,7 @@ The AIOS turns AI into a team — a legal you, an accountant you, a marketing yo
 
 For anyone navigating AI-overwhelming days — senior executives, builders, founders, operators. AI alone multiplies confusion. The AIOS gives you the structure (prompt, context, intent, collaboration) where clarity emerges, then allows you to amplify yourself and your team with AI co-workers.
 
-If you want to make the most of AI without losing what makes you irreplaceable — and without IP/PII risk — **this is for you**.
+If you want to make the most of AI without losing what makes you irreplaceable, **this is for you**.
 
 ---
 
