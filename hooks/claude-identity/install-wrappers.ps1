@@ -217,6 +217,13 @@ function New-AiosHandoffDir {
     return $dir
 }
 
+# A value as a PowerShell single-quoted string, for the script spawn hands a new window. PowerShell
+# closes such a string at a straight quote and at the four curly ones, so each is doubled. A Windows
+# profile folder can hold one (C:\Users\O'Brien), and every path below starts there (#583).
+function _aios_Quote([string] $Value) {
+    return "'" + [regex]::Replace($Value, "['\u2018\u2019\u201A\u201B]", '$0$0') + "'"
+}
+
 function Invoke-ClaudeWithRespawn {
     param(
         [Parameter(Mandatory)] [string] $Name,
@@ -635,7 +642,7 @@ function spawn {
     $shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
     # Inject the model into the new shell's env before it launches (mirrors the
     # in-process path). Empty when no --tier override -> frontier default.
-    $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = '$spawnModel'" } else { '' }
+    $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = $(_aios_Quote $spawnModel)" } else { '' }
     $inheritStmt = if ($InheritModel) { "`$env:CLAUDE_INHERIT_MODEL = '1'" } else { "`$env:CLAUDE_INHERIT_MODEL = `$null" }
     $effortStmt = if ($Effort) { "`$env:CLAUDE_EFFORT = '$Effort'" } else { '' }
     # The folders reach the new shell as base64 DATA, never as code: PowerShell also reads the
@@ -651,9 +658,9 @@ $modelStmt
 $inheritStmt
 $effortStmt
 $addDirStmt
-`$env:CLAUDE_SPAWN_PREAMBLE = '$preambleFile'
-Set-Location '$($PWD.Path)'
-Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
+`$env:CLAUDE_SPAWN_PREAMBLE = $(_aios_Quote $preambleFile)
+Set-Location $(_aios_Quote $PWD.Path)
+Invoke-ClaudeWithRespawn -Name $(_aios_Quote $Name) -BootstrapFile $(_aios_Quote $taskFile)
 "@
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($inner))
 
@@ -758,7 +765,7 @@ function spawn-kill {
         $parent.CommandLine -match '-EncodedCommand\s+(\S+)') {
         try {
             $inner = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
-            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name '$Name' ")) { $loop = $parent }
+            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name $(_aios_Quote $Name) ")) { $loop = $parent }
         } catch { $loop = $null }
     }
     # Before each stop: is the same process still at that pid? (#445, as the bash wrapper re-checks.)
