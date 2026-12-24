@@ -115,7 +115,7 @@ cat > "$T/lines.py" <<'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 pats = [re.compile(l) for l in text.split("\nPatterns:\n", 1)[1].split("```")[1].strip().splitlines()]
-NAMES = ["Proposed", "Launched", "Team report", "Team status", "Closed"]
+NAMES = ["Proposed", "Launching", "Team report", "Team status", "Closing"]
 assert len(pats) == 5 and all(p.pattern.startswith("^" + n) for p, n in zip(pats, NAMES)), pats
 def kind(line):
     hits = [n for p, n in zip(pats, NAMES) if p.match(line)]
@@ -127,14 +127,14 @@ if sys.argv[2] == "one":           # exactly one fixed line on stdin, of this ki
 elif sys.argv[2] == "none":
     assert not [l for l in sys.stdin.read().split("\n") if kind(l)]
 elif sys.argv[2] == "examples":    # every example in the skill's table and in cos.md parses
-    ex = [e for f in (sys.argv[1], sys.argv[3]) for e in re.findall(r"`((?:Proposed|Launched|Closed) team: .+?\.|Team (?:report|status).+?\.)`", open(f, encoding="utf-8").read())]
+    ex = [e for f in (sys.argv[1], sys.argv[3]) for e in re.findall(r"`((?:Proposed team|Launching team|Closing crew): .+?\.|Team (?:report|status).+?\.)`", open(f, encoding="utf-8").read())]
     assert len(ex) >= 6 and not [e for e in ex if not kind(e)], [e for e in ex if not kind(e)]
 elif sys.argv[2] == "bad":
     bad = ["Proposed team: bakery · 3 members · plan 3f9a.", "Proposed team: bakery · three members · plan 3f9a1c07be42.",
-           "Proposed team:  · 3 members", " Proposed team: bakery · 3 members · plan 3f9a1c07be42.", "`Closed team: bakery · bakery-market.`",
-           "Launched team: bakery · .", "Launched team: bakery · Bakery Lead.", "Launched team: bakery · a, b. Now approve it.",
-           "Team report from : done.", "Team report from bakery-market:", "Team status: 1/2 reported; open: .", "Team status: all reported; open: none.",
-           "Closed team: bakery · bakery-market", "Closed team: a · b · c."]
+           "Proposed team:  · 3 members", " Proposed team: bakery · 3 members · plan 3f9a1c07be42.", "`Closing crew: bakery · bakery-market.`",
+           "Launching team: bakery · .", "Launching team: bakery · Bakery Lead.", "Launching team: bakery · a, b. Now approve it.",
+           "Team report from : done.", "Team report from bakery-market:", "Team status: 1/2 reported; waiting for: .", "Team status: all reported; waiting for: none.",
+           "Closing crew: bakery · bakery-market", "Closing crew: a · b · c."]
     assert not [b for b in bad if kind(b)], [b for b in bad if kind(b)]
 PY
 SK="$ROOT/skills/aios/team-composer/SKILL.md"; L(){ python3 "$T/lines.py" "$SK" "$@"; }
@@ -145,7 +145,7 @@ python3 "$H" check "$T/a.md" | L none && ok "a refused plan has no proposal line
 rm -f "$T/inbox"/* "$T/surfaces"/*
 python3 "$H" launch "$T/good.md" --approved "$(hash_of good.md)" | L none && ok "no live surface: nothing was launched, so no line says so" || no "a launched line with nothing launched"
 sleep 300 & SP=$!; printf '{"pid": %s}' "$SP" > "$T/surfaces/app.json"
-python3 "$H" launch "$T/good.md" --approved "$(hash_of good.md)" > "$T/out"; L one Launched < "$T/out" && grep -qx 'Launched team: good · bakery-lead, bakery-market\.' "$T/out" \
+python3 "$H" launch "$T/good.md" --approved "$(hash_of good.md)" > "$T/out"; L one Launching < "$T/out" && grep -qx 'Launching team: good · bakery-lead, bakery-market\.' "$T/out" \
   && ok "launch ends with the launched line, naming who was requested" || no "launch's line is wrong: $(cat "$T/out")"
 python3 - "$T/inbox/bakery-market.json" "$T/lines.py" "$SK" <<'PY' && ok "a crew's task asks for the report line, and what it asks for parses" || no "the report instruction is wrong"
 import json, re, subprocess, sys
@@ -185,7 +185,7 @@ sed 's/bakery-prices/other-session/' "$T/crew.md" > "$T/x" && mkdir -p "$T/ed" &
 out=$(python3 "$H" close "$T/ed/crew.md" --approved "$C"); [ $? = 1 ] && none && printf '%s' "$out" | grep -q 'the crew changed after the yes' && ok "a crew edited after the yes is refused" || no "an edited crew was closed: $out"
 sess bakery-prices busy
 python3 "$H" close "$T/crew.md" --approved "$C" > "$T/out"; rc=$?
-[ "$rc" = 0 ] && [ "$(ls "$T/inbox")" = bakery-market-close.json ] && L one Closed < "$T/out" && grep -qx 'Closed team: crew · bakery-market\.' "$T/out" && grep -q 'bakery-prices: still working' "$T/out" \
+[ "$rc" = 0 ] && [ "$(ls "$T/inbox")" = bakery-market-close.json ] && L one Closing < "$T/out" && grep -qx 'Closing crew: crew · bakery-market\.' "$T/out" && grep -q 'bakery-prices: still working' "$T/out" \
   && python3 -c 'import json,sys; assert json.load(open(sys.argv[1])) == {"action": "kill", "name": "bakery-market"}' "$T/inbox/bakery-market-close.json" \
   && ok "close asks for the idle crew member only: never a standing one, never one still working" || no "close is wrong (rc=$rc): $(cat "$T/out"; ls "$T/inbox")"
 out=$(python3 "$H" close "$T/crew.md" --approved "$C"); [ $? = 0 ] && [ "$(ls "$T/inbox")" = bakery-market-close.json ] && printf '%s' "$out" | L none \

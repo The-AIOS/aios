@@ -324,8 +324,8 @@ def proposed_line(note, charter, rows):
     return "Proposed team: %s \u00b7 %d members \u00b7 plan %s." % (group_of(note), len(rows), plan_hash(charter, rows))
 
 
-def sessions_line(verb, note, sessions):
-    return "%s team: %s \u00b7 %s." % (verb, group_of(note), ", ".join(sessions))
+def sessions_line(what, note, sessions):
+    return "%s: %s \u00b7 %s." % (what, group_of(note), ", ".join(sessions))
 
 
 def say_line(line):
@@ -423,7 +423,7 @@ def main(argv):
                 print("  " + l)
         if closed:
             print("Wrote %d request(s) to close a session." % len(closed))
-            say_line(sessions_line("Closed", note, closed))
+            say_line(sessions_line("Closing crew", note, closed))
         elif not paste:
             print("Nothing to close.")
         return 0
@@ -463,7 +463,7 @@ def main(argv):
     for line in out:
         print("  " + line)
     if not (out and out[0].startswith("spawn ")):
-        say_line(sessions_line("Launched", note, [os.path.basename(p)[:-len(".json")] for p in out]))
+        say_line(sessions_line("Launching team", note, [os.path.basename(p)[:-len(".json")] for p in out]))
     return 0
 
 
