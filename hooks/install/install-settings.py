@@ -18,7 +18,7 @@ WHAT IT WIRES (SETUP §10 is the reference; tests/install-settings.test.sh keeps
                              the session sees it (#356)
   R  transcript retention -- keep session transcripts for 10 years instead of Claude Code's 30 days
      (set only when the file has no cleanupPeriodDays; an operator's own value is never changed)
-  V  the avatar           -- the App's card shows what your main session is doing. Only on a computer
+  V  the avatar           -- the App's card shows what your primary session is doing. Only on a computer
      where someone turned a face on (~/.aios/avatar.json, written by hooks/avatar/avatar-setup.py)
 
 USAGE
@@ -312,7 +312,7 @@ WHAT = {
     "R": ("transcript retention: keep your session transcripts for 10 years. Claude Code deletes "
           "them after 30 days by default, silently, at every session start, so a long-running "
           "session you want to reopen or learn from is gone a month later"),
-    "V": "your avatar: its card in the App shows what your main session is doing",
+    "V": "your avatar: its card in the App shows what your primary session is doing",
 }
 RETENTION_DAYS = 3650
 

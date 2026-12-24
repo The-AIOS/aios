@@ -256,7 +256,7 @@ def card():
     w.hook("waiting")
     w.hook("working")
     check("captions keep their accents", "ça marche, niño" in w.html)
-    check("the time under the caption is in English by default", "working · since " in w.html)
+    check("the time under the caption is in English by default", 'class="meta">since ' in w.html)
     w.save_avatar({**w.avatar, "since": "desde"})
     w.hook("thinking")
     check("and in the operator's language when they have one", 'class="meta">desde ' in w.html and "since" not in w.html.split("</style>")[-1])

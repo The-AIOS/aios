@@ -675,7 +675,7 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
-**Hook V — the avatar, only on a computer where someone turned a face on.** `hooks/avatar/avatar-board.py` redraws the main session's card in the App as it thinks, works, waits or needs you. It isn't part of the setup: `hooks/avatar/avatar-setup.py on <session>` adds these four entries and `off` takes them out, the `avatar` skill runs both, and the installer keeps them only while this computer's choice (`~/.aios/avatar.json`) is on. Every other session stops at that file and the session's name. It always exits 0, prints nothing, and keeps neither your message nor what a tool was given.
+**Hook V — the avatar, only on a computer where someone turned a face on.** `hooks/avatar/avatar-board.py` redraws the primary session's card in the App as it thinks, works, waits or needs you. It isn't part of the setup: `hooks/avatar/avatar-setup.py on <session>` adds these four entries and `off` takes them out, the `avatar` skill runs both, and the installer keeps them only while this computer's choice (`~/.aios/avatar.json`) is on. Every other session stops there, unless you asked for the card to show your other sessions too. It always exits 0, prints nothing, and keeps neither your message nor what a tool was given.
 
 ```json
 {

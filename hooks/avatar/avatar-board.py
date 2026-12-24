@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The avatar's card: an animated portrait of this computer's main session in the AIOS App's sidebar.
+"""The avatar's card: an animated portrait of this computer's primary session in the AIOS App's sidebar.
 
   avatar-board.py hook <thinking|working|waiting|notify>   what Claude Code's hooks call
   avatar-board.py looks                            list the looks; * marks the current one
@@ -215,8 +215,7 @@ def figure(name: str, state: str, cls: str = "", lids_src: str = "", core=None, 
 
 def label(cfg: dict, state: str, cls: str = "", line: str = "", meta: str = "") -> str:
     # "since" in avatar.json is that word in the operator's language; the caption already names the mood.
-    at = time.strftime("%H:%M")
-    meta = meta or (f"{cfg['since']} {at}" if cfg["since"] else f"{state} · since {at}")
+    meta = meta or f"{cfg['since']} {time.strftime('%H:%M')}"
     return (f'<div class="{cls}"><div class="line">{html.escape(line or cfg["lines"][state])}</div>'
             f'<div class="meta">{html.escape(meta)}</div></div>')
 
@@ -293,7 +292,7 @@ def clean_config(name: str, acfg: dict, lcfg: dict) -> dict:
         "lines": {**DEFAULT_LINES, **files.clean_lines(lcfg.get("lines")), **files.clean_lines(acfg.get("lines"))},
         "accent": files.clean_accent(acfg.get("accent")) or files.clean_accent(lcfg.get("accent")),
         "core": files.clean_core(lcfg.get("core")),
-        "since": files.short_text(acfg.get("since"), 20),
+        "since": files.short_text(acfg.get("since"), 20) or "since",
         "ripple": acfg.get("ripple") is not False,
         "fleet": acfg.get("fleet") is True,
         "fleet_drop": files.short_text(acfg.get("fleet_drop"), 20),

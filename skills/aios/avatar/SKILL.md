@@ -1,21 +1,21 @@
 ---
 name: avatar
 description: >-
-  Give this computer's main session a face: an animated portrait on a card in the AIOS App's sidebar that
+  Give this computer's primary session a face: an animated portrait on a card in the AIOS App's sidebar that
   shows whether it is working, thinking, waiting, needs you, keeping watch over other sessions or resting.
   Use when the operator says "give my AIOS a face", "make my avatar", "I want to see you", clicks the App's
   "Give your AIOS a face", or asks to change a look, add another one, move the avatar to another computer,
-  turn it off or remove it. Walks them through three short questions, makes the six pictures and their
-  blinks with the image tool or as a drawing, checks them, and turns the card on with one approval. For the
-  main session only, never for workers. NOT for other sidebar cards (that is /aios:card and the boards
+  turn it off or remove it. Walks them through three short questions, makes the six pictures with the
+  image tool or as a drawing, adds their blinks, checks them, and turns the card on with one approval. For the
+  primary session only, never for workers. NOT for other sidebar cards (that is /aios:card and the boards
   skill) and NOT for a logo, a profile picture or a portrait of a real person.
 ---
 
-# Avatar: a face for your main session
+# Avatar: a face for your primary session
 
 The operator picks a character. From then on, a card in the App's sidebar shows it doing what the session is doing. They make three choices and one approval; everything else is yours. Speak their language and keep the machinery to yourself: they hear *"your card"* and *"the pictures"*, not hooks, frames or JSON.
 
-One computer shows one face, its main session's. The pictures live in the vault, in `vault/02 - assets/avatars/{name}/`, and `/aios:update` never touches them. Whether this computer shows them is kept on the computer.
+One computer shows one face, its primary session's. The pictures live in the vault, in `vault/02 - assets/avatars/{name}/`, and `/aios:update` never touches them. Whether this computer shows them is kept on the computer.
 
 **The tools.** Each one takes the session's name, the look's name and a mood, never a path, and says in words what is wrong:
 
@@ -30,7 +30,7 @@ On Windows, run the last two with the interpreter SETUP §10's probe picks (ofte
 
 ## 1. Before you ask anything
 
-1. **Whose face:** this computer's main session, from `USER.md` § Identity. `{name}` is its name. Several are listed, one per computer: it's you, if you are one of them. If you are another session, say so and offer to make it for the main one. **None is named yet:** the card goes under that name, so ask what they'd like to call their main session, add its row to that table on their yes, and say that the card moves with the session they open under that name. A name with anything but letters, digits and hyphens can't have a card: say it, and offer to rename the session first.
+1. **Whose face:** this computer's primary session, from `USER.md` § Identity. `{name}` is its name. Several are listed, one per computer: it's you, if you are one of them. If you are another session, say so and offer to make it for the primary one. **None is named yet:** the card goes under that name, so ask what they'd like to call their primary session, add its row to that table on their yes, and say that the card moves with the session they open under that name. A name with anything but letters, digits and hyphens can't have a card: say it, and offer to rename the session first.
 2. **Is there one already?** `avatar-setup.py status`, and look in the avatars folder. On → § 7. Off, with pictures in the vault → offer to use them here: *"You already have a face, from another computer. Shall I show it on this one too?"* A yes goes straight to § 6.
 3. **Where they'll see it:** the card shows only in the AIOS App. If they use only Glass or a terminal, say that first and let them decide.
 4. **The tools' packages:** `avatar-setup.py packages`, once. It downloads under 100 MB, so say so. If this session can't reach the internet, they run that line.
@@ -68,7 +68,7 @@ Each mood is its own pose. A second pose for the same mood is never used: swappe
 
 ### With the image tool (`nano-banana`)
 
-**Say this and wait for a yes, before the first call:** *"I'll make about ten pictures with Google's image tool, at about 4 US cents each, on your own key. The description of your character, and the picture you pick, go to Google. Shall I?"*
+**Say this and wait for a yes, before the first call:** *"I'll make about ten pictures with Google's image tool, at about 4 US cents each, on your own key. The description of your character, and the picture you pick, go to Google. Shall I?"* That price is for the tool's default model. If they chose another one, look up its price and say that instead; if you can't tell, say so.
 
 1. **Four candidates** for `waiting`, from the description alone, saved with `output_path` in `vault/02 - assets/avatars/{name}/candidates/`. Show them and ask which one. Redo them if none fits, and say what each new round costs.
 2. The one they pick becomes `looks/{look}/waiting.png`. Delete the other candidates.
@@ -99,7 +99,7 @@ Drawn looks skip this: their blinks are drawn.
 Write two small files:
 
 - `looks/{look}/look.json`: `{"descriptor": "the description", "accent": "#RRGGBB"}`. The accent colours the ring and the effects. For a character with a glowing emblem on its chest, `"core": {"waiting": [x, y], …}` makes it breathe (`avatar-locate.py core` finds it).
-- `avatar.json`, in `{name}/`: `{"title": "{Title}", "handle": "{name}", "look": "{look}", "lines": {"working": "…", "thinking": "…", "waiting": "…", "resting": "…", "needs-you": "…", "orchestrating": "…"}}`. The lines are theirs: their language, in the voice they chose, under 60 letters. If that isn't English, add `"since": "desde"` (that word in their language) for the time under the caption.
+- `avatar.json`, in `{name}/`: `{"title": "{Title}", "handle": "{name}", "look": "{look}", "lines": {"working": "…", "thinking": "…", "waiting": "…", "resting": "…", "needs-you": "…", "orchestrating": "…"}}`. The lines are theirs: their language, in the voice they chose, under 60 letters. If that isn't English, add `"since": "desde"` (that word in their language) for the time under the caption, which reads *since 22:48*.
 
 `avatar-check.py {name} {look} --jpgs --sheet` makes the card's copies. **It isn't finished until this says `ok`.** Then `avatar-board.py preview {look} waiting --name {name}` writes a page that moves as the card will. Show them the sheet and that page, and ask if this is them. Change what they ask for.
 
@@ -117,7 +117,7 @@ Commit the pictures with `aios-commit`, naming them.
 ## 7. Later
 
 - **Another look:** say how big the change is before making it. A new outfit is a new look, with all six moods, from the same `waiting.png`. A new character starts at § 2. `avatar-board.py look {look}` switches.
-- **"Show my other sessions too":** *"Their names will be on your card, and in any screenshot or shared screen. Do you still want that?"* On a yes, `"fleet": true` in `avatar.json`. Then the card keeps watch while others work, and passes on that one of them needs you. `"fleet_drop": "acme-"` leaves out a prefix all of them share.
+- **"Show my other sessions too":** *"Their names will be on your card, and in any screenshot or shared screen. Do you still want that?"* The words about other sessions are in English for now; say so if they use another language. On a yes, `"fleet": true` in `avatar.json`. Then the card keeps watch while others work, and passes on that one of them needs you. `"fleet_drop": "acme-"` leaves out a prefix all of them share.
 - **Another computer:** each one decides for itself. On that computer, § 1 finds the pictures already in the vault.
 - **Remove it:** *"I'll take the card off your sidebar and undo the settings. Your pictures stay in the vault, unless you want them deleted too."* `avatar-setup.py off`, with `--delete-pictures` only if they said so. It stays off after updates.
 

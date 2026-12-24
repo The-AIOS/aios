@@ -126,7 +126,7 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `watch-video` | `skills/aios/` | "Watch this video / listen to this recording and tell me…" — comprehension only; `/aios:ingest` is the filing path |
 | `suggest-agent` | `skills/aios/` | "Is there an agent for this?" — suggests the one agent that fits a request, in one fixed line, and opens it or wears it only on your yes |
 | `team-composer` | `skills/aios/` | "Staff this project" — one sentence becomes a team plan in the project note (charter, members, owners, one chief of staff who coordinates and does not build, a tier each), launched only on your yes |
-| `avatar` | `skills/aios/` | "Give my AIOS a face" — an animated portrait of your main session in the AIOS App's sidebar, made in three questions with the image tool or as a drawing, turned on and off with one yes |
+| `avatar` | `skills/aios/` | "Give my AIOS a face" — an animated portrait of your primary session in the AIOS App's sidebar, made in three questions with the image tool or as a drawing, turned on and off with one yes |
 | `boards` | `skills/aios/` | "Put this on my sidebar" — build, update or remove a static card in the AIOS App's sidebar (`~/.aios/boards/<name>/index.html`, App 0.15.0+) |
 | `systematic-debugging` | `skills/superpowers/` | "Help me debug this systematically" |
 | `test-driven-development` | `skills/superpowers/` | "Let's write tests first" |
