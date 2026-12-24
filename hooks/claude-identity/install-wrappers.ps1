@@ -217,6 +217,13 @@ function New-AiosHandoffDir {
     return $dir
 }
 
+# A value as a PowerShell single-quoted string, for the script spawn hands a new window. PowerShell
+# closes such a string at a straight quote and at the four curly ones, so each is doubled. A Windows
+# profile folder can hold one (C:\Users\O'Brien), and every path below starts there (#583).
+function _aios_Quote([string] $Value) {
+    return "'" + [regex]::Replace($Value, "['\u2018\u2019\u201A\u201B]", '$0$0') + "'"
+}
+
 function Invoke-ClaudeWithRespawn {
     param(
         [Parameter(Mandatory)] [string] $Name,
@@ -704,9 +711,9 @@ $inheritStmt
 $effortStmt
 $advisorStmt
 $addDirStmt
-`$env:CLAUDE_SPAWN_PREAMBLE = '$preambleFile'
-Set-Location '$($PWD.Path)'
-Invoke-ClaudeWithRespawn -Name '$Name' -BootstrapFile '$taskFile'
+`$env:CLAUDE_SPAWN_PREAMBLE = $(_aios_Quote $preambleFile)
+Set-Location $(_aios_Quote $PWD.Path)
+Invoke-ClaudeWithRespawn -Name $(_aios_Quote $Name) -BootstrapFile $(_aios_Quote $taskFile)
 "@
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($inner))
 
