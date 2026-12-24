@@ -1,0 +1,41 @@
+name: checks — one more try for a macOS job that got no runner
+
+# GitHub cancels a macOS job after 15 minutes with no runner free, and the pull request then reads as
+# failed although nothing ran (#575). When a checks run ends that way, this starts that one job again,
+# up to twice. A job that ran and failed is never touched.
+#
+# `workflow_run` runs this file and its script from the default branch, so a pull request cannot change
+# what it does, and it never checks out a pull request's code. Its one write permission is `actions`,
+# which starting a job again needs. tests/rerun-unstarted.test.sh guards all of this.
+
+on:
+  workflow_run:
+    # The name of validate.yml, letter for letter; the test compares the two.
+    workflows: ['checks — the run summary says what to fix']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    name: Start an unstarted macOS job again
+    if: >-
+      github.event.repository.fork != true && github.event.repository.private != true
+      && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const rerun = require('./.github/scripts/rerun-unstarted.js');
+            await rerun.run({ github, context, core });
