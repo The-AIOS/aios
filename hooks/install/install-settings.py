@@ -18,6 +18,8 @@ WHAT IT WIRES (SETUP §10 is the reference; tests/install-settings.test.sh keeps
                              the session sees it (#356)
   R  transcript retention -- keep session transcripts for 10 years instead of Claude Code's 30 days
      (set only when the file has no cleanupPeriodDays; an operator's own value is never changed)
+  V  the avatar           -- the App's card shows what your primary session is doing. Only on a computer
+     where someone turned a face on (~/.aios/avatar.json, written by hooks/avatar/avatar-setup.py)
 
 USAGE
   install-settings.py              show what would change (default: changes nothing)
@@ -28,6 +30,7 @@ USAGE
                                    AIOS hooks already in the global file are removed from it (backed up first),
                                    and R is left to the global file, because retention is machine-wide.
                                    Without --scope, USER.md's "Where AIOS runs" setting decides.
+  --avatar on|off                  only V: add its four hooks, or take them out, and touch nothing else
 
 Merge rules: a hook already present (matched by its script, however it is spelled) is left alone;
 an existing statusLine is kept (the summary says so, because hook B feeds the usage cache), except the
@@ -227,7 +230,22 @@ def home_link_problem(root):
     return "skip", "~/aios leads to %s, which holds no AIOS hooks" % there
 
 
-def plan(platform, root, venture_guard):
+AVATAR_MOODS = (("UserPromptSubmit", "thinking"), ("PreToolUse", "working"), ("Stop", "waiting"),
+                ("Notification", "notify"))
+
+
+def avatar_on():
+    """True when someone turned a face on, on THIS computer. The vault travels between computers and the
+    pictures in it stay after a face is removed, so neither says anything about this one."""
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".aios", "avatar.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(d, dict) and d.get("on") is True
+
+
+def plan(platform, root, venture_guard, avatar=False):
     """[(key, event, matcher, command, timeout, what it does)] in SETUP §10's exact command forms."""
     if platform == "windows":
         py = windows_python()
@@ -250,6 +268,8 @@ def plan(platform, root, venture_guard):
         ]
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", h("context/guard-venture-mount.py"), 10))
+        if avatar:
+            rows += [("V", ev, None, h("avatar/avatar-board.py") + " hook " + mood, 5) for ev, mood in AVATAR_MOODS]
         # One program per render (#292): context-monitor.py also writes the rate-limit cache.
         status = '%s "%s/hooks/claude-identity/context-monitor.py"' % (py, r)
     else:
@@ -270,6 +290,9 @@ def plan(platform, root, venture_guard):
         if venture_guard:
             rows.append(("C", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit",
                          "python3 ~/aios/hooks/context/guard-venture-mount.py", 10))
+        if avatar:
+            rows += [("V", ev, None, "python3 ~/aios/hooks/avatar/avatar-board.py hook " + mood, 5)
+                     for ev, mood in AVATAR_MOODS]
         status = "python3 $HOME/aios/hooks/claude-identity/context-monitor.py"
     rows = [(k, ev, mt, guard(cmd), to) for k, ev, mt, cmd, to in rows]
     return rows, guard(status)
@@ -289,6 +312,7 @@ WHAT = {
     "R": ("transcript retention: keep your session transcripts for 10 years. Claude Code deletes "
           "them after 30 days by default, silently, at every session start, so a long-running "
           "session you want to reopen or learn from is gone a month later"),
+    "V": "your avatar: its card in the App shows what your primary session is doing",
 }
 RETENTION_DAYS = 3650
 
@@ -328,8 +352,14 @@ def upgraded_status(cur, root, new_form):
     return None
 
 
+AVATAR_HOOK = re.compile(r"""hooks[/\\]avatar[/\\]avatar-board\.py["']?\s+hook\s+([a-z]+)""")
+
+
 def signature(cmd):
     """What identifies a hook regardless of how its interpreter or path is spelled."""
+    m = AVATAR_HOOK.search(cmd)
+    if m:
+        return "avatar-board.py hook " + m.group(1)
     for key in ("inject-datetime", "floor-at-start.py", "model-switch-log.py", "guard-venture-mount.py",
                 "bus_log.py", "provenance.py", "suggest-agent-hint.py", "redact-output.py"):
         if key in cmd:
@@ -420,12 +450,96 @@ def shape_problem(settings, events):
     return None
 
 
+def drop_hooks(settings, entries):
+    """Take `entries` (from aios_entries) out of `settings`, and every group, event and "hooks" key that
+    leaves empty, so a file ends as it was before they were added."""
+    drop = {id(hk) for _, _, hk in entries}
+    events = {event for event, _, _ in entries}
+    hooks = settings.get("hooks") or {}
+    for event in events:
+        kept = []
+        for group in hooks[event]:
+            if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                before = len(group["hooks"])
+                group["hooks"] = [hk for hk in group["hooks"] if id(hk) not in drop]
+                if before and not group["hooks"]:
+                    continue
+            kept.append(group)
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+    if events and not hooks:
+        del settings["hooks"]
+
+
+def load(path):
+    """(settings, problem in words). A missing or empty file is {}."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = f.read()
+        return (json.loads(raw) if raw.strip() else {}), None
+    except FileNotFoundError:
+        return {}, None
+    except ValueError as e:
+        return None, "is not valid JSON (%s)" % e
+    except OSError as e:
+        return None, "could not be read (%s)" % (e.strerror or e)
+
+
+def avatar_only(turn_on, apply, platform, paths):
+    """V alone: its hooks go into the first of `paths`, or come out of all of them. Same backup, merge
+    and read-back as the full run; nothing else in the file is looked at or changed."""
+    rows = [r for r in plan(platform, ROOT, False, True)[0] if r[0] == "V"]
+    wanted = {signature(cmd) for _, _, _, cmd, _ in rows}
+    todo = []
+    for path in paths[:1] if turn_on else paths:
+        real = os.path.realpath(path)
+        settings, problem = load(real)
+        problem = problem or shape_problem(settings, {ev for _, ev, _, _, _ in rows})
+        if problem:
+            print("%s: %s. Nothing was changed." % (path, problem))
+            return 1
+        if turn_on:
+            adds = [r for r in rows if not present(settings, r[1], r[3])]
+            for _, event, _, cmd, timeout in adds:
+                settings.setdefault("hooks", {}).setdefault(event, []).append(
+                    {"hooks": [{"type": "command", "command": cmd, "timeout": timeout}]})
+            n = len(adds)
+        else:
+            entries = aios_entries(settings, wanted)
+            drop_hooks(settings, entries)
+            n = len(entries)
+        if n:
+            print("Claude Code settings: %s\n  %s V  %s" % (path, "+ add   " if turn_on else "- remove", WHAT["V"]))
+            todo.append((path, real, settings))
+    if not todo:
+        print("The avatar's hooks are already %s. Nothing to change." % ("there" if turn_on else "gone"))
+        return 0
+    if not apply:
+        print("Nothing written yet. To make this change: %s --avatar %s --apply" % (
+            os.path.basename(sys.argv[0]), "on" if turn_on else "off"))
+        return 0
+    for path, real, settings in todo:
+        try:
+            backup = write_json(real, settings)
+        except OSError as e:
+            print("%s could not be written (%s). Nothing in it was changed." % (path, e.strerror or e))
+            return 1
+        if load(real)[0] != settings:
+            print("Written, but the read-back was different. Your previous file is at: %s" % (backup or "(none)"))
+            return 2
+        print("Done." + ((" Your previous file is saved as %s." % backup) if backup else ""))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="install-settings.py")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--platform", choices=["windows", "posix"])
     ap.add_argument("--settings")
     ap.add_argument("--scope", choices=["global", "project"])
+    ap.add_argument("--avatar", choices=["on", "off"])
     a = ap.parse_args()
     platform = a.platform or ("windows" if sys.platform == "win32" else "posix")
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
@@ -435,6 +549,9 @@ def main():
     # Absolute before anything else (a relative --settings used to fail after the backup existed),
     # and the link resolved: writing over a symlink would replace it with a plain file.
     path = os.path.abspath(os.path.expanduser(a.settings or default))
+    if a.avatar:
+        others = [] if a.settings else [global_path, os.path.join(ROOT, ".claude", "settings.json")]
+        return avatar_only(a.avatar == "on", a.apply, platform, [path] + [p for p in others if p != path])
     real = os.path.realpath(path)
     venture_guard = bool(glob.glob(os.path.join(ROOT, "vault", "00 - notes", "context", "ventures", "*", ".*-sync")))
 
@@ -452,7 +569,7 @@ def main():
     else:
         settings = {}
 
-    rows, status = plan(platform, ROOT, venture_guard)
+    rows, status = plan(platform, ROOT, venture_guard, avatar_on())
     problem = shape_problem(settings, {ev for _, ev, _, _, _ in rows})
     if problem:
         print("settings.json has %s, which this helper cannot merge into. Nothing was changed; fix that "
@@ -464,7 +581,7 @@ def main():
     # Existing AIOS hooks registered before the guard (a bare `python3 .../hooks/X.py`): wrapped in
     # place, keeping the operator's own interpreter and path, so an update fixes installs it did not write.
     # Every hook AIOS can register, the venture guard included, even when this vault does not plan it.
-    wanted = {signature(cmd): key for key, _, _, cmd, _ in plan(platform, ROOT, True)[0]}
+    wanted = {signature(cmd): key for key, _, _, cmd, _ in plan(platform, ROOT, True, True)[0]}
     upgrades, moves = [], []
     for event, groups in (settings.get("hooks") or {}).items():
         for group in groups if isinstance(groups, list) else []:
@@ -677,25 +794,7 @@ def main():
     # Only once the AIOS folder's own file is in place and verified: removing first could leave a
     # session with neither.
     if g_drop or g_status:
-        drop = {id(hk) for _, _, hk in g_drop}
-        hooks_g = g_settings.get("hooks") or {}
-        for event in list(hooks_g):
-            groups = hooks_g[event]
-            if not isinstance(groups, list):
-                continue
-            kept = []
-            for group in groups:
-                if isinstance(group, dict) and isinstance(group.get("hooks"), list):
-                    group["hooks"] = [hk for hk in group["hooks"] if id(hk) not in drop]
-                    if not group["hooks"]:
-                        continue
-                kept.append(group)
-            if kept:
-                hooks_g[event] = kept
-            else:
-                del hooks_g[event]
-        if "hooks" in g_settings and not hooks_g:
-            del g_settings["hooks"]
+        drop_hooks(g_settings, g_drop)
         if g_status:
             del g_settings["statusLine"]
         try:

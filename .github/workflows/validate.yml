@@ -300,8 +300,8 @@ jobs:
           # (top-level files are checked by tests/hooks-layout.test.sh; only subfolders here)
           for name in $(tracked_dirs hooks); do
             case "$name" in
-              claude-identity|git|custom|context|vault|pipeline|agents|media|security|install) ;;
-              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, security, install)' ;;
+              claude-identity|git|custom|context|vault|pipeline|agents|media|avatar|security|install) ;;
+              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, avatar, security, install)' ;;
             esac
           done
 
@@ -2253,6 +2253,9 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: the avatar's card, its on and off, and its drawing tools
+        run: bash tests/avatar.test.sh
+
       - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
         # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
         run: bash tests/install-scope.test.sh
@@ -2583,6 +2586,9 @@ jobs:
         run: /bin/bash tests/lock-claim-exclusive.test.sh
       - name: note-append --create-if-missing under bash 3.2
         run: /bin/bash tests/note-append-create-if-missing.test.sh
+      - name: the avatar's card, and its on and off, under bash 3.2
+        run: /bin/bash tests/avatar.test.sh card setup
+
       - name: routine health under bash 3.2
         run: /bin/bash tests/aios-health.test.sh
       - name: whoami under bash 3.2
@@ -2734,6 +2740,13 @@ jobs:
       - name: liveness checks never end the process they check, on real Windows (#303)
         shell: bash
         run: bash tests/pid-liveness.test.sh
+
+      - name: Install uv (the avatar's drawing tools run through it)
+        uses: astral-sh/setup-uv@v5
+
+      - name: the avatar's card, its on and off, and its drawing tools, on real Windows
+        shell: bash
+        run: bash tests/avatar.test.sh
 
       - name: the one-program status line writes the usage cache on real Windows (#292)
         shell: bash
