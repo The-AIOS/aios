@@ -28,7 +28,7 @@ Usage:
                                                       would close and its own hash
   team-plan.py close  <project-note.md>               names the crew it would close; writes nothing
   team-plan.py close  <project-note.md> --approved    one `kill` request per crew member that is running and
-                                                      not working; a standing member is never closed
+                                                      idle; any other state, and a standing member, stays
 `launch` and `close` without `--approved` refuse: the flag is the operator's yes, passed by the skill only
 after they gave it. Each has its own hash, so a yes to one is never a yes to the other.
 `check`, `launch` and `close` end with the fixed line a surface draws as a card (the patterns are in the
@@ -116,7 +116,10 @@ def parse(note):
     return (charter.group(1).strip() if charter else ""), rows, head
 
 
-LINE_NAME = re.compile(r"^[^\u00b7\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+$")
+LINE_NAME = re.compile(r"[^\u00b7\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+")
+
+
+BAD_NAME = "the note's file name holds a `·` or an invisible character, so the lines that name the team could not be read"
 
 
 def group_of(note):
@@ -150,8 +153,8 @@ def check(note, warnings=None):
     if rows is None:
         return ["the note has no `## Team` section"]
     errs = []
-    if not LINE_NAME.match(group_of(note)):
-        errs.append("the note's file name holds a `·` or an invisible character, so the lines that name the team could not be read")
+    if not LINE_NAME.fullmatch(group_of(note)):
+        errs.append(BAD_NAME)
     missing = [c for c in COLUMNS if c not in head]
     if missing:
         return ["the Team table lacks column(s): %s" % ", ".join(missing)]
@@ -220,7 +223,7 @@ def _pid_alive(pid):
 
 
 def running():
-    """{session name: [status, ...]} from Claude Code's registry, which lists running sessions only. A
+    """{session name: [(status, session id), ...]} from Claude Code's registry, which lists running sessions only. A
     file whose process is gone is left out; two entries under one name mean the name says nothing."""
     out = {}
     base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
@@ -228,10 +231,21 @@ def running():
         try:
             d = json.load(open(f, encoding="utf-8"))
             if isinstance(d.get("name"), str) and _pid_alive(int(d.get("pid"))):
-                out.setdefault(d["name"], []).append(str(d.get("status") or ""))
+                out.setdefault(d["name"], []).append((str(d.get("status") or ""), str(d.get("sessionId") or "")))
         except (ValueError, TypeError, OSError, AttributeError):
             continue
     return out
+
+
+def app_checks_first():
+    """True when the App is running and says it can check a kill right before doing it (`expect`). Others
+    ignore that field, so it is sent only then, and only to the App."""
+    d = os.environ.get("AIOS_SURFACES_DIR") or os.path.join(os.path.expanduser("~"), ".aios", "surfaces")
+    try:
+        app = json.load(open(os.path.join(d, "app.json"), encoding="utf-8"))
+        return "kill-expect" in (app.get("capabilities") or []) and bool(_pid_alive(int(app.get("pid"))))
+    except (ValueError, TypeError, OSError, AttributeError):
+        return False
 
 
 def surface_alive():
@@ -264,6 +278,21 @@ def close_hash(note, crew):
     return hashlib.sha256("\n".join(["close", group_of(note)] + list(crew)).encode("utf-8")).hexdigest()[:12]
 
 
+# Why a crew member is left as it is. Only `idle` is done: a state this list doesn't know stays open too.
+STATES = {"busy": "still working", "waiting": "waiting for an answer", "shell": "a command is still running",
+          "": "its state isn't known"}
+
+
+def why_not(found):
+    """'' when this member may be closed, else the reason it stays. `found`: its entries in running()."""
+    if not found:
+        return "not running"
+    if len(found) > 1:
+        return "two running sessions share this name"
+    status = found[0][0]
+    return "" if status == "idle" else STATES.get(status, "its state is %s, not idle" % ascii(status[:40]))
+
+
 def close(note, approved):
     """(refusals, closed sessions, notes to print, spawn-kill lines when no surface is running)."""
     if not os.path.isfile(note):
@@ -271,6 +300,12 @@ def close(note, approved):
     _c, rows, _h = parse(note)
     if not rows:
         return ["the note has no `## Team` section with members"], [], [], []
+    if not LINE_NAME.fullmatch(group_of(note)):
+        return [BAD_NAME], [], [], []
+    names = [r["session"] for r in rows]
+    twice = sorted({s for s in names if names.count(s) > 1})
+    if twice:
+        return ["listed twice in the table, so it isn't clear who may be closed: %s" % ", ".join(repr(s) for s in twice)], [], [], []
     crew = crew_of(rows)
     bad = [s for s in crew if not SESSION.match(s)]
     if bad:
@@ -278,8 +313,7 @@ def close(note, approved):
     if not crew:
         return ["this team has no crew member; a standing member stays, and only the operator closes it"], [], [], []
     now, live = close_hash(note, crew), running()
-    state = lambda s: ("not running" if s not in live else "two running sessions share this name" if len(live[s]) > 1
-                       else "still working" if live[s][0] == "busy" else "")
+    state = lambda s: why_not(live.get(s))
     if approved is None:
         lines = ["%s%s" % (s, " (%s: it would be left as it is)" % state(s) if state(s) else "") for s in crew]
         lines += ["%s (standing: it stays)" % r["session"] for r in rows if r["session"] not in crew]
@@ -292,10 +326,13 @@ def close(note, approved):
         return [], [], notes, ["spawn-kill %s" % s for s in todo]
     inbox = inbox_dir()
     os.makedirs(inbox, exist_ok=True)
-    closed = []
+    closed, checks = [], app_checks_first()
     for s in todo:
+        req = {"action": "kill", "name": s}
+        if checks and live[s][0][1]:        # the App looks again right before closing, and leaves it if this changed
+            req.update({"surface": "app", "expect": {"sessionId": live[s][0][1], "status": "idle"}})
         try:
-            write_request(os.path.join(inbox, s + "-close.json"), {"action": "kill", "name": s})
+            write_request(os.path.join(inbox, s + "-close.json"), req)
             closed.append(s)
         except FileExistsError:
             notes.append("%s: a request to close it is already waiting" % s)

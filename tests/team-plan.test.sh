@@ -167,7 +167,7 @@ out=$(python3 "$H" check "$T/a.md" --json); rc=$?
 [ "$rc" = 1 ] && printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and "wizard" in d["refused"][0] and "plan" not in d' \
   && ok "check --json: a refused plan says why, has no hash, exit 1" || no "check --json on a refused plan (rc=$rc): $out"
 
-# close: its own yes, the crew only, and only a session that is running and not working.
+# close: its own yes, the crew only, and only a session that is running and idle.
 export CLAUDE_CONFIG_DIR="$T/claude"; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
 sess(){ printf '{"pid": %s, "name": "%s", "status": "%s"}' "${3:-$SP}" "$1" "$2" > "$CLAUDE_CONFIG_DIR/sessions/$1${4:-}.json"; }
 plan crew.md "$CHIEF" "$RES" '| research | bakery-prices | market-researcher | scale | crew | | bakery-lead | Find flour prices. |'
@@ -193,7 +193,45 @@ out=$(python3 "$H" close "$T/crew.md" --approved "$C"); [ $? = 0 ] && [ "$(ls "$
 rm -f "$T/inbox"/*; sess bakery-market idle "$SP" -b; sess bakery-prices idle 999999
 out=$(python3 "$H" close "$T/crew.md" --approved "$C"); [ $? = 0 ] && none && printf '%s' "$out" | grep -q 'two running sessions share this name' && printf '%s' "$out" | grep -q 'bakery-prices: not running' \
   && ok "a name two sessions share, and a session that is gone, are left alone" || no "close acted on an ambiguous or dead session: $out"
-rm -f "$CLAUDE_CONFIG_DIR/sessions/bakery-market-b.json" "$T/surfaces"/*
+rm -f "$CLAUDE_CONFIG_DIR/sessions/bakery-market-b.json"
+# Only `idle` is done. Everything else stays, the preview and the close say which, and a state nobody listed stays too.
+sess bakery-prices busy
+stays(){ local st="$1" why="$2" pre out rc; rm -f "$T/inbox"/*
+  if [ "$st" = NONE ]; then printf '{"pid": %s, "name": "bakery-market"}' "$SP" > "$CLAUDE_CONFIG_DIR/sessions/bakery-market.json"; else sess bakery-market "$st"; fi
+  pre=$(python3 "$H" close "$T/crew.md"); out=$(python3 "$H" close "$T/crew.md" --approved "$C"); rc=$?
+  [ "$rc" = 0 ] && none && printf '%s' "$pre" | grep -qF "bakery-market ($why: it would be left as it is)" && printf '%s' "$out" | grep -qF "bakery-market: $why, left as it is" && printf '%s' "$out" | L none \
+    && ok "close leaves a member whose status is '$st' and says why" || no "status '$st' (rc=$rc): $pre / $out / $(ls "$T/inbox")"; }
+stays waiting "waiting for an answer"; stays shell "a command is still running"; stays "" "its state isn't known"
+stays NONE "its state isn't known"; stays compacting "its state is 'compacting', not idle"
+# A name listed twice says nothing about who may close; and a note whose name would break the lines closes nobody.
+plan twice.md "$CHIEF" "$RES" "$(printf '%s' "$RES" | sed 's/| crew |/| standing |/')"
+sess bakery-market idle; rm -f "$T/inbox"/*
+TW=$(python3 - "$H" "$T/twice.md" <<'PY'
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("tp", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+print(m.close_hash(sys.argv[2], m.crew_of(m.parse(sys.argv[2])[1])))
+PY
+)
+out=$(python3 "$H" close "$T/twice.md" --approved "$TW"); [ $? = 1 ] && none && printf '%s' "$out" | grep -q "listed twice in the table.*bakery-market" \
+  && ok "a session listed as standing and as crew is never closed" || no "a session listed twice was closed: $out"
+cp "$T/crew.md" "$T/a·c.md"; out=$(python3 "$H" close "$T/a·c.md" --approved x); [ $? = 1 ] && none && printf '%s' "$out" | grep -q 'file name holds' \
+  && ok "close refuses a note whose name would break its line" || no "close took a bad note name: $out"
+python3 - "$H" <<'PY' && ok "a line break at the very end of a team's name is refused too" || no "a trailing line break passes as a team's name"
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("tp", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+sys.exit(0 if m.LINE_NAME.fullmatch("bakery") and not m.LINE_NAME.fullmatch("bakery\n") else 1)
+PY
+# The App can look again right before closing. It is told what was seen only when it says it can check, and is running.
+printf '{"pid": %s, "name": "bakery-market", "status": "idle", "sessionId": "11111111-2222-3333-4444-555555555555"}' "$SP" > "$CLAUDE_CONFIG_DIR/sessions/bakery-market.json"
+req(){ rm -f "$T/inbox"/*; python3 "$H" close "$T/crew.md" --approved "$C" > /dev/null; python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))' "$T/inbox/bakery-market-close.json"; }
+PLAIN='{"action": "kill", "name": "bakery-market"}'
+printf '{"pid": %s, "capabilities": ["kill-expect"]}' "$SP" > "$T/surfaces/app.json"; out=$(req)
+[ "$out" = '{"action": "kill", "expect": {"sessionId": "11111111-2222-3333-4444-555555555555", "status": "idle"}, "name": "bakery-market", "surface": "app"}' ] \
+  && ok "an App that can check is told what was seen, and only it is asked" || no "the conditional close is wrong: $out"
+printf '{"pid": %s}' "$SP" > "$T/surfaces/app.json"; out=$(req); [ "$out" = "$PLAIN" ] && ok "an App that can't check gets the plain request" || no "a condition went to an App that ignores it: $out"
+printf '{"pid": 999999, "capabilities": ["kill-expect"]}' > "$T/surfaces/app.json"; printf '{"pid": %s}' "$SP" > "$T/surfaces/glass.json"; out=$(req)
+[ "$out" = "$PLAIN" ] && ok "a closed App's file doesn't count: the surface that is running gets the plain request" || no "addressed to an App that isn't running: $out"
+rm -f "$T/inbox"/* "$T/surfaces"/*
 out=$(python3 "$H" close "$T/crew.md" --approved "$C"); [ $? = 0 ] && none && printf '%s' "$out" | grep -qx '  spawn-kill bakery-market' && printf '%s' "$out" | L none \
   && ok "no live surface: one spawn-kill line to paste, nothing written, no closed line" || no "close without a surface: $out"
 kill "$SP" 2>/dev/null
