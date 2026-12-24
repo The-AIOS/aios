@@ -52,7 +52,7 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 - **Web searches and page fetches** go to the search and web services a session calls. **Optional other models** (the text bridge in `hooks/pipeline/openrouter.py`) receive only the text sent to them, and only if you set them up.
 - **Any tool that can send can be told to send.** A session that can email, post or run `curl` can carry what it read anywhere, if something it read instructs it to. See prompt injection, below.
 - **The weekly count, if you turn it on.** The AIOS App, from version 0.21.0, can send one ping a week that says an install ran. It is off until you turn it on, and you can change it anytime in the App's Settings. The [privacy policy](https://www.the-aios.com/privacy) lists what it sends. The framework on its own has no count.
-- **What stays with you:** the framework has no server of its own and sends us nothing, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
+- **What stays with you:** the framework has no server of its own and no telemetry, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
 
 To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your terminal commands run sandboxed, run `/sandbox` in Claude Code.
 
