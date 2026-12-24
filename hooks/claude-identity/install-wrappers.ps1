@@ -693,7 +693,7 @@ function spawn {
     $shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
     # Inject the model into the new shell's env before it launches (mirrors the
     # in-process path). Empty when no --tier override -> frontier default.
-    $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = '$spawnModel'" } else { '' }
+    $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = $(_aios_Quote $spawnModel)" } else { '' }
     $inheritStmt = if ($InheritModel) { "`$env:CLAUDE_INHERIT_MODEL = '1'" } else { "`$env:CLAUDE_INHERIT_MODEL = `$null" }
     $effortStmt = if ($Effort) { "`$env:CLAUDE_EFFORT = '$Effort'" } else { '' }
     $advisorStmt = if ($spawnAdvisor) { "`$env:CLAUDE_ADVISOR_MODEL = '$spawnAdvisor'" } else { '' }
@@ -818,7 +818,7 @@ function spawn-kill {
         $parent.CommandLine -match '-EncodedCommand\s+(\S+)') {
         try {
             $inner = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
-            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name '$Name' ")) { $loop = $parent }
+            if ($inner.Contains("Invoke-ClaudeWithRespawn -Name $(_aios_Quote $Name) ")) { $loop = $parent }
         } catch { $loop = $null }
     }
     # Before each stop: is the same process still at that pid? (#445, as the bash wrapper re-checks.)

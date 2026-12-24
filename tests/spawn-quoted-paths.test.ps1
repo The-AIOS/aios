@@ -39,7 +39,7 @@ $script:Started = $null
 function Start-Process { $script:Started = $args }
 
 # What spawn would run in the new window, from a folder named $Leaf that is also %TEMP%.
-function Get-SpawnScript([string]$Leaf) {
+function Get-SpawnScript([string]$Leaf, [string]$Worker = 'quote-check', [hashtable]$Extra = @{}) {
     $dir = Join-Path $T $Leaf
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $prev = @{ T = $env:TEMP; C = $env:CLAUDECODE; G = $env:AIOS_GLASS_TERM }
@@ -47,7 +47,7 @@ function Get-SpawnScript([string]$Leaf) {
     Push-Location -LiteralPath $dir
     try {
         $env:TEMP = $dir; $env:CLAUDECODE = '1'; $env:AIOS_GLASS_TERM = $null
-        spawn quote-check 'say hello' | Out-Null
+        spawn $Worker 'say hello' @Extra | Out-Null
     } finally {
         Pop-Location
         $env:TEMP = $prev.T; $env:CLAUDECODE = $prev.C; $env:AIOS_GLASS_TERM = $prev.G
@@ -83,6 +83,19 @@ foreach ($k in $cases.Keys) {
     elseif (Test-Paths $s) { Ok "$k`: the script parses, and the folder, the task and the preamble are the real paths" }
     else { No "$k`: the script is wrong`n$($s.Text)" }
 }
+
+Write-Host "-- a quote in the model or in the worker's name --"
+$s = Get-SpawnScript 'plain' "it's-me" @{ Model = "a'b" }
+$r = if ($s) { Read-Script $s.Text } else { $null }
+if ($r -and $r.Errors -eq 0 -and ($r.Strings -ccontains "a'b") -and ($r.Strings -ccontains "it's-me")) { Ok 'the script parses, and holds the model and the name as given' }
+else { No "the model or the name broke the script`n$($s.Text)" }
+# spawn-kill finds a worker's window by a text it looks for in that script. The text is taken from the
+# function itself, and filled in as it would be for this name.
+$m = [regex]::Match((Get-Command spawn-kill).Definition, '\$inner\.Contains\("(.+?)"\)')
+$Name = "it's-me"
+$needle = if ($m.Success) { $ExecutionContext.InvokeCommand.ExpandString($m.Groups[1].Value) } else { $null }
+if ($needle -and $s -and $s.Text.Contains($needle)) { Ok 'spawn-kill recognises the window of a worker with a quote in its name' }
+else { No "spawn-kill looks for a text the script does not hold: $needle" }
 
 Write-Host "-- control: without the doubling, the same spawn is broken --"
 function _aios_Quote([string] $Value) { return "'" + $Value + "'" }
