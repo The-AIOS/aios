@@ -741,7 +741,7 @@ If either hook silently failed: re-read the settings.json and confirm the `hooks
 
 **During setup, ask the operator one question:**
 
-> *"Do you use (or plan to use) more than one Anthropic account to manage the 5h/7d rate limits? (yes / no — single account)"*
+> *"Do you have more than one Claude account of your own? (yes / no, one account)"*
 
 - **If no** → skip the rest of §11 entirely. The spawn wrapper (§9) + universal hooks (§10) still work — they're not multi-account-dependent.
 
