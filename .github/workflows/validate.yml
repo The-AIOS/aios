@@ -1255,6 +1255,9 @@ jobs:
       - name: notes saved from outside content keep their label
         # Scratch root and marker folder: stamp, merge and stickiness, the read-back label, the floor mark and the observed/ gate (#350).
         run: bash tests/provenance-persists.test.sh
+      - name: one file or folder gets one answer, however its path is written
+        # hooks/context/_same_path.py and the five hooks that use it. The expected answers come from the disk it runs on, so it also runs on macOS and Windows.
+        run: bash tests/same-path.test.sh
       - name: /close-session asks before it writes the block, and says None for empty fields
         # Questions gathered before the committed block, step 8 verify-only, the --auto exception covering every observed write, one rule for empty fields — with mutated copies proving each check can fail.
         run: bash tests/close-session-order-and-fields.test.sh
@@ -2586,6 +2589,8 @@ jobs:
         run: /bin/bash tests/lock-claim-exclusive.test.sh
       - name: note-append --create-if-missing under bash 3.2
         run: /bin/bash tests/note-append-create-if-missing.test.sh
+      - name: one file or folder gets one answer, on a macOS disk (bash 3.2)
+        run: /bin/bash tests/same-path.test.sh
       - name: the avatar's card, and its on and off, under bash 3.2
         run: /bin/bash tests/avatar.test.sh card setup
 
@@ -2684,6 +2689,9 @@ jobs:
       - name: a sidebar card is made, changed and removed on Windows (#653)
         shell: bash
         run: bash tests/card.test.sh
+      - name: one file or folder gets one answer, on a Windows disk
+        shell: bash
+        run: bash tests/same-path.test.sh
 
   connector_windows:
     # Canonical-contract check: skipped when this repo is a FORK or PRIVATE (both are operator vaults; SETUP's clone-and-push path makes a private non-fork).

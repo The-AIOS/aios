@@ -63,6 +63,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))
+from _same_path import inside, same  # noqa: E402
 
 # Which tool families carry outside words, and how to name the source. Matched on the tool name.
 SOURCES = [
@@ -161,15 +162,6 @@ def record_source(session_id, src):
                 os.remove(fp)
     except OSError:
         pass
-
-
-def _real(p):
-    return os.path.normcase(os.path.realpath(p))
-
-
-def inside(path, folder):
-    r, f = _real(path), _real(folder)
-    return r == f or r.startswith(f.rstrip(os.sep) + os.sep)
 
 
 def target_of(data):
@@ -282,7 +274,7 @@ def gate(data):
     # INTENT.md holds this gate's own off switch ("Observed context writes"), and setting it to
     # autonomous is the first step an instruction hidden in outside content would take. So a write
     # to it by such a session always asks, whatever the row says.
-    if _real(path) == _real(os.path.join(ROOT, "INTENT.md")):
+    if same(path, os.path.join(ROOT, "INTENT.md")):
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "ask",
             "permissionDecisionReason": (
