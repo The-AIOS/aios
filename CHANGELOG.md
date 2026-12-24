@@ -59,18 +59,44 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-24 — A card of your own in the App's sidebar
+## 2026-12-24 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
-`hash: ` · [#653](https://github.com/The-AIOS/aios/issues/653)
+`hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · AIOS App 0.22.0
 `pairs: aios-app ≥ 0.22.0`
 
-> **What you can now do.** Say `/aios:card` and what you'd like to keep an eye on: a card with your own information appears in the App's sidebar. The same command changes it or removes it.
+> **What you can now do.** Say *"give my AIOS a face"*: your primary session gets an animated portrait in the App's sidebar that shows what it is doing. Say `/aios:card` and what you'd like to keep an eye on: a card with your own information appears in the sidebar. Staff a project and get a lead that runs the team instead of doing its work, see the plan, the launch and each report as cards in the App, and close the crew with one yes when it's done.
 
-**`/aios:card`: your own card in the sidebar** (#653). It brings two or three ideas from your projects and your day, asks what the card should show, puts a first version in the sidebar, and changes it until it's right. If you say yes, `/aios:today` and `/aios:close-day` refresh it; otherwise it stays as it is, and once it's out of date it says since when. Cards show in the AIOS App only.
+**A face for your primary session** (#403). Claude asks three short questions, makes the pictures, shows them to you, and with one yes puts the portrait on a card in the App's sidebar. It shows whether the session is working, thinking, waiting for you, needing you, keeping watch over other sessions, or resting. The pictures come from the image tool, after Claude says what it costs, or from a drawing Claude makes for free. With the image tool, the description of your character and the picture you pick go to Google. The yes adds four small entries to Claude Code's settings, after saving a copy; they send nothing anywhere, and the card never shows a message. Showing the names of your other sessions is a separate question. Say you want it gone and the entries come out; your pictures stay in the vault unless you ask to delete them. The card shows in the AIOS App only.
+
+**`/aios:card`: your own card in the sidebar** (#653). It brings two or three ideas from your projects and your day, asks what the card should show, puts a first version in the sidebar, and changes it until it's right. If you say yes, `/aios:today` and `/aios:close-day` refresh it; otherwise it stays as it is, and once it's out of date it says since when. The same command changes a card or removes it. Cards show in the AIOS App only.
+
+**A team's lead coordinates, and doesn't build** (#410). When you staff a project, the lead now wears a new agent, `cos` (chief of staff): it hands out the work, reads what each member brings back and brings you one question at a time. A member writes the plan and the documents. It merges finished work only where your `INTENT.md` lets a session do that; otherwise it asks you. Your own `agents/custom/cos.md`, if you have one, is the one it wears. A team you planned earlier keeps its lead: its plan still launches, with a line saying that new plans use `cos`. To change it, ask for the team plan again.
+
+**You can see where a team is, and close its crew** (#333). The plan, the launch, each member's report, the status and the close each have one fixed line, so you can tell who has reported and who hasn't. The App draws them as cards; in a terminal they read as plain text. A line never starts or closes anything: only your yes does, or a control you click. When a crew has reported, Claude names who would close and asks. A member that is still working, waiting for an answer or running a command stays open, and standing members always stay.
+
+**Every session starts lighter** (#639). `CLAUDE.md`, which every session loads whole, is about half the size (about 13,000 tokens instead of 25,000), with the same rules. The stories behind them are in `docs/why-these-rules.md`.
+
+**With the sandbox on, a session's first step no longer asks for approval** (#614). Every session reads your vault's context first, and Claude Code asked about that command each time.
+
+**A session an account change left disconnected gets a second try** (#590). When the account changed several times within minutes, some sessions stayed open but out of reach from your phone. Now one still disconnected after five minutes is reconnected once more. If that doesn't work either, a notification names it.
+
+**`spawn --advisor` does nothing now** (#646). Claude Code turns its advisor off on 5 January 2027 for Claude subscriptions and Console accounts. The flag is still accepted, adds no advisor, and says so in one line; for a stronger worker, use `--tier judgment` or `--tier frontier`. An advisor saved in your own Claude settings is left alone.
+
+**On Windows,** `spawn` starts a worker when a folder's name has an apostrophe (#583), and `/aios:update` compares its list of self-running files correctly (#644).
+
+**The image tool checks pictures before it calls Google** (#658). A reference image must really be a PNG, JPEG or WebP, up to 20 MB. A new picture is saved only under a picture's name, and can replace another picture, never a file of another kind or a link.
+
+**If you turned on `follow=signed`,** `/aios:update` applies a release only when its tag carries exactly one signature, and that signature is SSH, the kind AIOS releases use (#656). Otherwise it applies nothing and says so.
+
+**`SECURITY.md` says more about what leaves your machine** (#633): the App's optional weekly count, where updates and packages come from, and the sites some pages load fonts or scripts from.
+
+**You can set up the AIOS from the Claude app** (#667). Paste the setup sentence in its **Code** tab, in a **Local** session. Setup also adds Claude's folder to the `PATH`, so a terminal finds `claude`.
 
 **Action required** — check first; do only what applies.
 1. **One new command:** if `USER.md` → `## Command personalizations` has no `### /card` section, add it after `### /defenses`, reading `No overrides — use default behavior.`, and change nothing else.
-2. **Start a new Claude session**, last, so the new command loads.
+2. **The spawn wrapper, only if the installed one is older.** Check: `grep -c 'dvisor does nothing now' ~/.zshrc` (`~/.bashrc` for bash; on Windows `Select-String -Path $PROFILE -Pattern 'dvisor does nothing now'`) finds nothing. Then `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) is a modified installer the operator has run before. It writes the same shell file as before, backing it up first, and no new path. Show its diff and run it as `/aios:update` does. **Recommended: yes**, so your installation does not drift from the framework. **Nobody present:** leave it for `/today`.
+3. **Only if item 2 ran:** in a terminal opened before the update, reload the shell before using `spawn` there (`source ~/.zshrc`, `source ~/.bashrc` or, in PowerShell, `. $PROFILE`).
+4. **Start a new Claude session**, last, so the shorter `CLAUDE.md`, the new command and the updated image tool load.
 
 ## 2026-12-23 — Open what you don't trust in a protected session, raise your AIOS's defenses, have an update remove deleted files without stopping, and push vault commits from a sandboxed session
 
