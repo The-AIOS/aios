@@ -68,9 +68,9 @@ Say `spawn {name}` to launch a named tab dedicated to that role, or `/agent {nam
 | `company-analyst` | Acquired-style deep dives — history, strategy, moat | strategy |
 | `compliance-checker` | Review documents against legal/regulatory requirements | finance-legal |
 | `consultant` | Strategic advisory, frameworks, recommendations | strategy |
-| `cos` | Chief of staff of a team: coordinates, briefs each worker, gives turns, reads the evidence, talks to you. Does not build | strategy |
 | `content-scheduler` | Plan and queue content calendar from vault insights | communication |
 | `content-writer` | Draft posts for LinkedIn, X, Substack in your voice | communication |
+| `cos` | A team's chief of staff: hands out the work, decides what runs when, checks what each member brings back and talks to you. Doesn't build | strategy |
 | `crm-updater` | Sync deal updates into the pipeline USER.md names | sales |
 | `financial-modeler` | Co-build a bottom-up financial model from an interview (Google Sheet or Excel), test-drive it, run the monthly update | finance-legal |
 | `kdp-publisher` | Take a finished book to live Amazon KDP listings: pre-flight the files, fill the answer sheet, name the irreversible decisions; a dry run uploads nothing | communication |

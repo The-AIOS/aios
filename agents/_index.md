@@ -102,7 +102,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | [[company-analyst]] | Acquired-style deep dives — history, strategy, moat, playbook | company analysis, acquired, deep dive, moat, 7 powers | on-demand |
 | [[protocol-steward]] | Governance + open-source + licensing + trademark for an open protocol/standard — lead technically without being perceived as owner (avoid vendor-capture) | governance, open-source, license, Apache, MIT, consortium, foundation, steering committee, trademark, vendor-capture, protocol, standard, CLA | on-demand |
 | [[okr-coach]] | Quarterly objectives inside the rituals — drafts ≤3 objectives with instrument-named KRs citing keys/project notes into one zero-checkbox quarter note, presented as a draft; scores it once on the quarter's last Friday | OKR, objectives, key results, quarter, quarterly plan, score the quarter, quarterly review, objetivos del trimestre | quarterly (first week: set · last Friday: score) |
-| [[cos]] | Chief of staff of a team: decides what enters and when, writes each worker's brief, gives turns, reads the evidence, keeps the team log, talks to the operator. Does not build | chief of staff, cos, team lead, coordinate the team, run the team, coordinator, hand out the work | standing (while the team runs) |
+| [[cos]] | A team's chief of staff: decides what work starts and in what order, writes each member's brief, says when heavy work can run, checks the results, keeps the team log and talks to the operator. Doesn't build | chief of staff, cos, team lead, coordinate the team, run the team, coordinator, hand out the work | standing (while the team runs) |
 
 ### aios/finance-legal/ — Accounting, legal, invoicing, compliance
 

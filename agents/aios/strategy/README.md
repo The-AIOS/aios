@@ -11,7 +11,7 @@ Install this bundle if you do market research, give strategic advisory, or want 
 | [[market-researcher]] | Deep 11-section McKinsey-style market intelligence — TAM, competitive landscape, market sizing, segmentation, regulatory environment, future outlook |
 | [[consultant]] | Strategic advisory using established frameworks — Porter's five forces, jobs-to-be-done, growth strategy, Wardley mapping. Bring questions; get frameworks |
 | [[company-analyst]] | Acquired.fm-style deep dives — history, strategy, moat (7 Powers), playbook grade, lessons. For competitive intelligence or due diligence |
-| [[cos]] | Chief of staff of a team — coordinates, writes each worker's brief, gives turns, reads the evidence, keeps the team log, talks to the operator. Does not build. The hat the `team-composer` skill gives every team's lead |
+| [[cos]] | A team's chief of staff — hands out the work, writes each member's brief, says when heavy work can run, checks the results, keeps the team log and talks to the operator. Doesn't build. The `team-composer` skill gives this hat to every new team's lead |
 
 ## When to install
 

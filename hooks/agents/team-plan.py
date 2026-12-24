@@ -172,9 +172,9 @@ def check(note, warnings=None):
                 errs.append("%s: the chief of staff reports to the operator" % who)
             if r["agent"] != LEAD_AGENT and warnings is not None:
                 warnings.append("%s: the chief of staff wears '%s'; new plans use `%s`, which coordinates and does "
-                                "not build. This plan keeps its lead; running the team-composer skill again on the "
-                                "note replaces the section, with the lead on `%s` and the plan and the documents "
-                                "on a member" % (who, r["agent"], LEAD_AGENT, LEAD_AGENT))
+                                "not build. This doesn't block the plan, and the lead can stay as it is. To change "
+                                "it, run the team-composer skill again on this note: it rewrites the whole Team "
+                                "section, with the lead on `%s` and the plan and the documents given to a member" % (who, r["agent"], LEAD_AGENT, LEAD_AGENT))
         elif target not in sessions or target == r["session"]:
             errs.append("%s: reports to '%s', which is not another member's session" % (who, target))
         if not r["first task"]:

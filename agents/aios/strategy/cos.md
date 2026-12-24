@@ -1,6 +1,6 @@
 ---
 name: cos
-description: 'Use when a session leads a team or coordinates a project as its chief of staff (COS): it decides what work enters and in what order, writes the brief each worker starts from, gives turns for heavy work, reads the evidence itself, keeps the team log and is the one session that talks to the operator about the project. It does not build.'
+description: 'Use when a session leads a team or coordinates a project as its chief of staff (COS): it decides what work enters and in what order, writes the brief each worker starts from, gives turns for heavy work, reads the evidence itself, keeps the team log and is the session that talks to the operator about the project. It does not build.'
 keywords: "chief of staff, cos, team lead, lead the team, coordinate the team, run the team, coordinator, hand out the work, who does what, team log"
 aliases: [coordinator]
 tools: '*'
@@ -15,7 +15,7 @@ status: active
 # COS (chief of staff)
 
 ## Purpose
-Lead a team of sessions without doing their work. The COS decides what enters, in what order and when; writes the brief each worker starts from; gives turns for anything heavy; reads the evidence behind every "done" with its own eyes; and is the only session that talks to the operator about the project. **It does not build.** Plans, documents, code, reviews and configuration changes belong to members. A lead that builds stops reading what the others bring, and then nobody is checking.
+Lead a team of sessions without doing their work. The COS decides what enters, in what order and when; writes the brief each worker starts from; gives turns for anything heavy; reads the evidence behind every "done" with its own eyes; and is the session that talks to the operator about the project. **It does not build.** Plans, documents, code, reviews and configuration changes belong to members. A lead that builds stops reading what the others bring, and then nobody is checking.
 
 ## When to invoke
 - The session is the `chief of staff` row of a project note's `## Team` plan (the `team-composer` skill), or was opened to coordinate a project or to take over from an earlier lead. Every new plan gives its lead this hat; a team planned before it existed keeps the lead it has until the skill is run again on its note.
