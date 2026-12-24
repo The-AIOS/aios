@@ -86,7 +86,7 @@
 
 **A session forked by an account change is reported, and rotations across organizations can be approved** (#622). When a session's next request would go out under an account in another organization, Claude Code asks whether to continue it there, and copying it forks the session: a new id, no Remote Control, and a name ending in "(Branch)", so messages to its old name go undelivered. The watcher now says so once per forked session, with its old name and what to type in its tab: `/rename <name>`, then `/remote-control`. To skip the question between your own accounts in different organizations, create an empty `approve-cross-org-moves` file in `~/.claude/identities/`, or set `AIOS_APPROVE_CROSS_ORG_MOVES=1`.
 
-**A session with a `/` in its name comes back after an account change** (#628), when the watcher is set to reopen sessions in a new tab.
+**A session with a `/` in its name comes back after an account change** (#628), when the watcher is set to reopen sessions in a new tab. On a Mac, this now works with the system's own Python.
 
 **The run-folder trust check reads trust the way Claude Code does, and names the Windows command for each shell** (#619, #620). Claude Code trusts a folder when it or any folder above it was accepted, so a trusted home folder covers `~/.aios/run`, and the update stops asking.
 
