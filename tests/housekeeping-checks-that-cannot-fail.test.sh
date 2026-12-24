@@ -50,8 +50,9 @@ grep -q 'If equal → mark `current`' "$SPEC" && no "1f. spec: the equality word
 # 2. duplicate-frontmatter scan: uv, and a count that makes an empty glob visible
 # ---------------------------------------------------------------------------
 have "$(grep -c "^python3 - <<'PY'" "$SPEC")" "0" "2a. spec: no inline python3 heredoc left"
-grep -q "uv run - <<'PY'" "$SPEC" && ok "2b. spec: the scan runs through uv" || no "2b. spec: the scan does not run through uv"
-SCRIPT=$(awk "/uv run - <<'PY'/{f=1;next} f&&/^PY\$/{exit} f" "$SPEC")
+UVRUN='uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" - <<'"'PY'"
+grep -qF "$UVRUN" "$SPEC" && ok "2b. spec: the scan runs through uv" || no "2b. spec: the scan does not run through uv"
+SCRIPT=$(UVRUN="$UVRUN" awk 'index($0, ENVIRON["UVRUN"]){f=1;next} f&&/^PY$/{exit} f' "$SPEC")
 [ -n "$SCRIPT" ] && ok "2c. scan script extracted from the spec" || no "2c. could not extract the scan script"
 printf '%s\n' "$SCRIPT" | grep -q 'print("checked %d file(s)" % len(files))' && ok "2d. the script always ends with a count" || no "2d. the script can still end silently"
 if command -v uv >/dev/null 2>&1; then
