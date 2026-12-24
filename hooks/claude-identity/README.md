@@ -398,6 +398,7 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 | `~/.claude/rc-reconnect.lock` | Held by `rc-reconnect` for its whole run, so a second account change waits for the first re-attach instead of typing into the same sessions (#474) | 600 |
 | `~/.claude/rc-reconnect.sent.json` | Which sessions were sent `/remote-control` in the last 5 minutes, and for which account (a hash, not the address), so none is sent it twice for one drop (#474) | 600 |
 | `~/.claude/rc-reconnect.retry.json` | Sessions that lost Remote Control to a server-side drop (not an account change): tries so far and when the drop was seen, so a reconnect is retried at +0, +6, +15 and +60 min and then given up on with one notification. The operator's own disconnect, a logged-out session, an unknown reason and a loss older than the last time the session was seen connected are not reconnected (#478, #475) | 600 |
+| `~/.claude/rc-reconnect.check.json` | Sessions the last account change reconnected and the watcher has not seen back yet. One still without Remote Control when its 5 minutes in `rc-reconnect.sent.json` end is sent the command once more; still down 5 minutes after that, it is reported once, by name, and dropped from the list (#590) | 600 |
 | `~/.claude.json.bak-claude-switch` | Rollback snapshot of last swap | 644 |
 
 None of these should ever be committed — `~/.claude/` and `~/.aios/` are outside the vault by design.

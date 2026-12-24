@@ -255,27 +255,10 @@ function Invoke-ClaudeWithRespawn {
     # CLAUDE_INHERIT_MODEL=1 (spawn -InheritModel): no --model at all, so the session runs on the
     # model the operator saved, as a plain `claude` does. $env:CLAUDE_MODEL is not consulted either.
     if ($env:CLAUDE_INHERIT_MODEL -eq '1') { $modelArgs = @() }
-    # Effort and advisor (optional; set by spawn -Effort/-Advisor or an inbox request). Unset ->
-    # no flags, byte-identical to before. The advisor goes through a settings FILE: the claude
-    # .cmd shim mangles quotes inside an argument, so inline JSON is not safe here.
+    # Effort (optional; set by spawn -Effort or an inbox request). Unset -> no flag, byte-identical
+    # to before.
     $effortArgs = @()
     if ($env:CLAUDE_EFFORT) { $effortArgs = @('--effort', $env:CLAUDE_EFFORT) }
-    $advisorArgs = @()
-    $advFile = $null
-    if ($env:CLAUDE_ADVISOR_MODEL) {
-        # Validated HERE as well as in spawn: an inbox request or a hand-set env var reaches this
-        # function without passing through spawn, and the id is concatenated into JSON below -- a
-        # double quote or a backslash would break the settings file or inject keys into it.
-        if ($env:CLAUDE_ADVISOR_MODEL -notmatch '^[A-Za-z0-9._\[\]-]+$') {
-            Write-Warning "spawn: CLAUDE_ADVISOR_MODEL '$($env:CLAUDE_ADVISOR_MODEL)' is not a model id -- starting without an advisor."
-        } else {
-            # A unique name per session (two workers may share a name across restarts); removed
-            # in the finally below when the session ends.
-            $advFile = Join-Path $env:TEMP ('aios-advisor-' + [guid]::NewGuid().ToString('N') + '.json')
-            Set-Content -Path $advFile -Value ('{"advisorModel":"' + $env:CLAUDE_ADVISOR_MODEL + '"}') -Encoding ASCII
-            $advisorArgs = @('--settings', $advFile)
-        }
-    }
     # Resolve the claude EXECUTABLE explicitly (not via function lookup) to
     # avoid recursion if the operator NAMES their session "claude" in USER.md --
     # then `function claude { Invoke-ClaudeWithRespawn ... }` is defined and a
@@ -297,58 +280,53 @@ function Invoke-ClaudeWithRespawn {
         if ($hit) { $claudeExe = $hit.Source; break }
     }
     if (-not $claudeExe) { $claudeExe = $claudeCmds[0].Source }
-    try {
-        while ($true) {
-            # --add-dir for every launch whose prompt is a FILE (the twin of install-wrappers.sh):
-            # under permissions.blockReadsOutsideWorkingDirectories a session cannot read outside
-            # its working folders, and the task / resume prompt lives in %TEMP%. Plus any folder
-            # spawn -AddDir was given. Rebuilt each pass: a swap points the bootstrap at a new file.
-            $addDirArgs = @(); $seen = @{}
-            $dirs = @()
-            if ($env:CLAUDE_ADD_DIRS) { $dirs += ($env:CLAUDE_ADD_DIRS -split "`n") }
-            # Only a handoff folder is ever granted, never the folder a file merely sits in (%TEMP%).
-            if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
-                $parent = Split-Path -Parent $BootstrapFile
-                if ((Split-Path -Leaf $parent) -match '^handoff-[0-9a-f]{16}$') { $dirs += $parent }
-            }
-            foreach ($d in $dirs) {
-                $d = $d.Trim()
-                if ($d -and -not $seen.ContainsKey($d)) { $seen[$d] = $true; $addDirArgs += @('--add-dir', $d) }
-            }
-            # The spawn preamble (#581): its own file, passed into the system prompt, so the first
-            # message is the task alone. Unset, missing or a link (a reparse point) -> no flag, as in
-            # install-wrappers.sh. Read once and cleared (see $pre above the loop).
-            $preambleArgs = @()
-            if ($pre -and (Test-Path -LiteralPath $pre -PathType Leaf) -and
-                -not ((Get-Item -LiteralPath $pre -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                $preambleArgs = @('--append-system-prompt-file', $pre)
-            }
-            $claudeArgs = @() + $modelArgs + $effortArgs + $advisorArgs + $addDirArgs + $resumeArgs + $preambleArgs + @('--remote-control', '--name', $Name)
-            if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
-                $claudeArgs += "Read $BootstrapFile and follow the instructions inside."
-            }
-            & $claudeExe @claudeArgs
-            if (Test-Path $marker) {
-                $sid = ''
-                if (Test-Path $sidFile) { $sid = (Get-Content $sidFile -Raw).Trim() }
-                Remove-Item $marker, $sidFile -Force -ErrorAction SilentlyContinue
-                if (-not $sid) { break }
-                $resumeArgs    = @('--resume', $sid)
-                $BootstrapFile = Join-Path $env:TEMP "resume-prompt-$Name.md"
-                # Move the prompt into its own handoff folder, so --add-dir grants that folder only.
-                try {
-                    $h = New-AiosHandoffDir -Base $env:TEMP
-                    Move-Item -LiteralPath $BootstrapFile -Destination $h -ErrorAction Stop
-                    $BootstrapFile = Join-Path $h "resume-prompt-$Name.md"
-                } catch { }
-                Start-Sleep -Seconds 3
-            } else {
-                break
-            }
+    while ($true) {
+        # --add-dir for every launch whose prompt is a FILE (the twin of install-wrappers.sh):
+        # under permissions.blockReadsOutsideWorkingDirectories a session cannot read outside
+        # its working folders, and the task / resume prompt lives in %TEMP%. Plus any folder
+        # spawn -AddDir was given. Rebuilt each pass: a swap points the bootstrap at a new file.
+        $addDirArgs = @(); $seen = @{}
+        $dirs = @()
+        if ($env:CLAUDE_ADD_DIRS) { $dirs += ($env:CLAUDE_ADD_DIRS -split "`n") }
+        # Only a handoff folder is ever granted, never the folder a file merely sits in (%TEMP%).
+        if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
+            $parent = Split-Path -Parent $BootstrapFile
+            if ((Split-Path -Leaf $parent) -match '^handoff-[0-9a-f]{16}$') { $dirs += $parent }
         }
-    } finally {
-        # The advisor settings file lives as long as the session. finally also runs on Ctrl+C.
-        if ($advFile) { Remove-Item -LiteralPath $advFile -Force -ErrorAction SilentlyContinue }
+        foreach ($d in $dirs) {
+            $d = $d.Trim()
+            if ($d -and -not $seen.ContainsKey($d)) { $seen[$d] = $true; $addDirArgs += @('--add-dir', $d) }
+        }
+        # The spawn preamble (#581): its own file, passed into the system prompt, so the first
+        # message is the task alone. Unset, missing or a link (a reparse point) -> no flag, as in
+        # install-wrappers.sh. Read once and cleared (see $pre above the loop).
+        $preambleArgs = @()
+        if ($pre -and (Test-Path -LiteralPath $pre -PathType Leaf) -and
+            -not ((Get-Item -LiteralPath $pre -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $preambleArgs = @('--append-system-prompt-file', $pre)
+        }
+        $claudeArgs = @() + $modelArgs + $effortArgs + $addDirArgs + $resumeArgs + $preambleArgs + @('--remote-control', '--name', $Name)
+        if ($BootstrapFile -and (Test-Path $BootstrapFile)) {
+            $claudeArgs += "Read $BootstrapFile and follow the instructions inside."
+        }
+        & $claudeExe @claudeArgs
+        if (Test-Path $marker) {
+            $sid = ''
+            if (Test-Path $sidFile) { $sid = (Get-Content $sidFile -Raw).Trim() }
+            Remove-Item $marker, $sidFile -Force -ErrorAction SilentlyContinue
+            if (-not $sid) { break }
+            $resumeArgs    = @('--resume', $sid)
+            $BootstrapFile = Join-Path $env:TEMP "resume-prompt-$Name.md"
+            # Move the prompt into its own handoff folder, so --add-dir grants that folder only.
+            try {
+                $h = New-AiosHandoffDir -Base $env:TEMP
+                Move-Item -LiteralPath $BootstrapFile -Destination $h -ErrorAction Stop
+                $BootstrapFile = Join-Path $h "resume-prompt-$Name.md"
+            } catch { }
+            Start-Sleep -Seconds 3
+        } else {
+            break
+        }
     }
 }
 
@@ -416,8 +394,8 @@ function spawn {
         [switch] $InheritModel,
         # -Effort low|medium|high|xhigh|max -- the worker's effort (Claude Code's --effort).
         [ValidateSet('low','medium','high','xhigh','max')] [string] $Effort,
-        # -Advisor <rung|model> -- an advisor model for the worker; a rung resolves like -Tier,
-        # anything else is a model id. No rung has a default advisor. MODEL-ROUTING.md, section "The advisor".
+        # -Advisor <anything> -- accepted so an older script still runs, and does nothing but say so:
+        # Claude Code turns its advisor off in January 2027. MODEL-ROUTING.md, section "The advisor is retired".
         [string] $Advisor,
         # -AddDir <folder>[,<folder>] -- extra folders the worker may read, passed to claude as
         # --add-dir. A surface that hands the worker its own file there names it this way.
@@ -445,16 +423,8 @@ function spawn {
     if ($InheritModel -and ($Tier -or $Model)) {
         Write-Error "spawn: -InheritModel starts the session with no model flag; it cannot be combined with -Tier or -Model"; return
     }
-    $spawnAdvisor = switch ($Advisor) {
-        ''         { $null }
-        'frontier' { 'claude-fable-5-2' }
-        'judgment' { 'claude-opus-5-6' }
-        'scale'    { 'claude-sonnet-5-6' }
-        'fast'     { 'claude-haiku-5-5' }
-        default    { $Advisor }
-    }
-    if ($spawnAdvisor -and $spawnAdvisor -notmatch '^[A-Za-z0-9._\[\]-]+$') {
-        Write-Error "spawn: -Advisor '$Advisor' is not a rung or a model id"; return
+    if ($PSBoundParameters.ContainsKey('Advisor')) {
+        Write-Warning 'spawn: -Advisor does nothing now, because Claude Code turns its advisor off in January 2027. The worker starts as usual. For a stronger worker, use -Tier judgment, or -Tier frontier for the hardest work.'
     }
 
     # Empty name -> generate adj-animal handle + print onboarding tip
@@ -641,26 +611,6 @@ function spawn {
     $preambleFile = Join-Path $env:TEMP "aios-spawn-preamble-$Name.md"
     Set-Content -Path $preambleFile -Value $taskPreamble -Encoding UTF8
     Set-Content -Path $taskFile -Value $Task -Encoding UTF8
-    # An ADVISED worker on a Sonnet- or Haiku-class model gets a consult instruction: unprompted,
-    # those executors almost never call the advisor (MODEL-ROUTING.md, section "The advisor"). Opus and
-    # Fable call it well on their own, and the instruction lowered their pass rates.
-    if ($spawnAdvisor -and ($spawnModel -match 'sonnet|haiku')) {
-        $advisorBlock = @(
-        '',
-        '# You have an advisor',
-        '',
-        'This worker runs with an advisor: a stronger model you can consult through the `advisor`',
-        'tool. It sees everything you have done so far and returns short advice. It only helps if',
-        'you call it, and workers on your model rarely do unprompted, so:',
-        '',
-        '- Call it once BEFORE substantive work, with your plan.',
-        '- Call it once BEFORE you declare the task done. Save your work first (write the file,',
-        '  commit if the task says to), so nothing is lost if the call is slow.',
-        '- Call it when you are stuck, or about to choose between two approaches.',
-        '- Ask it to keep its guidance under 80 words.'
-        ) -join "`n"
-        Add-Content -Path $taskFile -Value $advisorBlock -Encoding UTF8
-    }
 
     # In-process (in-shell) when NOT inside a Claude Code session, OR when this is an
     # AIOS-Glass-made terminal ($env:AIOS_GLASS_TERM). Glass created the terminal natively
@@ -670,15 +620,14 @@ function spawn {
     if ((-not $env:CLAUDECODE) -or $env:AIOS_GLASS_TERM) {
         # In-process path: set CLAUDE_MODEL for the call only, then restore (no leak).
         # Set the per-spawn variables for the call only, then restore them (no leak).
-        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; A = $env:CLAUDE_ADVISOR_MODEL; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL; P = $env:CLAUDE_SPAWN_PREAMBLE }
+        $prev = @{ M = $env:CLAUDE_MODEL; E = $env:CLAUDE_EFFORT; D = $env:CLAUDE_ADD_DIRS; I = $env:CLAUDE_INHERIT_MODEL; P = $env:CLAUDE_SPAWN_PREAMBLE }
         $env:CLAUDE_SPAWN_PREAMBLE = $preambleFile
         if ($spawnModel)   { $env:CLAUDE_MODEL = $spawnModel }
         $env:CLAUDE_INHERIT_MODEL = if ($InheritModel) { '1' } else { $null }
         if ($Effort)       { $env:CLAUDE_EFFORT = $Effort }
-        if ($spawnAdvisor) { $env:CLAUDE_ADVISOR_MODEL = $spawnAdvisor }
         if ($AddDir)       { $env:CLAUDE_ADD_DIRS = ($AddDir -join "`n") }
         try { Invoke-ClaudeWithRespawn -Name $Name -BootstrapFile $taskFile }
-        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADVISOR_MODEL = $prev.A; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I; $env:CLAUDE_SPAWN_PREAMBLE = $prev.P }
+        finally { $env:CLAUDE_MODEL = $prev.M; $env:CLAUDE_EFFORT = $prev.E; $env:CLAUDE_ADD_DIRS = $prev.D; $env:CLAUDE_INHERIT_MODEL = $prev.I; $env:CLAUDE_SPAWN_PREAMBLE = $prev.P }
         return
     }
 
@@ -696,7 +645,6 @@ function spawn {
     $modelStmt = if ($spawnModel) { "`$env:CLAUDE_MODEL = $(_aios_Quote $spawnModel)" } else { '' }
     $inheritStmt = if ($InheritModel) { "`$env:CLAUDE_INHERIT_MODEL = '1'" } else { "`$env:CLAUDE_INHERIT_MODEL = `$null" }
     $effortStmt = if ($Effort) { "`$env:CLAUDE_EFFORT = '$Effort'" } else { '' }
-    $advisorStmt = if ($spawnAdvisor) { "`$env:CLAUDE_ADVISOR_MODEL = '$spawnAdvisor'" } else { '' }
     # The folders reach the new shell as base64 DATA, never as code: PowerShell also reads the
     # typographic (curly) single quotes as single-quote delimiters, so checking a path for ' alone would let a folder
     # name close the string and run whatever follows. The base64 alphabet has no quote of any kind.
@@ -709,7 +657,6 @@ function spawn {
 $modelStmt
 $inheritStmt
 $effortStmt
-$advisorStmt
 $addDirStmt
 `$env:CLAUDE_SPAWN_PREAMBLE = $(_aios_Quote $preambleFile)
 Set-Location $(_aios_Quote $PWD.Path)

@@ -103,7 +103,7 @@ jobs:
         # "0 drift" — a sync that compared nothing and reported success. Every other suite
         # runs these blocks with bash, which has no such tie. zsh is required here.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
       - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
@@ -1092,7 +1092,11 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        # On 15 Dec Microsoft's package source answered 403, so `apt-get update` failed and zsh was never
+        # installed (#575). zsh does not come from it, so its file is taken out first, here and in every
+        # step like this one. The `grep | xargs` needs a step without `pipefail` (GitHub's default for
+        # `run:`): on an image with no such file, grep's exit 1 would otherwise fail the step.
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: aios-commit / aios-note-append / secret-scan regression test
         run: bash tests/aios-commit.test.sh
@@ -1238,7 +1242,7 @@ jobs:
       - name: /aios:update's reconcile lists a framework file missing from the vault, with the clone inside the vault
         # #568: Step 6.5 runs as written with HOME set to a fixture, in bash and zsh; a vault-only file is still dropped.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-reconcile-clone-side.test.sh
       - name: commits and the secret scanner fail closed
         # The commit message is scanned, a missing scanner refuses, a NUL byte does not hide a token, and a --vault sweep that cannot read the repo refuses — each reproduced against the previous hooks when the base commit is available.
@@ -1360,7 +1364,7 @@ jobs:
         # a mutation that must make it fail.
         # Section 3 runs the /today backup probe under bash AND zsh (the macOS session shell).
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/setup-operator-gates.test.sh
 
       - name: vendored sources match the pin they record, file by file
@@ -1541,7 +1545,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: unfinished-work reports open notes with no task, and is silent when one exists
         # /close-day runs this every evening, so the silent half carries a control per
@@ -1915,7 +1919,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: note-append --create-if-missing creates the note under the append lock
         # A missing note used to be created by each caller with its own write, outside
@@ -2254,10 +2258,15 @@ jobs:
         # Fake values built at run time: connector, Read and Bash shapes keep their keys; every secret-scan.sh pattern is redacted; never breaks a tool call (#356).
         run: bash tests/redact-output.test.sh
 
+      - name: a macOS job that never got a runner is started again, and nothing else is
+        # #575: the script runs against stand-in API answers; the workflow's trigger, permissions and
+        # checkout are read from the file.
+        run: bash tests/rerun-unstarted.test.sh
+
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 
-      - name: inbox contract 4 — fixture parses; advisor rungs agree across spec, fixture and both wrappers
+      - name: inbox contract 4 — fixture parses; spec, fixture and both wrappers agree the advisor field has no effect
         run: bash tests/inbox-contract-4.test.sh
 
       - name: inbox contract 5 (the open verb) — every fixture case passes a reference of the spec's checks
@@ -2496,7 +2505,13 @@ jobs:
     # structurally could NOT catch #6 (empty-array expansion aborting under `set -u`). Neither
     # could any maintainer whose PATH has Homebrew bash first. This lane is the one that can.
     name: macOS — identity manager (Keychain) and commit primitives (bash 3.2)
-    runs-on: macos-latest
+    # Intel, by measurement (#575). GitHub cancels a job after 15 minutes with no runner free, and in the
+    # same busy hours of December 2026 that took 16 of 37 jobs on the Apple silicon label and 3 of 35 on
+    # this one. The job needs bash 3.2 and a login Keychain, which every macOS image has. One that still
+    # gets no runner is started again by rerun-unstarted.yml.
+    runs-on: macos-15-intel
+    # Counts from the moment it starts: a job that never started is "no runner", not a slow test.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -2988,6 +3003,21 @@ jobs:
           } finally {
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
+
+      - name: spawn -Advisor adds no advisor and says so (5.1)
+        # #646: Claude Code turns its advisor off. The switch is still accepted, and the worker's task,
+        # launch script and arguments are the ones a spawn without it gives.
+        shell: powershell
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same under PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
 
       - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
         # #449, the PowerShell side of #442: each case fails on the installer before the fix.
