@@ -6,17 +6,18 @@
 #   card   what the hook draws, opens, keeps and never does (block, speak, follow a link)
 #   setup  on and off leave settings.json as they should, and off stays off after an update
 #   tools  the drawing tools, and that a drawing can't reach outside itself (needs uv)
+# Usage: bash tests/avatar.test.sh [group ...]   (all three without arguments)
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PYBIN="${PYBIN:-python3}"
 T="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
-pids=""
-for g in card setup tools; do
+groups="${*:-card setup tools}"; pids=""
+for g in $groups; do
   ( TMPDIR="$T" TEMP="$T" TMP="$T" $PYBIN "$ROOT/tests/avatar-cases.py" "$g" > "$T/$g.log" 2>&1 ) &
   pids="$pids $!"
 done
 rc=0
 for p in $pids; do wait "$p" || rc=1; done
-for g in card setup tools; do cat "$T/$g.log"; done
+for g in $groups; do cat "$T/$g.log"; done
 [ "$rc" = 0 ] && echo "── RESULT: all passed ──" || echo "── RESULT: FAILED ──"
 exit "$rc"

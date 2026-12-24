@@ -2586,6 +2586,9 @@ jobs:
         run: /bin/bash tests/lock-claim-exclusive.test.sh
       - name: note-append --create-if-missing under bash 3.2
         run: /bin/bash tests/note-append-create-if-missing.test.sh
+      - name: the avatar's card, and its on and off, under bash 3.2
+        run: /bin/bash tests/avatar.test.sh card setup
+
       - name: routine health under bash 3.2
         run: /bin/bash tests/aios-health.test.sh
       - name: whoami under bash 3.2
