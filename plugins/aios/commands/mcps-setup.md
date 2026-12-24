@@ -8,7 +8,7 @@ description: Guided MCP setup — walks you through tokens + zshrc + register + 
 allowed-tools: >-
   Bash(bash mcps/setup.sh*), Bash(claude mcp*), Bash(source*), Bash(grep*),
   Bash(open*), Bash(curl*), Bash(uvx*),
-  Bash(UV_CACHE_DIR=* uv run ~/aios/hooks/install/connector-readiness.py*),
+  Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py),
   Read, Edit, Write, Grep
 ---
 
@@ -110,7 +110,7 @@ Tell the user:
 Last, run the readiness check and relay what it prints, in the operator's words:
 
 ```bash
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py
 ```
 
 Each command names the connectors it uses in its frontmatter (`connectors:` → `required` / `optional`).
