@@ -110,7 +110,7 @@ One approval. Say what it does: *"Shall I put it in your sidebar? It adds four s
 On their yes: `avatar-setup.py on {name}`.
 
 - **A card of that name that isn't an avatar** is never replaced. It says so: ask them what to do with it.
-- Then: *"It's in your sidebar. It starts moving with me in your next session. To change it or take it away, tell me."* If the App isn't open, say they'll see it when they open it.
+- Then: *"It's in your sidebar, and it moves with me from now on. To change it or take it away, tell me."* If the App isn't open, say they'll see it when they open it.
 
 Commit the pictures with `aios-commit`, naming them.
 
@@ -121,4 +121,4 @@ Commit the pictures with `aios-commit`, naming them.
 - **Another computer:** each one decides for itself. On that computer, § 1 finds the pictures already in the vault.
 - **Remove it:** *"I'll take the card off your sidebar and undo the settings. Your pictures stay in the vault, unless you want them deleted too."* `avatar-setup.py off`, with `--delete-pictures` only if they said so. It stays off after updates.
 
-**If the card doesn't move:** hooks load when a session starts, so open a new one. Then `echo $CLAUDE_AGENT_NAME` must print `{name}`. The App checks its cards every 15 seconds, so a two-second mood rarely shows.
+**If the card doesn't move:** open a new session under that name first. Then `echo $CLAUDE_AGENT_NAME` must print `{name}`. The App checks its cards every 15 seconds, so a two-second mood rarely shows.
