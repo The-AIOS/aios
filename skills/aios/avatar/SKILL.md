@@ -30,7 +30,7 @@ On Windows, run the last two with the interpreter SETUP §10's probe picks (ofte
 
 ## 1. Before you ask anything
 
-1. **Whose face:** this computer's main session, from `USER.md`. `{name}` is its name. If you are another session, say so and offer to make it for that one. A name with anything but letters, digits and hyphens can't have a card: say it, and offer to rename the session first.
+1. **Whose face:** this computer's main session, from `USER.md` § Identity. `{name}` is its name. Several are listed, one per computer: it's you, if you are one of them. If you are another session, say so and offer to make it for the main one. **None is named yet:** the card goes under that name, so ask what they'd like to call their main session, add its row to that table on their yes, and say that the card moves with the session they open under that name. A name with anything but letters, digits and hyphens can't have a card: say it, and offer to rename the session first.
 2. **Is there one already?** `avatar-setup.py status`, and look in the avatars folder. On → § 7. Off, with pictures in the vault → offer to use them here: *"You already have a face, from another computer. Shall I show it on this one too?"* A yes goes straight to § 6.
 3. **Where they'll see it:** the card shows only in the AIOS App. If they use only Glass or a terminal, say that first and let them decide.
 4. **The tools' packages:** `avatar-setup.py packages`, once. It downloads under 100 MB, so say so. If this session can't reach the internet, they run that line.
