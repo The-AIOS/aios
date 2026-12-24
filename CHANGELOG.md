@@ -59,7 +59,7 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-17 — Open what you don't trust in a protected session, raise your AIOS's defenses, have an update remove deleted files without stopping, and push vault commits from a sandboxed session
+## 2026-12-23 — Open what you don't trust in a protected session, raise your AIOS's defenses, have an update remove deleted files without stopping, and push vault commits from a sandboxed session
 
 `hash: 92f80c1 · a4a788a` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586) · [#362](https://github.com/The-AIOS/aios/issues/362) · [#346](https://github.com/The-AIOS/aios/issues/346) · [#390](https://github.com/The-AIOS/aios/issues/390) · [#599](https://github.com/The-AIOS/aios/issues/599) · [#584](https://github.com/The-AIOS/aios/issues/584) · [#621](https://github.com/The-AIOS/aios/pull/621) · [#622](https://github.com/The-AIOS/aios/pull/622) · [#619](https://github.com/The-AIOS/aios/issues/619) · [#620](https://github.com/The-AIOS/aios/issues/620) · [#631](https://github.com/The-AIOS/aios/pull/631) · [#628](https://github.com/The-AIOS/aios/issues/628) · AIOS App 0.21.0 · AIOS Glass 0.7.0
 `pairs: aios-app ≥ 0.21.0 · aios-glass ≥ 0.7.0`
