@@ -2266,7 +2266,7 @@ jobs:
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 
-      - name: inbox contract 4 — fixture parses; advisor rungs agree across spec, fixture and both wrappers
+      - name: inbox contract 4 — fixture parses; spec, fixture and both wrappers agree the advisor field has no effect
         run: bash tests/inbox-contract-4.test.sh
 
       - name: inbox contract 5 (the open verb) — every fixture case passes a reference of the spec's checks
@@ -3003,6 +3003,21 @@ jobs:
           } finally {
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
+
+      - name: spawn -Advisor adds no advisor and says so (5.1)
+        # #646: Claude Code turns its advisor off. The switch is still accepted, and the worker's task,
+        # launch script and arguments are the ones a spawn without it gives.
+        shell: powershell
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same under PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
 
       - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
         # #449, the PowerShell side of #442: each case fails on the installer before the fix.
