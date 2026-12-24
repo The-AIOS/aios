@@ -218,7 +218,10 @@ brew install --cask obsidian
 
 # 5. Claude Code CLI — native installer (self-contained binary, no npm, no optional deps)
 curl -fsSL https://claude.ai/install.sh | bash
-#    Then OPEN A NEW TERMINAL — the installer writes PATH into your shell rc.
+#    It puts `claude` in ~/.local/bin and leaves your PATH alone, so add that folder (once is enough):
+grep -qsF 'export PATH="$HOME/.local/bin:$PATH"' ~/.zshrc || printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> ~/.zshrc
+#    (That is for zsh, the Mac's own default. On bash, use ~/.bash_profile instead.)
+#    Then OPEN A NEW TERMINAL.
 
 # 6. Verify before moving on — this must print a version number, not an error
 claude --version
@@ -265,6 +268,9 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned    # type Y
 # 6. Claude Code CLI — Windows uses the PowerShell installer, NOT the bash one
 powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"
 #    Downloads the native claude.exe (win32-x64 or win32-arm64) and registers the launcher.
+#    It puts claude.exe in .local\bin in your user folder and leaves your PATH alone, so add that folder:
+$bin = "$env:USERPROFILE\.local\bin"; $path = [Environment]::GetEnvironmentVariable('PATH', 'User')
+if (($path -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('PATH', "$path;$bin".TrimStart(';'), 'User') }
 #    Then CLOSE this PowerShell and open a fresh one again.
 
 # 7. Verify before moving on — this must print a version number, not an error
@@ -292,7 +298,10 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 # 3. Claude Code CLI — native installer. NO sudo: the installer refuses it on purpose,
 #    because a root-owned binary in /root/.local/bin is not on your PATH.
 curl -fsSL https://claude.ai/install.sh | bash
-#    Then OPEN A NEW TERMINAL — the installer writes PATH into your shell rc.
+#    It puts `claude` in ~/.local/bin and leaves your PATH alone, so add that folder (once is enough):
+grep -qsF 'export PATH="$HOME/.local/bin:$PATH"' ~/.bashrc || printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> ~/.bashrc
+#    (That is for bash. On zsh, use ~/.zshrc instead.)
+#    Then OPEN A NEW TERMINAL.
 
 # 4. Verify before moving on — this must print a version number, not an error
 claude --version
@@ -980,7 +989,7 @@ Brew handles dependencies cleanly. One gotcha, and it matters because **two diff
 
 | Symptom | Which failure | Fix |
 |---|---|---|
-| `claude: command not found` | **Not on `$PATH`.** The binary exists, your shell can't see it. | Open a new terminal first (the installer writes PATH into your rc). Still missing → add `~/.local/bin` to `$PATH`. |
+| `claude: command not found` | **Not on `$PATH`.** The binary exists, your shell can't see it. | The installer leaves `$PATH` alone: run the line right after it in your system's [Prerequisites](#prerequisites) block, then open a new terminal. |
 | `claude` runs but says **`native binary not installed`** | **The binary was never downloaded.** Only reachable via the old `npm install -g` route, when npm ran with `--omit=optional` or `--ignore-scripts`. | Re-install with the native installer: `curl -fsSL https://claude.ai/install.sh \| bash`. Do **not** chase the `install.cjs` command the error suggests — it assumes a local install, and even resolved via `npm root -g` it cannot help, because the platform package is not on disk. |
 
 **The one-line check that separates them** — run it before trying anything else:

@@ -1737,6 +1737,9 @@ jobs:
         # comes before any prerequisite check, choosing the App stops before cloning, and
         # it is asked once. (#280)
         run: bash tests/setup-app-offer.test.sh
+      - name: after SETUP.md's Claude Code step, a new terminal finds claude
+        # The lines are taken from SETUP.md as written and run in a scratch HOME.
+        run: bash tests/setup-claude-on-path.test.sh
 
       - name: an empty MarkItDown conversion fails instead of reporting success
         # A scanned, image-only PDF yields no text; the script used to write an empty
@@ -2591,6 +2594,8 @@ jobs:
         run: /bin/bash tests/note-append-create-if-missing.test.sh
       - name: one file or folder gets one answer, on a macOS disk (bash 3.2)
         run: /bin/bash tests/same-path.test.sh
+      - name: after SETUP.md's Claude Code step, a new terminal finds claude (zsh, bash 3.2)
+        run: /bin/bash tests/setup-claude-on-path.test.sh
       - name: the avatar's card, and its on and off, under bash 3.2
         run: /bin/bash tests/avatar.test.sh card setup
 
@@ -2936,6 +2941,29 @@ jobs:
           $n = (Select-String -Path $PROFILE -Pattern '^function spawn \{').Count
           if ($n -ne 1) { Write-Host "::error::Expected exactly 1 spawn definition after re-run, found $n"; exit 1 }
           Write-Host "ok: idempotent, still parses, exactly one spawn definition"
+
+      - name: after SETUP.md's Claude Code step, a new PowerShell finds claude
+        # The two lines are taken from SETUP.md as written. A new window reads its PATH from the
+        # registry, so the probe is started with that PATH, not with this step's.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lines = Get-Content SETUP.md -Encoding UTF8
+          $code = @($lines | Where-Object { $_ -match '^\$bin = ' -or $_ -match '^if \(\(\$path -split' })
+          if ($code.Count -ne 2) { Write-Host "::error::Expected 2 lines in SETUP.md, found $($code.Count)"; exit 1 }
+          $dir = "$env:USERPROFILE\.local\bin"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content "$dir\claude.cmd" '@echo stand-in'
+          $before = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          if (($before -split ';') -contains $dir) { Write-Host "::error::the control is wrong: the folder is already there"; exit 1 }
+          1..2 | ForEach-Object { Invoke-Expression ($code -join "`n") }
+          $user = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          if (@($user -split ';' | Where-Object { $_ -eq $dir }).Count -ne 1) { Write-Host "::error::expected the folder once: $user"; exit 1 }
+          if ($before -and -not $user.StartsWith($before)) { Write-Host "::error::the PATH that was there changed"; exit 1 }
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + $user
+          $out = & powershell -NoLogo -NoProfile -Command "claude" 2>&1 | Out-String
+          if ($out -notmatch 'stand-in') { Write-Host "::error::a new PowerShell does not find claude: $out"; exit 1 }
+          Write-Host "ok: added once, the rest kept, and a new PowerShell finds claude"
 
       - name: spawn-kill closes only the session named, found in the session registry (#417)
         # Executed, not inspected: the old function matched "*--remote-control*--name*$Name*" and
