@@ -2253,6 +2253,9 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: the avatar's card, its on and off, and its drawing tools
+        run: bash tests/avatar.test.sh
+
       - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
         # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
         run: bash tests/install-scope.test.sh
@@ -2734,6 +2737,13 @@ jobs:
       - name: liveness checks never end the process they check, on real Windows (#303)
         shell: bash
         run: bash tests/pid-liveness.test.sh
+
+      - name: Install uv (the avatar's drawing tools run through it)
+        uses: astral-sh/setup-uv@v5
+
+      - name: the avatar's card, its on and off, and its drawing tools, on real Windows
+        shell: bash
+        run: bash tests/avatar.test.sh
 
       - name: the one-program status line writes the usage cache on real Windows (#292)
         shell: bash

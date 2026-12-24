@@ -675,6 +675,27 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
+**Hook V — the avatar, only on a computer where someone turned a face on.** `hooks/avatar/avatar-board.py` redraws the main session's card in the App as it thinks, works, waits or needs you. It isn't part of the setup: `hooks/avatar/avatar-setup.py on <session>` adds these four entries and `off` takes them out, the `avatar` skill runs both, and the installer keeps them only while this computer's choice (`~/.aios/avatar.json`) is on. Every other session stops at that file and the session's name. It always exits 0, prints nothing, and keeps neither your message nor what a tool was given.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook thinking", "timeout": 5 } ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook working", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook waiting", "timeout": 5 } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook notify", "timeout": 5 } ] }
+    ]
+  }
+}
+```
+
 **On Windows — the same hooks, in the form that actually runs there.** Two names in the blocks above do not exist on a stock Windows install, and a setup session will otherwise find that out by trial:
 
 - **`pwsh`** is PowerShell 7, which the Windows prerequisites above never install. Use **`powershell`** (Windows PowerShell 5.1, present on every Windows 10/11) for these hooks — `inject-datetime.ps1`, `skills/setup.ps1` and `install-wrappers.ps1` all parse and run under 5.1. *(The spawn-wrapper installer is the one exception to "always `powershell`": it writes the profile of the PowerShell that runs it, so on a machine that has PowerShell 7 it runs under `pwsh` — see §9.)*
@@ -723,6 +744,27 @@ Write **absolute paths with forward slashes** (resolve them once with `cygpath -
   "statusLine": {
     "type": "command",
     "command": "[ ! -f \"C:/Users/<you>/aios/hooks/claude-identity/context-monitor.py\" ] || python \"C:/Users/<you>/aios/hooks/claude-identity/context-monitor.py\""
+  }
+}
+```
+
+Hook V there, on a computer with a face:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook thinking", "timeout": 5 } ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook working", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook waiting", "timeout": 5 } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook notify", "timeout": 5 } ] }
+    ]
   }
 }
 ```
