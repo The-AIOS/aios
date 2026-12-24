@@ -628,7 +628,7 @@ spawn() {
   # `spawn name task` is byte-identical to before when no flag is passed.
   # --effort low|medium|high|xhigh|max — the worker's effort (Claude Code's --effort).
   # --advisor <anything> — accepted so an older script still runs, and does nothing but say so:
-  # Claude Code has retired its advisor. MODEL-ROUTING § The advisor is retired.
+  # Claude Code turns its advisor off in January 2027. MODEL-ROUTING § The advisor is retired.
   # --inherit-model — no value. Start the worker with no --model at all: the model the operator
   # saved, not this launcher's pin. Not with --tier or --model (they name a model; this names none).
   local tier="" model="" profile="" effort="" advisor="" advisor_given="" add_dirs="" inherit_model=""
@@ -743,7 +743,7 @@ ${1#*=}"; shift ;;
   if [ -n "$advisor_given" ]; then
     # A flag here means the value was left out, and the next flag would be swallowed as it.
     case "$advisor" in -*) echo "⚠️  spawn: --advisor needs a value" >&2; return 1 ;; esac
-    echo "spawn: Claude Code has retired its advisor, so --advisor does nothing now. For a stronger worker, use --tier judgment, or --tier frontier for the hardest work." >&2
+    echo "spawn: --advisor does nothing now, because Claude Code turns its advisor off in January 2027. The worker starts as usual. For a stronger worker, use --tier judgment, or --tier frontier for the hardest work." >&2
   fi
 
   # --profile <name> — load ONLY the MCP servers declared in

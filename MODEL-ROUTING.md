@@ -138,15 +138,17 @@ failed as expected.
 Claude Code's advisor let a cheaper worker consult a stronger model in the middle of a task. Anthropic
 turns it off on 5 January 2027 for Claude subscriptions and Console accounts, and on 20 January for
 some cloud and enterprise accounts, and recommends one strong model instead
-([docs](https://code.claude.com/docs/en/advisor)). So AIOS no longer starts a worker with one:
+([docs](https://code.claude.com/docs/en/advisor)). So AIOS no longer gives a worker one:
 
 - **`spawn --advisor`** (Windows: `-Advisor`) is still accepted, so an older script keeps working. It
-  starts the worker without an advisor, leaves its task as you wrote it, and says so in one line. Use
-  `--tier judgment` for a stronger worker, or `--tier frontier` for the hardest work.
-- **An inbox request's `advisor` field** is accepted too, and has no effect.
+  adds no advisor, leaves the worker's task as you wrote it, and says in one line that it does nothing.
+  Use `--tier judgment` for a stronger worker, or `--tier frontier` for the hardest work.
+- **An inbox request's `advisor` field** is accepted too, and the contract now says to ignore it. An App
+  or Glass that hasn't taken that change yet may still pass it to Claude.
 - **Your own Claude settings are yours.** AIOS doesn't change an `advisorModel` you saved, or
-  `/advisor` in a session. To keep the advisor after it turns off, set
-  `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` and restart Claude Code (2.1.353 or later).
+  `/advisor` in a session. A saved advisor also applies to the workers you spawn, until Claude Code
+  turns it off. To keep it after that, set `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` and restart Claude
+  Code (2.1.353 or later).
 
 To spend a strong model only where it's needed, let it hold the loop and hand the volume down the
 ladder: `spawn --tier`, subagents with `model`, workflow stages.

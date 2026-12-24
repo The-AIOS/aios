@@ -388,7 +388,7 @@ function spawn {
         # -Effort low|medium|high|xhigh|max -- the worker's effort (Claude Code's --effort).
         [ValidateSet('low','medium','high','xhigh','max')] [string] $Effort,
         # -Advisor <anything> -- accepted so an older script still runs, and does nothing but say so:
-        # Claude Code has retired its advisor. MODEL-ROUTING.md, section "The advisor is retired".
+        # Claude Code turns its advisor off in January 2027. MODEL-ROUTING.md, section "The advisor is retired".
         [string] $Advisor,
         # -AddDir <folder>[,<folder>] -- extra folders the worker may read, passed to claude as
         # --add-dir. A surface that hands the worker its own file there names it this way.
@@ -417,7 +417,7 @@ function spawn {
         Write-Error "spawn: -InheritModel starts the session with no model flag; it cannot be combined with -Tier or -Model"; return
     }
     if ($PSBoundParameters.ContainsKey('Advisor')) {
-        Write-Warning 'spawn: Claude Code has retired its advisor, so -Advisor does nothing now. For a stronger worker, use -Tier judgment, or -Tier frontier for the hardest work.'
+        Write-Warning 'spawn: -Advisor does nothing now, because Claude Code turns its advisor off in January 2027. The worker starts as usual. For a stronger worker, use -Tier judgment, or -Tier frontier for the hardest work.'
     }
 
     # Empty name -> generate adj-animal handle + print onboarding tip

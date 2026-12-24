@@ -108,7 +108,7 @@ rm -f "$tmp/args"; runspawn --tier scale worker "task"; WANT=$(plain)
 [ -n "$WANT" ] || no "the reference spawn reached no claude"
 for v in judgment scale claude-opus-5-5 'x","permissions":{"allow":["Bash"]},"y":"'; do
   rm -f "$tmp/args"; out=$(runspawn_out --tier scale --advisor "$v" worker "task")
-  [ "$(plain 2>/dev/null)" = "$WANT" ] && [ "$(printf '%s\n' "$out" | grep -c 'retired its advisor')" = 1 ] \
+  [ "$(plain 2>/dev/null)" = "$WANT" ] && [ "$(printf '%s\n' "$out" | grep -c 'turns its advisor off')" = 1 ] \
     && ok "--advisor $(printf %.16s "$v"): the same worker as without it, and one line says it's retired" || no "--advisor $v changed the worker, or said nothing" "$out"
 done
 rm -f "$tmp/args"; out=$(runspawn_out --tier scale --advisor=judgment worker "task")
@@ -424,7 +424,7 @@ PS1="$(dirname "$SRC")/install-wrappers.ps1"
 grep -q "ValidateSet('low','medium','high','xhigh','max')\] \[string\] \$Effort" "$PS1" && ok "ps1 spawn validates -Effort to the five levels" || no "ps1 -Effort missing or unvalidated"
 grep -q "\$effortArgs = @('--effort', \$env:CLAUDE_EFFORT)" "$PS1" && ok "ps1 passes CLAUDE_EFFORT as --effort" || no "ps1 never passes --effort"
 grep -q '\$modelArgs + \$effortArgs + ' "$PS1" && ok "ps1 effort args reach the claude invocation" || no "ps1 effort args built but never passed"
-grep -q "PSBoundParameters.ContainsKey('Advisor')" "$PS1" && grep -q 'retired its advisor' "$PS1" && ok "ps1 accepts -Advisor and says it is retired" || no "ps1 -Advisor says nothing"
+grep -q "PSBoundParameters.ContainsKey('Advisor')" "$PS1" && grep -q 'turns its advisor off' "$PS1" && ok "ps1 accepts -Advisor and says it is retired" || no "ps1 -Advisor says nothing"
 grep -q '\[switch\] \$InheritModel' "$PS1" && ok "ps1 spawn takes -InheritModel (twin of --inherit-model)" || no "ps1 spawn has no -InheritModel"
 grep -q "if (\$env:CLAUDE_INHERIT_MODEL -eq '1') { \$modelArgs = @() }" "$PS1" && ok "ps1 launcher drops --model when asked to inherit" || no "ps1 launcher ignores CLAUDE_INHERIT_MODEL"
 grep -q 'CLAUDE_INHERIT_MODEL = if (\$InheritModel)' "$PS1" && grep -q '^\$inheritStmt' "$PS1" && grep -q 'CLAUDE_INHERIT_MODEL = \$prev.I' "$PS1" \

@@ -2989,8 +2989,8 @@ jobs:
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
 
-      - name: spawn -Advisor starts the worker without an advisor and says so (5.1)
-        # #646: Claude Code retired its advisor. The switch is still accepted, and the worker's task,
+      - name: spawn -Advisor adds no advisor and says so (5.1)
+        # #646: Claude Code turns its advisor off. The switch is still accepted, and the worker's task,
         # launch script and arguments are the ones a spawn without it gives.
         shell: powershell
         run: |

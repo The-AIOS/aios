@@ -4,7 +4,7 @@
 # Contract 4 has two implementations outside this repo (the App and Glass) and one inside it (the
 # spawn wrappers). The conformance fixture is what all of them run against, so it must parse, and
 # the spec, the fixture and both wrappers must agree that `advisor` is accepted and has no effect
-# (Claude Code retired its advisor, #646).
+# (Claude Code turns its advisor off, #646).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D="$ROOT/skills/aios/orchestration-ladder"
@@ -35,7 +35,7 @@ print("FIXTURE", "ok" if not wrong and all(shapes) else "advisor cases that refu
 for name, path in (("SH", sh), ("PS", ps)):
     w = open(path, encoding="utf-8").read()
     left = [x for x in ("advisorModel", "CLAUDE_ADVISOR_MODEL", "You have an advisor") if x in w]
-    print(name, "ok" if not left and "retired its advisor" in w else "still applies it: %s" % (left or "no line saying it is retired"))
+    print(name, "ok" if not left and "turns its advisor off" in w else "still applies it: %s" % (left or "no line saying it is retired"))
 PY
 out=$($PYBIN "$T/check.py" "$D/inbox-contract-4.conformance.json" "$D/inbox-contract-4.md" "$ROOT/hooks/claude-identity/install-wrappers.sh" "$ROOT/hooks/claude-identity/install-wrappers.ps1")
 while IFS= read -r line; do

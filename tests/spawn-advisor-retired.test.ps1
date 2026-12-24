@@ -1,6 +1,6 @@
-# tests/spawn-advisor-retired.test.ps1 -- spawn -Advisor starts the worker without an advisor (#646).
+# tests/spawn-advisor-retired.test.ps1 -- spawn -Advisor adds no advisor to the worker (#646).
 #
-# Claude Code retired its advisor. The switch stays accepted, so an older script still runs, and does
+# Claude Code turns its advisor off. The switch stays accepted, so an older script still runs, and does
 # nothing but say so. This installs the wrappers into a scratch profile and runs the real spawn on both
 # of its paths, with and without the switch: the new window's script, the worker's task file and the
 # launcher call must be the same, and exactly one line must say the advisor is retired.
@@ -62,7 +62,7 @@ function Get-Spawn([bool]$InPlace, [hashtable]$Extra) {
     return @{
         Starts = if ($what) { $what -replace 'handoff-[0-9a-f]+', 'handoff-X' } else { $null }
         Task   = if ($task) { (Get-Content -LiteralPath $task.FullName -Raw).Trim() } else { $null }
-        Lines  = ([regex]::Matches($said, 'retired its advisor')).Count
+        Lines  = ([regex]::Matches($said, 'turns its advisor off')).Count
     }
 }
 
