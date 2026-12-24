@@ -25,6 +25,13 @@ printf '%s' "$BR" | grep 'stop here, before cloning' >/dev/null && ok "choosing 
 printf '%s' "$BR" | grep 'It is one offer' >/dev/null && ok "it is asked once" || no "it is asked once"
 printf '%s' "$BR" | grep 'instead of cloning again' >/dev/null && ok "it says the App can be added later, reusing ~/aios" || no "it says the App can be added later"
 printf '%s' "$BR" | grep 'recommend the App over the IDE' >/dev/null && ok "the terminal path still recommends the App as the surface" || no "the terminal path recommends the App as the surface"
+# The Claude app's branch: the same offer, never "here in the terminal"; the button beside /add-dir; `claude` checked first.
+CA=$(awk '/\*\*Arrived through the Claude app\*\*/{f=1} f&&/\*\*Arrived through a terminal\*\*/{exit} f' SETUP.md)
+printf '%s' "$CA" | grep 'the same one offer, before any prerequisite check' >/dev/null && ok "someone in the Claude app gets the same offer first" || no "no Claude app branch with the offer"
+[ -n "$CA" ] && ! printf '%s' "$CA" | grep -i 'here in the terminal' >/dev/null && ok "and is never told they are in a terminal" || no "the Claude app branch says terminal"
+printf '%s' "$CA" | grep 'restart the Claude app instead' >/dev/null && ok "restarting the app stands in for a new terminal" || no "the Claude app branch does not say restart the app"
+grep -q 'choose \*\*Add folder\*\*' SETUP.md && ok "the app's Add folder button is given beside /add-dir" || no "no Add folder beside /add-dir"
+awk '/^5\. \*\*Register the AIOS plugin/{f=1;next} f&&/^6\. /{exit} f' SETUP.md | head -1 | grep 'First check that the `claude` command answers' >/dev/null && ok "the plugin step first checks that claude answers" || no "the plugin step does not check for claude"
 grep -q 'Claude first offers the \[AIOS App\]' README.md && ok "README describes the same first move" || no "README describes the same first move"
 grep -q 'Offers the AIOS App once' START-HERE.md && ok "START-HERE describes the same first move" || no "START-HERE describes the same first move"
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"
