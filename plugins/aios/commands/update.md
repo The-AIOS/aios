@@ -198,7 +198,7 @@ Concrete rules for what's currently in the framework (the operator-environment-s
     if $_cand -c 'import json' >/dev/null 2>&1; then PY="$_cand"; break; fi
   done
   MANIFEST=""
-  [ -n "$PY" ] && MANIFEST=$($PY -c "import json;print(json.load(open('$HOME/aios/plugins/aios/.claude-plugin/plugin.json'))['version'])" 2>/dev/null)
+  [ -n "$PY" ] && MANIFEST=$($PY -c "import json;print(json.load(open('$HOME/aios/plugins/aios/.claude-plugin/plugin.json'))['version'])" 2>/dev/null | tr -d '\r')
   CACHED=$(find "$HOME/.claude/plugins/cache/the-aios/aios" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | while IFS= read -r d; do basename "$d"; done | tr '\n' ' ')
   # Report + prescribe the re-resolve. Do NOT copy the manifest and do NOT delete a directory.
   ```
@@ -698,6 +698,9 @@ elif ! python3 "$INSTALLED" classify --changed "$L" --root "$HOME/aios" --root "
   WHY="the classifier could not answer: $(tail -1 "$SR.err")"
   fallback > "$SR"
 fi
+# On Windows an older classifier ends its lines with CRLF, and every comparison below and in Step 3
+# is of whole lines, so none would match (#644).
+LC_ALL=C tr -d '\r' < "$SR" > "$SR.lf" && mv "$SR.lf" "$SR"
 # A spec this run already switched to is not held (#483): when the previous spec, which had no
 # Step 2.4, ran Step 2.5 first, the vault's update.md is already the clone's, so nothing is left to
 # hold and a hold record naming it would say this machine still runs the old one. Compared with
@@ -1481,7 +1484,7 @@ The installer also prints `! link` when `~/aios` does not lead to the framework 
 ```bash
 if [ ! -f "$HOME/aios/hooks/install/pin-connector.py" ]; then echo "connector pins: held with the scripts; checked on the next update"; else
 for c in "$HOME"/aios/mcps/*/connector.json; do          # every connector whose register pins a version (npx pkg@x.y.z, uvx --from pkg==x.y.z)
-  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; a=r.get("args") or []; print(d.get("id","") if (r.get("command")=="npx" and any("@" in x[1:] and x.rsplit("@",1)[1][:1].isdigit() for x in a)) or (r.get("command")=="uvx" and "--from" in a and "==" in "".join(a[a.index("--from")+1:a.index("--from")+2])) else "")' "$c")
+  id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d.get("register") or {}; a=r.get("args") or []; print(d.get("id","") if (r.get("command")=="npx" and any("@" in x[1:] and x.rsplit("@",1)[1][:1].isdigit() for x in a)) or (r.get("command")=="uvx" and "--from" in a and "==" in "".join(a[a.index("--from")+1:a.index("--from")+2])) else "")' "$c" | tr -d '\r')   # a Windows python3 ends the line with CRLF
   [ -n "$id" ] && python3 "$HOME/aios/hooks/install/pin-connector.py" "$id" | sed "s/^/$id: /"
 done; fi   # on Windows, the interpreter SETUP §10's probe picks
 ```

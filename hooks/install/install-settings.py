@@ -49,7 +49,8 @@ import subprocess
 import sys
 
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
+    # newline: a shell step compares these lines, and a text stdout here would end each one with CRLF (#644).
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8")
 
 # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).

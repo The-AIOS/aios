@@ -13,7 +13,12 @@ Three hooks already carried the guard (`pipeline-executor.py`, `route-insight.py
 applied inconsistently. A rule that lives only in three files is folklore; this is
 the check that makes it a contract.
 
-Exit 0 = clean · 1 = a hook prints non-ASCII without the guard.
+The same line sets the line ending (#644). A text stdout on Windows turns each newline into CRLF,
+and a shell step that reads the output then compares lines that never match, in silence. So a hook
+that carries the guard, and whose output a command's shell step redirects to a file, pipes, or
+captures, must set newline="\\n" in it. The list is read from the commands, not kept here.
+
+Exit 0 = clean · 1 = a hook prints non-ASCII without the guard, or its captured output ends in CRLF.
 """
 import io
 import os
@@ -47,6 +52,50 @@ def reads_and_prints(src):
     return bool(reads and prints)
 
 
+RUNS = re.compile(r"(?:python3|uv run)\s[^|;&>`]*?(hooks/[\w./-]+\.py)[\"']?(?P<rest>[^`]*)")
+TAKEN = re.compile(r"(?<![0-9&])>\s*[\"$~/]|(?<!\|)\|(?!\|)")
+VAR = re.compile(r'^\s*([A-Z_]+)="?[^"\n]*?(hooks/[\w./-]+\.py)"?\s*$')
+
+
+def captured():
+    """{hook: where} for every hook whose output a fenced shell step in a command file reads."""
+    out = {}
+    folder = os.path.join(ROOT, "plugins", "aios", "commands")
+    for fn in sorted(os.listdir(folder)):
+        if not fn.endswith(".md"):
+            continue
+        fenced, names = False, {}
+        for n, line in enumerate(io.open(os.path.join(folder, fn), encoding="utf-8"), 1):
+            if line.lstrip().startswith("```"):
+                fenced, names = not fenced, {}
+                continue
+            if not fenced or line.lstrip().startswith("#"):
+                continue
+            v = VAR.match(line)
+            if v:
+                names[v.group(1)] = v.group(2)
+            for name, path in names.items():
+                line = line.replace('"$%s"' % name, '"%s"' % path)
+            for m in RUNS.finditer(line):
+                rest = re.sub(r"<[\w./ -]+>", "", m.group("rest"))   # <input_file> is a placeholder, not a redirect
+                if TAKEN.search(rest) or line[:m.start()].rstrip().endswith("$("):
+                    out.setdefault(m.group(1), "%s:%d" % (fn, n))
+    return out
+
+
+def crlf_hooks():
+    """Captured hooks whose guard leaves Windows' CRLF in place."""
+    bad = []
+    for rel, where in sorted(captured().items()):
+        p = os.path.join(ROOT, *rel.split("/"))
+        if not os.path.isfile(p):
+            continue
+        src = io.open(p, encoding="utf-8").read()
+        if "sys.stdout.reconfigure(encoding=" in src and not re.search(r'sys\.stdout\.reconfigure\([^)]*newline="\\n"', src):
+            bad.append((rel, where))
+    return bad
+
+
 def main():
     bad = []
     for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, "hooks")):
@@ -70,6 +119,12 @@ def main():
             rel = os.path.relpath(p, ROOT).replace(os.sep, "/")
             bad.append((rel, hits))
 
+    crlf = crlf_hooks()
+    for rel, where in crlf:
+        print('lint-windows-stdout: %s: a shell step reads its output (%s), and on Windows it ends every line with CRLF.' % (rel, where))
+        print('  Use sys.stdout.reconfigure(encoding="utf-8", newline="\\n").')
+    if not bad and crlf:
+        return 1
     if not bad:
         print("lint-windows-stdout: clean — every non-ASCII-printing hook guards Windows stdout")
         return 0
