@@ -59,6 +59,19 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-24 — A card of your own in the App's sidebar
+
+`hash: ` · [#653](https://github.com/The-AIOS/aios/issues/653)
+`pairs: aios-app ≥ 0.22.0`
+
+> **What you can now do.** Say `/aios:card` and what you'd like to keep an eye on: a card with your own information appears in the App's sidebar. The same command changes it or removes it.
+
+**`/aios:card`: your own card in the sidebar** (#653). It brings two or three ideas from your projects and your day, asks what the card should show, puts a first version in the sidebar, and changes it until it's right. If you say yes, `/aios:today` and `/aios:close-day` refresh it; otherwise it stays as it is, and once it's out of date it says since when. Cards show in the AIOS App only.
+
+**Action required** — check first; do only what applies.
+1. **One new command:** if `USER.md` → `## Command personalizations` has no `### /card` section, add it after `### /defenses`, reading `No overrides — use default behavior.`, and change nothing else.
+2. **Start a new Claude session**, last, so the new command loads.
+
 ## 2026-12-23 — Open what you don't trust in a protected session, raise your AIOS's defenses, have an update remove deleted files without stopping, and push vault commits from a sandboxed session
 
 `hash: 92f80c1 · a4a788a` · [#602](https://github.com/The-AIOS/aios/issues/602) · [#586](https://github.com/The-AIOS/aios/issues/586) · [#362](https://github.com/The-AIOS/aios/issues/362) · [#346](https://github.com/The-AIOS/aios/issues/346) · [#390](https://github.com/The-AIOS/aios/issues/390) · [#599](https://github.com/The-AIOS/aios/issues/599) · [#584](https://github.com/The-AIOS/aios/issues/584) · [#621](https://github.com/The-AIOS/aios/pull/621) · [#622](https://github.com/The-AIOS/aios/pull/622) · [#619](https://github.com/The-AIOS/aios/issues/619) · [#620](https://github.com/The-AIOS/aios/issues/620) · [#631](https://github.com/The-AIOS/aios/pull/631) · [#628](https://github.com/The-AIOS/aios/issues/628) · AIOS App 0.21.0 · AIOS Glass 0.7.0

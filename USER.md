@@ -230,6 +230,10 @@ No overrides — use default behavior.
 
 No overrides — use default behavior.
 
+### /card
+
+No overrides — use default behavior.
+
 ### /protected
 
 > A protected session can't read this file, so nothing written here applies to it.

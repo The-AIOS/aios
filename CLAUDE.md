@@ -419,7 +419,7 @@ Custom slash commands invoked via `aios:<name>`.
 
 **Monthly:** `compact` (digest + archive previous month's snapshots + role logs)
 
-**As needed:** `ideas` · `ghost` · `challenge` · `trace` · `connect` · `prospect` (latent opportunities — blind multi-lens sweep) · `uninstall` · `defenses` · `protected` · `learned` · `housekeeping` · `role-report` · `update` · `mcps-setup` · `ingest` · `agent` · `company` (multi-company mount/sync — `--create`/`--mount`/`--sync`/`--sync-all`/`--status`/`--invite`/`--dry-run`) · `collaborate` (shared spaces, Drive/GitHub/local — `--add-project`/`--status`/`--dry-run`)
+**As needed:** `ideas` · `ghost` · `challenge` · `trace` · `connect` · `prospect` (latent opportunities — blind multi-lens sweep) · `uninstall` · `defenses` · `card` · `protected` · `learned` · `housekeeping` · `role-report` · `update` · `mcps-setup` · `ingest` · `agent` · `company` (multi-company mount/sync — `--create`/`--mount`/`--sync`/`--sync-all`/`--status`/`--invite`/`--dry-run`) · `collaborate` (shared spaces, Drive/GitHub/local — `--add-project`/`--status`/`--dry-run`)
 
 See `vault/00 - notes/context/observed/vault-routine.md` for recommended cadence.
 
@@ -435,7 +435,7 @@ See `vault/00 - notes/context/observed/vault-routine.md` for recommended cadence
 
 | Folder | What | When Claude uses it | How to add |
 |---|---|---|---|
-| `plugins/aios/commands/` | aios slash commands (`/aios:today`, etc.) | Invoked via `/aios:{name}` | Add `{name}.md`, sync 3 locations |
+| `plugins/aios/commands/` | aios slash commands (`/aios:today`, etc.) | `/aios:{name}` | Add `{name}.md`, sync 3 locations |
 | `skills/` | Reusable capabilities + `skills/custom/` for extensions | Auto-loaded at session start; describe what you need, Claude matches | Add a folder with `SKILL.md` (canonical or `custom/`) |
 | `hooks/` | Pipeline scripts + `claude-identity/` wrappers | Called by commands; wrappers via install scripts | Add `.py`, document in `_index.md` |
 | `mcps/` | Bundled MCP servers (`mcps/_index.md` = canonical list) | Auto-connected via `settings.json` | Add folder, register in settings |

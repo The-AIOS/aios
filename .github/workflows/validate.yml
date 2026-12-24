@@ -1820,6 +1820,9 @@ jobs:
       - name: a session's open threads are triaged by close-day, never carried by default (#337)
         run: bash tests/session-threads-not-carries.test.sh
 
+      - name: a sidebar card is made, changed and removed only when it was chosen (#653)
+        run: bash tests/card.test.sh
+
       - name: a deferred item stays silent until its date, then comes back once (#341)
         run: bash tests/quiet-until.test.sh
 
@@ -2672,6 +2675,9 @@ jobs:
         run: bash tests/aios-commit.test.sh
       - name: a diverged push with disjoint changes reconciles itself
         run: bash tests/aios-commit-reconcile.test.sh
+      - name: a sidebar card is made, changed and removed on Windows (#653)
+        shell: bash
+        run: bash tests/card.test.sh
 
   connector_windows:
     # Canonical-contract check: skipped when this repo is a FORK or PRIVATE (both are operator vaults; SETUP's clone-and-push path makes a private non-fork).
