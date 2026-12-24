@@ -324,6 +324,8 @@ Open any terminal with Claude Code and say:
 Set up my AI-OS from https://github.com/The-AIOS/aios
 ```
 
+Or paste the same line in the Claude app: open its **Code** tab, start a **Local** session and choose a folder. It needs a paid Claude plan. The app runs on macOS, Windows and Linux (beta, Ubuntu and Debian); so far we have seen this setup go through on a Mac.
+
 Claude reads this file and walks you through the full onboarding — clone → install → personalize → orient → optional company + collaboration → first daily plan. Each step is interactive; you confirm decisions, Claude executes.
 
 **Two things only you can do, asked once, at the start.** Claude will tell you up front if it needs either — together, in one message — and carries on with the rest while you do them:
