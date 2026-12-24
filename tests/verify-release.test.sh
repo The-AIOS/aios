@@ -103,5 +103,35 @@ U="$ROOT/plugins/aios/commands/update.md"
 grep -q 'python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE"' "$U" && ok "update.md runs the installed verifier, not the clone's copy" || no "update.md does not run the installed verifier"
 grep -q 'the release verifier failed (exit $RC)' "$U" && ok "update.md treats a crashed verifier as refused" || no "a crashed verifier is not treated as refused"
 grep -q 'git -C "$CLONE" checkout -q --detach "$COMMIT"' "$U" && ok "update.md applies exactly the verified commit, detached" || no "update.md does not detach to the verified commit"
+# On Windows a text stdout ends the line with CRLF, and the commit is its last field (#644): git refuses
+# "<commit>\r", so nothing would be applied. The step runs as written, with the verifier as it is and as
+# it was before the fix (an older one may be the installed copy). The stand-in python3 gives stdout
+# Windows' line ending, and says it is Windows only while the script sets its streams up.
+BLK=$(awk '/^\*\*Which commit this run applies/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$U")
+[ -n "$BLK" ] || no "could not extract the step that picks the commit"
+mkdir -p "$T/wb" "$T/H/aios/.aios-run" "$T/H/aios/hooks/install"
+cat > "$T/win.py" <<'PY'
+import runpy, subprocess, sys, tempfile   # both read the real platform when first imported
+real, setup = sys.platform, sys.stderr.reconfigure
+def done(**k): sys.platform = real; setup(**k)
+sys.stderr.reconfigure = done
+sys.stdout.reconfigure(newline="\r\n"); sys.argv = sys.argv[1:]
+if "win32" in open(sys.argv[0], encoding="utf-8").read(): sys.platform = "win32"
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v python3)" "$T/win.py" > "$T/wb/python3"; chmod +x "$T/wb/python3"
+new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K1"; S=$(commit keyring)
+echo w > "$W/w"; REL=$(commit one); stag v0.1.0 k1; echo x > "$W/x"; commit after >/dev/null; clone
+VC="$T/H/aios/.aios-run/update-check"; rm -rf "$VC"; cp -R "$T/C" "$VC"; HEAD0=$(git -C "$VC" rev-parse HEAD)
+sed '/^if sys.platform == "win32":$/,/^$/d' "$VR" > "$T/vr-old.py"
+OUT=$(PATH="$T/wb:$PATH" python3 "$VR" "$T/C" "$S")
+case "$OUT" in *$'\r'*) no "the verifier still ends its line with CRLF on Windows" ;; verified*"$REL") ok "on Windows the verifier's line has no carriage return" ;; *) no "the verifier gave no verdict in this harness" "$OUT" ;; esac
+PATH="$T/wb:$PATH" python3 "$T/vr-old.py" "$T/C" "$S" | LC_ALL=C grep $'\r' >/dev/null && ok "control: without the guard it does" || no "control: this harness never writes CRLF, so the cases here prove nothing"
+for v in "$VR" "$T/vr-old.py"; do for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  cp "$v" "$T/H/aios/hooks/install/verify-release.py"; git -C "$VC" checkout -q --detach "$HEAD0"
+  OUT=$(HOME="$T/H" PATH="$T/wb:$PATH" $sh -c "$(printf '%s\n' "$BLK" | sed "s/{stored_hash}/$S/")" 2>&1); RC=$?
+  [ "$RC" = 0 ] && [ "$(git -C "$VC" rev-parse HEAD)" = "$REL" ] && ok "$sh: on Windows the step stands at the verified release ($(basename "$v"))" || no "$sh: on Windows the step does not reach the verified release ($(basename "$v"))" "rc=$RC $OUT"
+done; done
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

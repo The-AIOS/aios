@@ -397,7 +397,8 @@ VR="$HOME/aios/hooks/install/verify-release.py"
 if [ ! -f "$VR" ]; then
   echo "refused	the release verifier is not installed yet; update once with follow=main first"; RC=2
 else
-  R=$(python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE" "$S"); RC=$?; printf '%s\n' "$R"
+  R=$(python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE" "$S"); RC=$?
+  R=$(printf '%s' "$R" | tr -d '\r'); printf '%s\n' "$R"   # on Windows an older verifier ends its line with CRLF
 fi
 case "$RC" in
   0) COMMIT=$(printf '%s' "$R" | cut -f3) ;;    # verified: exactly this release

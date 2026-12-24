@@ -15,8 +15,8 @@ the check that makes it a contract.
 
 The same line sets the line ending (#644). A text stdout on Windows turns each newline into CRLF,
 and a shell step that reads the output then compares lines that never match, in silence. So a hook
-that carries the guard, and whose output a command's shell step redirects to a file, pipes, or
-captures, must set newline="\\n" in it. The list is read from the commands, not kept here.
+whose output a command's shell step redirects to a file, pipes, or captures must carry the guard with
+newline="\\n" in it, whether or not it prints non-ASCII. The list is read from the commands, not kept here.
 
 Exit 0 = clean · 1 = a hook prints non-ASCII without the guard, or its captured output ends in CRLF.
 """
@@ -84,14 +84,14 @@ def captured():
 
 
 def crlf_hooks():
-    """Captured hooks whose guard leaves Windows' CRLF in place."""
+    """Captured hooks that leave Windows' CRLF in place, a hook with no guard at all included."""
     bad = []
     for rel, where in sorted(captured().items()):
         p = os.path.join(ROOT, *rel.split("/"))
         if not os.path.isfile(p):
             continue
         src = io.open(p, encoding="utf-8").read()
-        if "sys.stdout.reconfigure(encoding=" in src and not re.search(r'sys\.stdout\.reconfigure\([^)]*newline="\\n"', src):
+        if not re.search(r'sys\.stdout\.reconfigure\([^)]*newline="\\n"', src):
             bad.append((rel, where))
     return bad
 
