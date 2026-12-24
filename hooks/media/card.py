@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -81,13 +82,13 @@ def meta(path):
         return {}
 
 
-def write_whole(path, data):
+def write_whole(path, data, mode=0o644):
     """The App never reads a half-written file: a private file beside it, then a rename."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -165,6 +166,19 @@ def user_text():
         return None
 
 
+def write_user(text):
+    """USER.md is the person's: the real file is written, a link to it stays a link, and its mode stays."""
+    path = os.path.realpath(USER_MD)
+    write_whole(path, text.encode("utf-8"), stat.S_IMODE(os.stat(path).st_mode))
+
+
+def title_of(m, name):
+    """The title on one line, whatever another tool wrote in board.json."""
+    t = m.get("title") if isinstance(m.get("title"), str) else ""
+    t = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in t)
+    return " ".join(t.split())[:80] or name
+
+
 def mark(name):
     return "<!-- card:%s -->" % name
 
@@ -182,14 +196,23 @@ def kept_by(name, text=None):
 
 def without(text, name):
     """USER.md with this card's lines gone, and the template's sentence back where nothing is left."""
-    nl = "\r\n" if "\r\n" in text else "\n"
     for cmd in set(kept_by(name, text)):
         head, body, rest = section_of(text, cmd)
-        lines = [l for l in body.splitlines() if not l.rstrip().endswith(mark(name))]
-        if not any(l.strip() for l in lines):
-            lines = ["", NO_OVERRIDES, ""]
-        text = head + nl.join(lines) + nl + rest
+        lines = body.splitlines(keepends=True)
+        ours = [i for i, l in enumerate(lines) if l.rstrip().endswith(mark(name))]
+        if not any(l.strip() for i, l in enumerate(lines) if i not in ours):
+            lines[ours[0]] = NO_OVERRIDES + ending(lines[ours[0]])
+            ours = ours[1:]
+        for i in reversed(ours):
+            if i and not ending(lines[i]):          # the file had no final newline: neither does it now
+                lines[i - 1] = lines[i - 1][:len(lines[i - 1]) - len(ending(lines[i - 1]))]
+            del lines[i]
+        text = head + "".join(lines) + rest
     return text
+
+
+def ending(line):
+    return line[len(line.rstrip("\r\n")):]
 
 
 def section_of(text, cmd):
@@ -211,12 +234,19 @@ def with_line(text, cmd, line):
         cut = m.end() + end.start() if end else len(text)
         text = text[:cut].rstrip("\r\n") + nl + nl + "### /%s" % cmd + nl + nl + text[cut:]
     head, body, rest = section_of(text, cmd)
-    lines = [l for l in body.splitlines() if l.strip() != NO_OVERRIDES]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if not lines:
-        lines = [""]
-    return head + nl.join(lines + [line, ""]) + nl + rest
+    lines = body.splitlines(keepends=True)
+    said = [i for i, l in enumerate(lines) if l.strip() == NO_OVERRIDES]
+    full = [i for i, l in enumerate(lines) if l.strip()]
+    if said:                                        # in place of the template's sentence
+        lines[said[0]] = line + ending(lines[said[0]])
+    elif full:                                      # right after the last thing written there
+        last = full[-1]
+        end = ending(lines[last])
+        lines[last] = lines[last][:len(lines[last]) - len(end)] + (end or nl)
+        lines.insert(last + 1, line + end)
+    else:
+        lines = [nl, line + nl] + (lines or [nl])
+    return head + "".join(lines) + rest
 
 
 def other_writers(name):
@@ -255,7 +285,7 @@ def cards():
             continue
         m, at = meta(path), os.path.getmtime(page)
         valid = m.get("valid_for") if isinstance(m.get("valid_for"), (int, float)) else 3600
-        out.append({"name": name, "title": m.get("title") if isinstance(m.get("title"), str) else name,
+        out.append({"name": name, "title": title_of(m, name),
                     "updated": dt.datetime.fromtimestamp(at).astimezone().isoformat(timespec="minutes"),
                     "says_no_update": time.time() - at > valid, "avatar": m.get("kind") == "avatar",
                     "kept_by": kept_by(name, text), "other_writers": other_writers(name)})
@@ -321,14 +351,15 @@ def do_keep(a):
         how = plain(a.how, "--how", 500)
         if "<!--" in how or "-->" in how:
             raise Refused("--how can't hold a comment mark")
-        title = meta(path).get("title") or a.name
+        plain(a.name, "the card's name", 100)
+        title = title_of(meta(path), a.name)
         for c in cmds:
             new = with_line(new, c, '- **Sidebar card "%s".** Only on a computer where `~/aios/hooks/media/card.py list` names `%s`; '
                             'elsewhere skip this without a word. At the end, refresh it: %s Keep the page it has and change only the '
                             'information and the time, then write it with `~/aios/hooks/media/card.py put %s`, run the way `/aios:card` runs it. If that fails, say so in '
                             'one line and go on. %s' % (title, a.name, how if how.endswith(".") else how + ".", a.name, mark(a.name)))
     if new != text:
-        write_whole(USER_MD, new.encode("utf-8"))
+        write_user(new)
     print("ok: kept up to date by %s." % ", ".join("/" + c for c in cmds) if cmds else "ok: nothing updates it now.")
 
 
@@ -345,7 +376,7 @@ def do_remove(a):
         raise Refused("removing \"%s\" needs --yes, the person's yes to exactly this card; nothing changed" % title)
     text = user_text()
     if text is not None and kept:
-        write_whole(USER_MD, without(text, a.name).encode("utf-8"))
+        write_user(without(text, a.name))
     shutil.rmtree(path)
     print("ok: \"%s\" is gone." % title)
 

@@ -102,6 +102,34 @@ sed 's/$/\r/' "$T/USER.before" > "$T/v/USER.md"; cp "$T/v/USER.md" "$T/crlf"; ca
 cp "$T/USER.before" "$T/v/USER.md"; card keep bakery-today --with 7plan --how x
 awk '/^### \/7plan/{f=1} f&&/card:bakery-today/{print "in"; exit} /^## Sources/{exit}' "$T/v/USER.md" | grep in >/dev/null && ok "a command with no section gets one, inside Command personalizations" || no "the new section is in the wrong place" "$(cat "$T/v/USER.md")"
 
+cp "$T/USER.before" "$T/v/USER.md"; card keep bakery-today --nothing
+i=0; while IFS='|' read -r what shape; do i=$((i+1)); printf "$shape" > "$T/v/USER.md"; cp "$T/v/USER.md" "$T/shape"
+  card keep bakery-today --with today --how x; n=$(grep -c 'card:bakery-today -->' "$T/v/USER.md"); card keep bakery-today --nothing
+  [ "$n" = 1 ] && cmp -s "$T/v/USER.md" "$T/shape" && ok "in and out, byte for byte: $what" || no "the spacing changed: $what" "n=$n $(diff "$T/shape" "$T/v/USER.md")"
+done <<'SHAPES'
+two blank lines at the end of the section|## Command personalizations\n\n### /today\n\n- mine\n\n\n### /drift\n\nx\n
+no blank line before the next heading|## Command personalizations\n### /today\n- mine\n### /drift\nx\n
+the end of a file with no final newline|## Command personalizations\n\n### /today\n\n- mine
+the template's sentence, and no final newline|## Command personalizations\n\n### /today\nNo overrides \342\200\224 use default behavior.
+SHAPES
+cp "$T/USER.before" "$T/v/USER.md"; chmod 600 "$T/v/USER.md"
+mode(){ $PYBIN -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$N/v/USER.md"; }
+M0=$(mode); card keep bakery-today --with today --how x; M1=$(mode); card keep bakery-today --nothing
+[ "$M0" = "$M1" ] && [ "$M0" = "$(mode)" ] && ok "USER.md keeps its own permissions" || no "permissions went from $M0 to $M1, then $(mode)"
+chmod 644 "$T/v/USER.md"
+printf '{"title":"Bakery\\nhours \\u2028 today","valid_for":600}' > "$T/boards/bakery-today/board.json"
+card keep bakery-today --with today --how x; n=$(grep -c 'Bakery hours today.*card:bakery-today -->$' "$T/v/USER.md"); card keep bakery-today --nothing
+[ "$n" = 1 ] && cmp -s "$T/v/USER.md" "$T/USER.before" && ok "a title another tool wrote on two lines goes in as one, and comes out whole" || no "half a line stayed" "n=$n $(diff "$T/USER.before" "$T/v/USER.md")"
+printf '{"title":"Bakery","valid_for":600}' > "$T/boards/bakery-today/board.json"
+mkdir -p "$T/real"; mv "$T/v/USER.md" "$T/real/USER.md"
+if ln -s "$T/real/USER.md" "$T/v/USER.md" 2>/dev/null && [ -L "$T/v/USER.md" ]; then
+  card keep bakery-today --with today --how x; n=$(grep -c 'card:bakery-today -->$' "$T/real/USER.md")
+  [ "$n" = 1 ] && [ -L "$T/v/USER.md" ] && ok "a USER.md that is a link stays one, and the real file gets the line" || no "the link was replaced" "n=$n $(ls -l "$T/v")"
+  card remove bakery-today --yes; [ -L "$T/v/USER.md" ] && cmp -s "$T/real/USER.md" "$T/USER.before" && ok "and removing the card does the same" || no "remove replaced the link, or left the line"
+  card put bakery-today --new --title Bakery --valid-for 600 --page "$P"
+else echo "  skip links aren't available here"; fi
+rm -f "$T/v/USER.md"; cp "$T/USER.before" "$T/v/USER.md"; card keep bakery-today --with 7plan --how x
+
 echo "-- remove --"
 card put week --new --title "Week" --valid-for 600 --page "$P"; card keep week --with today --how "the week"
 printf 'BOARD = "boards/bakery-today"\n' > "$T/v/hooks/custom/writer.py"; printf 'x = "boards/week-other"\n' > "$T/v/hooks/custom/other.py"
