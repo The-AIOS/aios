@@ -20,7 +20,9 @@
 #       a .git/aios-push-pending marker the close rituals sweep.
 #
 # USAGE
-#   aios-commit -m "message" [--no-push] [--] <path> [<path> ...]
+#   aios-commit [-C <folder>] -m "message" [--no-push] [--] <path> [<path> ...]
+#     -C runs it as if started in <folder>, as `git -C` does. Without -C it uses the repo of the
+#     current directory, or, outside any repo, the repo this file is in.
 #   aios-commit -m "message" --vault [--no-push]
 #     --vault sweeps the changed vault paths for you (space- AND rename-safe: it enumerates
 #     `git diff --name-only HEAD` ∪ untracked under vault/ + .aios-update + USER.md + INTENT.md, minus machine-local
@@ -47,6 +49,19 @@ set -uo pipefail
 
 die(){ echo "aios-commit: $*" >&2; exit 1; }
 
+# Resolve $0 to this file's real path BEFORE any cd (-C and the repo root both change directory, and
+# a relative $0 would then point nowhere). install-git-hooks.sh links ~/.local/bin/aios-commit here,
+# and a bare `dirname "$0"` then looked for the scanner in ~/.local/bin/git/ and refused every commit
+# made by the short name. A readlink loop, not `readlink -f`/`realpath` — bash 3.2 + older macOS lack both.
+_SELF="$0"; _HOPS=0
+case "$_SELF" in /*) ;; *) _SELF="$PWD/$_SELF" ;; esac
+while [ -L "$_SELF" ] && [ "$_HOPS" -lt 40 ]; do
+  _HOPS=$((_HOPS+1))
+  _LDIR="$(cd -P "$(dirname "$_SELF")" && pwd)"
+  _SELF="$(readlink "$_SELF")"
+  case "$_SELF" in /*) ;; *) _SELF="$_LDIR/$_SELF" ;; esac
+done
+
 MSG=""; NO_PUSH=0; VAULT_MODE=0; PATHS=(); UNTRACK=(); EXECS=()
 addmsg(){ if [ -z "$MSG" ]; then MSG="$1"; elif [ -n "$1" ]; then MSG="$MSG
 
@@ -57,6 +72,9 @@ while [ $# -gt 0 ]; do
     # overwrite the last, so `-m subject -m trailers` committed the trailers alone (#374).
     -m)   addmsg "${2:-}"; shift 2 ;;
     -m*)  addmsg "${1#-m}"; shift ;;
+    # -C <folder>: run as if started there, as `git -C` does (#586). The documented call is
+    # `~/aios/hooks/vault/aios-commit -C ~/aios …`, one command with no `cd` in front.
+    -C)   [ -n "${2:-}" ] || die "-C needs a folder"; cd "$2" 2>/dev/null || die "-C: cannot enter $2"; shift 2 ;;
     --no-push) NO_PUSH=1; shift ;;
     --vault) VAULT_MODE=1; shift ;;
     # --untrack: record a path's REMOVAL from tracking while leaving the file on disk.
@@ -77,7 +95,13 @@ done
 # path is required — aios-commit NEVER stages -A (that is the bug it prevents).
 [ "$VAULT_MODE" = 1 ] || [ ${#PATHS[@]} -gt 0 ] || [ ${#UNTRACK[@]} -gt 0 ] || die "need at least one path (or --vault / --untrack) — aios-commit never stages -A"
 
-git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repo"
+# Outside any repo (and no -C), use the repo this file is in: ~/aios/hooks/vault/aios-commit called
+# from anywhere commits to ~/aios. Inside another repo, that repo wins, as before: install-git-hooks
+# guards other repos with this same file.
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  cd "$(dirname "$_SELF")" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 \
+    || die "not inside a git repo (run it from the repo, or name it with -C <folder>)"
+fi
 GIT_DIR=$(git rev-parse --absolute-git-dir)
 TOPLEVEL=$(git rev-parse --show-toplevel)
 cd "$TOPLEVEL" || die "cannot cd to repo root"
@@ -427,16 +451,7 @@ fi
 # token pasted into `-m` used to go straight in. A scanner that is missing FAILS CLOSED — the old
 # `[ -x "$SCAN" ] &&` made "no scanner" and "clean" the same outcome. It runs through `bash`, so a
 # checkout that lost the +x bit (a Windows clone, a zip) still scans instead of refusing forever.
-# Resolve $0 through symlinks first: install-git-hooks.sh links ~/.local/bin/aios-commit here, and a
-# bare `dirname "$0"` then looked for the scanner in ~/.local/bin/git/ and refused every commit made
-# by the short name. A readlink loop, not `readlink -f`/`realpath` — bash 3.2 + older macOS lack both.
-_SELF="$0"; _HOPS=0
-while [ -L "$_SELF" ] && [ "$_HOPS" -lt 40 ]; do
-  _HOPS=$((_HOPS+1))
-  _LDIR="$(cd -P "$(dirname "$_SELF")" && pwd)"
-  _SELF="$(readlink "$_SELF")"
-  case "$_SELF" in /*) ;; *) _SELF="$_LDIR/$_SELF" ;; esac
-done
+# $0 was resolved to this file's real path at the top (_SELF).
 SCAN="$(cd -P "$(dirname "$_SELF")/.." && pwd)/git/secret-scan.sh"   # this file is hooks/vault/ (#309)
 [ -f "$SCAN" ] || die "secret scanner not found at $SCAN — refusing to commit unscanned"
 MSGF=$(mktemp "${TMPDIR:-/tmp}/aios-commit-msg.XXXXXX") || die "cannot create a temp file for the message scan"
@@ -752,7 +767,19 @@ else
       # governs domains, not the ssh transport. Observed 2026-07-27; it previously fell
       # through to "cause not recognized", which is how it was found.
       echo "aios-commit: PUSH BLOCKED (no network egress) — $(git rev-parse --short HEAD) is committed locally but NOT pushed." >&2
+      if [ -f "$HOME/.claude/aios-defenses.json" ]; then
+        # The defenses' Raised level keeps sandboxed sessions off GitHub on purpose (#346): never
+        # advise allowing it; the push is the operator's, from their own terminal.
+        echo "aios-commit: your defenses are Raised, which keeps sessions off GitHub. Push from your own terminal: git -C \"$(pwd)\" push" >&2
+      else
       echo "aios-commit: this will NOT retry on its own in a sandboxed call. Either allow the git TRANSPORT host in the sandbox network allowlist (e.g. github.com — api.github.com is the REST host and does NOT cover git push), or re-run with network access: git -C \"$(pwd)\" push" >&2
+      # An SSH remote cannot get through the sandbox's proxy at all, so name the two routes that
+      # work: an HTTPS remote with github.com allowed, or a push from the operator's own terminal (#586).
+      # `ls-remote --get-url` names the push remote's URL without touching the network.
+      case "$(git ls-remote --get-url 2>/dev/null)" in
+        git@*|ssh://*) echo "aios-commit: this remote is SSH, which a sandboxed call cannot reach. Either switch the vault's remote to HTTPS and allow github.com in the sandbox network allowlist, or push from your own terminal: git -C \"$(pwd)\" push" >&2 ;;
+      esac
+      fi
       ;;
     *"ould not resolve host"*|*"etwork is unreachable"*|*"onnection timed out"*|*"ailed to connect"*)
       echo "aios-commit: push deferred — offline (transient). Retries on the next aios-commit or a manual push." >&2

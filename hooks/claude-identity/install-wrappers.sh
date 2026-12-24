@@ -242,7 +242,7 @@ _claude_with_respawn() {
   # is the right default). Override via $CLAUDE_MODEL env var for cheaper
   # Sonnet sessions, 3P providers (Bedrock/Vertex), or non-1M Opus.
   # Examples:
-  #   (default — no setup needed)                 # claude-opus-5-5[1m] — 1M context Opus
+  #   (default — no setup needed)                 # claude-opus-5-6[1m] — 1M context Opus
   #   export CLAUDE_MODEL='claude-sonnet-4-6'     # cheaper Sonnet sessions
   #   export CLAUDE_MODEL='opus'                  # alias for latest base Opus (no [1m])
   #   export CLAUDE_MODEL='sonnet'                # alias for latest Sonnet
@@ -258,7 +258,7 @@ _claude_with_respawn() {
   # Opus 5.5 shipped while this still read claude-opus-5[1m]; nothing reported the gap.
   # install-wrappers.ps1 carries the same literal — tests/model-routing.test.sh fails the
   # build if the two ever disagree, or if MODEL-ROUTING.md's judgment row names another model.
-  local model_to_use="${CLAUDE_MODEL:-claude-opus-5-5[1m]}"
+  local model_to_use="${CLAUDE_MODEL:-claude-opus-5-6[1m]}"
   local -a model_args=(--model "$model_to_use")
   # CLAUDE_INHERIT_MODEL=1 (`spawn --inherit-model`): start with NO --model, so the session runs
   # on the model the operator saved (`/model`, settings.json), as a plain `claude` does. A surface
@@ -761,7 +761,7 @@ ${1#*=}"; shift ;;
   case "$tier" in
     frontier)    spawn_model='claude-fable-5-2' ;;
     judgment|"") spawn_model="" ;;
-    scale)       spawn_model='claude-sonnet-5-5' ;;
+    scale)       spawn_model='claude-sonnet-5-6' ;;
     fast)        spawn_model='claude-haiku-5-5' ;;
     mechanical)  spawn_model='claude-sonnet-4-6' ;;   # legacy alias — do not remap
     *) echo "⚠️  spawn: unknown --tier '$tier' (use: frontier | judgment | scale | fast — 'mechanical' also still accepted)" >&2; return 1 ;;
@@ -787,8 +787,8 @@ ${1#*=}"; shift ;;
   case "$advisor" in
     "") ;;
     frontier) spawn_advisor='claude-fable-5-2' ;;
-    judgment) spawn_advisor='claude-opus-5-5' ;;
-    scale)    spawn_advisor='claude-sonnet-5-5' ;;
+    judgment) spawn_advisor='claude-opus-5-6' ;;
+    scale)    spawn_advisor='claude-sonnet-5-6' ;;
     fast)     spawn_advisor='claude-haiku-5-5' ;;
     -*)       echo "⚠️  spawn: --advisor needs a rung or a model id" >&2; return 1 ;;
     *[!A-Za-z0-9._\[\]-]*) echo "⚠️  spawn: --advisor '$advisor' is not a rung or a model id" >&2; return 1 ;;

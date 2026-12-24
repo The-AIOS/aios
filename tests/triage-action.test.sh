@@ -7,7 +7,9 @@
 #     an App install problem filed here suggests aios-app, a framework issue suggests
 #     nothing, and no matches + no suggestion means no comment at all
 #   * the workflow runs only on "opened", checks out only the base repo, never the PR's
-#     code, and asks for comment permissions only
+#     code; only the issue job may comment, and a PR runs on `pull_request` with a
+#     read-only token and writes the job summary only (#554: GitHub refuses
+#     `pull_request_target` on a public repo by default, so every PR run failed to start)
 #   * the script makes no call that closes, labels, edits or transfers anything
 #   * it starts in dry-run: without TRIAGE_MODE=comment it posts nothing
 # ─────────────────────────────────────────────────────────────────────────────
@@ -47,7 +49,12 @@ forbidden=$(grep -nvE '^[[:space:]]*//' "$S" | grep -E "issues\.(update|lock|add
 [ -z "$forbidden" ] && ok "the script makes no call that closes, labels, edits or transfers" || no "forbidden calls in the script" "$forbidden"
 grep -E '^\s+types: \[opened\]' "$W" | wc -l | grep -q 2 && ok "it runs only when an issue or PR is opened" || no "it runs on more than 'opened'"
 perm=$(awk '/^permissions:/{f=1;next} f&&/^[a-z]/{exit} f' "$W" | tr -d ' ' | grep -v '^$' | sort | tr '\n' ' ')
-[ "$perm" = "contents:read issues:write pull-requests:write " ] && ok "comment permissions only" || no "unexpected permissions" "$perm"
+[ "$perm" = "contents:read " ] && ok "the workflow's own token reads only" || no "unexpected workflow permissions" "$perm"
+jperm(){ awk -v j="  $1:" '$0==j{f=1;next} f&&/^  [a-z]/{exit} f&&/^    permissions:/{p=1;next} p&&/^      [a-z-]+:/{print;next} p{p=0}' "$W" | tr -d ' ' | sort | tr '\n' ' '; }
+[ "$(jperm first-look-issue)" = "contents:read issues:write " ] && ok "the issue job may comment, nothing more" || no "unexpected issue-job permissions" "$(jperm first-look-issue)"
+[ "$(jperm first-look-pr)" = "contents:read pull-requests:read " ] && ok "the PR job reads only" || no "unexpected PR-job permissions" "$(jperm first-look-pr)"
+grep -E '^\s+pull_request_target:' "$W" >/dev/null && no "pull_request_target is back" "GitHub refuses it on a public repo by default, and every PR run fails to start (#554)" || ok "PRs run on pull_request, not pull_request_target"
+awk '/^  first-look-pr:/{f=1} f' "$W" | grep -E '^\s+TRIAGE_MODE: dry-run$' >/dev/null && ok "a PR's first look is always a dry run" || no "the PR job can be switched to commenting" "its token is read-only; TRIAGE_MODE there must be dry-run"
 grep -F 'github.event.pull_request.head' "$W" >/dev/null && no "the workflow checks out the PR's code" || ok "it never checks out the PR's code"
 grep -F "process.env.TRIAGE_MODE || 'dry-run'" "$S" >/dev/null && ok "it starts in dry-run unless TRIAGE_MODE=comment" || no "dry-run is not the default"
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"

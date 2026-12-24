@@ -155,6 +155,16 @@ def update(payload: str, gen=None) -> None:
         sys.stderr.write(f"claude-identity cache: write failed: {e}\n")
         return
 
+    # The same numbers again, filed under the session that reported them. The file
+    # above holds ONE reading for every session on the machine; after a rotation it
+    # alternates between sessions, some repeating numbers from before the rotation,
+    # and nothing in it says which session wrote it or how old its numbers are.
+    # Never allowed to cost a turn.
+    try:
+        record_session_reading(data, gen, out)
+    except Exception as e:
+        sys.stderr.write(f"claude-identity cache: session reading skipped: {e}\n")
+
     # Fire-and-forget watch invocation (rate-limited so we don't spawn on
     # every statusLine render). Any failure here is non-fatal — the launchd
     # safety-net will still catch threshold crossings within 30 min.
@@ -164,6 +174,206 @@ def update(payload: str, gen=None) -> None:
         )
     except Exception as e:
         sys.stderr.write(f"claude-identity cache: watch kick skipped: {e}\n")
+
+
+# ── one reading per session ─────────────────────────────────────────────────
+# rate-limit-cache.json is the seat's single, shared reading and stays exactly as
+# it was (the watcher rotates on it). Beside it, each session keeps its own last
+# reading, so that after a rotation the watcher can tell, session by session,
+# which account last answered it. One file per session, not one shared file: dozens of
+# sessions rewriting a single JSON several times a turn would lose readings to
+# each other. The weekly reset time is what identifies the account a session is
+# really drawing from (it differs per account); the percentages ride along.
+#
+# There is deliberately no account field. What .claude.json names at write time
+# is the account the TOOL believes is active, not the one this session's token
+# belongs to -- the two differ exactly in the case these files exist to catch.
+SESSION_READINGS_DIR = "rate-limit-sessions"
+SESSION_PRUNE_MARK = ".pruned"
+SESSION_PRUNE_EVERY_SECS = 3600
+SESSION_READING_MAX_AGE_SECS = 7 * 86400
+
+
+def _safe_session_id(sid) -> str:
+    """The session id as a file name, or "" when it cannot be one."""
+    if not isinstance(sid, str):
+        return ""
+    sid = sid.strip()
+    if not sid or len(sid) > 128 or not all(c.isalnum() or c in "-_" for c in sid):
+        return ""
+    return sid
+
+
+def _registry_entry(cfg: str, sid: str) -> dict:
+    """The session registry's row for this session id ({} when there is none)."""
+    d = os.path.join(cfg, "sessions")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return {}
+    for fn in names:
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(d, fn), encoding="utf-8") as f:
+                row = json.load(f)
+        except Exception:
+            continue
+        if isinstance(row, dict) and row.get("sessionId") == sid:
+            return row
+    return {}
+
+
+# The status line refreshes on its own (typing, a timer) and every refresh repeats the
+# rate limits of the session's LAST API response, however old. So when the reading was
+# written says nothing about which account answered: a session idle since before a
+# rotation re-reports the old account's numbers forever. What dates the numbers is the
+# last response itself -- the newest assistant entry in the session's transcript.
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
+
+def _iso_epoch(ts):
+    """ISO-8601 UTC ('2026-01-02T03:04:05.678Z') to epoch seconds, or None."""
+    if not isinstance(ts, str) or len(ts) < 19:
+        return None
+    import calendar
+    try:
+        base = time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return None
+    if not ts.endswith("Z") and "+" not in ts[19:]:
+        return None  # only UTC is written there; anything else is not guessed at
+    return calendar.timegm(base)
+
+
+def last_response_at(path, prev: dict = None):
+    """When the session last got an API response: the timestamp of the newest
+    `assistant` entry in its transcript, read from the file's tail only. Reuses
+    the previous reading's value while the transcript is unchanged, so most renders
+    cost one stat. None when there is no transcript or no response in its tail."""
+    prev = prev or {}
+    if not isinstance(path, str) or not path:
+        return None, None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, None
+    stamp = f"{st.st_size}:{st.st_mtime_ns}"
+    if prev.get("transcript_stamp") == stamp:
+        return prev.get("last_response_at"), stamp
+    # Backwards in growing steps: the newest response is almost always in the last
+    # few kilobytes, and this runs on every render while a turn writes the file.
+    step = 16 * 1024
+    while True:
+        want = min(step, st.st_size, TRANSCRIPT_TAIL_BYTES)
+        try:
+            with open(path, "rb") as f:
+                f.seek(st.st_size - want)
+                tail = f.read(want)
+        except OSError:
+            return None, None
+        lines = tail.split(b"\n")
+        if want < st.st_size:
+            lines = lines[1:]  # the first line of a partial tail is cut
+        for raw in reversed(lines):
+            # Transcripts are compact JSON; only an assistant row is worth parsing.
+            if b'"type":"assistant"' not in raw:
+                continue
+            try:
+                row = json.loads(raw)
+            except Exception:
+                continue
+            if not isinstance(row, dict) or row.get("type") != "assistant":
+                continue
+            msg = row.get("message") if isinstance(row.get("message"), dict) else {}
+            if msg.get("model") == "<synthetic>" or row.get("isApiErrorMessage"):
+                continue  # written by the client, not answered by the API
+            at = _iso_epoch(row.get("timestamp"))
+            if at is not None:
+                return at, stamp
+        if want >= st.st_size or want >= TRANSCRIPT_TAIL_BYTES:
+            return None, stamp
+        step *= 4
+
+
+def record_session_reading(data: dict, gen, out: dict) -> None:
+    """Write this session's last reading to rate-limit-sessions/<session_id>.json.
+    No session id in the payload: nothing is written (a reading nobody can name is
+    no help in telling sessions apart)."""
+    sid = _safe_session_id(data.get("session_id"))
+    if not sid:
+        return
+    cfg = config_dir()
+    reg = _registry_entry(cfg, sid)
+    name = data.get("session_name") or reg.get("name") or ""
+    try:
+        pid = int(reg.get("pid") or 0) or None
+    except (TypeError, ValueError):
+        pid = None
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from _fs import write_json_atomic
+    readings = os.path.join(cfg, SESSION_READINGS_DIR)
+    dst = os.path.join(readings, sid + ".json")
+    try:
+        with open(dst, encoding="utf-8") as f:
+            prev = json.load(f)
+        prev = prev if isinstance(prev, dict) else {}
+    except Exception:
+        prev = {}
+    responded, stamp = last_response_at(data.get("transcript_path"), prev)
+    write_json_atomic(dst, {
+        "session_id": sid,
+        "name": name if isinstance(name, str) else "",
+        "pid": pid,
+        "seat_gen": gen,
+        "captured_at": out["captured_at"],
+        # When the API last answered this session: what dates the numbers below.
+        "last_response_at": responded,
+        "transcript_stamp": stamp,
+        "five_hour_pct": out["five_hour_pct"],
+        "five_hour_resets_at": out["five_hour_resets_at"],
+        "seven_day_pct": out["seven_day_pct"],
+        "seven_day_resets_at": out["seven_day_resets_at"],
+    })
+    prune_session_readings(readings)
+
+
+def prune_session_readings(readings: str, now=None, force: bool = False) -> None:
+    """Drop readings of sessions that are gone, at most once an hour. A reading whose
+    pid is known and no longer alive goes; one with NO pid (the registry had no row
+    for it) proves nothing about liveness and goes only once it is older than a week."""
+    now = time.time() if now is None else now
+    mark = os.path.join(readings, SESSION_PRUNE_MARK)
+    if not force:
+        try:
+            if now - os.path.getmtime(mark) < SESSION_PRUNE_EVERY_SECS:
+                return
+        except OSError:
+            pass
+    try:
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write(str(int(now)))
+    except OSError:
+        return
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from _fs import pid_alive
+    for fn in os.listdir(readings):
+        if not fn.endswith(".json"):
+            continue
+        p = os.path.join(readings, fn)
+        try:
+            with open(p, encoding="utf-8") as f:
+                r = json.load(f)
+            pid = int(r.get("pid") or 0)
+            at = float(r.get("captured_at") or 0)
+        except Exception:
+            pid, at = 0, 0.0
+        gone = (pid > 0 and not pid_alive(pid)) or now - at > SESSION_READING_MAX_AGE_SECS
+        if gone:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 def load_watch():

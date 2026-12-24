@@ -383,6 +383,8 @@ Several things can ask for a swap at once: every open session's statusLine kicks
 | `~/.claude/identities/{email}/userID.txt` | 64-char user ID | 600 |
 | `~/.claude/identities/{email}/last-limits.json` | Last observed limits for that account — from the watcher, or from a token session | 600 |
 | `~/.claude/rate-limit-cache.json` | Latest quota snapshot from Stop hook | 600 |
+| `~/.claude/rate-limit-sessions/{session_id}.json` | Each session's own last reading: name and pid when the session registry knows them, the 5h and 7d percentages and reset times, and when the API last answered the session (from its transcript). No account field: the account `.claude.json` names is not necessarily the one that session draws from. Pruned at most hourly: a known dead pid, or older than a week | 600 |
+| `~/.claude/rotation-alert.json` | The last adoption warning: the sessions answered after the rotation that still report the previous account, how many have no data, and how they were judged. Removed once none does | 600 |
 | `~/.claude/quota-watch.armed.json` | The first reading over threshold, waiting for the second that confirms it | 600 |
 | `~/.aios/accounts.json` | The account list: order, alias, plan, in or out of rotation | 600 |
 | `~/.aios/accounts-state.json` | Each account's weekly renewal date and refresh-token expiry. Dates only | 600 |
@@ -412,11 +414,17 @@ None of these should ever be committed — `~/.claude/` and `~/.aios/` are outsi
 **`cache stale (Ns) — no active session; skip`**
 → Cache is older than 30 min; no Claude session has fired a Stop hook recently. Expected during long idle periods.
 
-**Swap ran but my running Claude Code session seems stuck on the old account**
-→ Claude Code caches the OAuth token in memory at session start. The Keychain swap affects NEW spawns. Restart your session (or wait for the token to refresh naturally).
+**`ADOPTION FAILED` after a rotation**
+→ Read the line before acting on it. With per-session readings it names only sessions the API answered **after** the rotation whose numbers still carry the previous account's weekly reset (`stale_sessions` in `~/.claude/rotation-alert.json`); restart or resume only those. `python3 adoption-table.py` lists every open session with its verdict (adopted, lagging, no data). *No data* means the session has made no request since the rotation: its status line keeps repeating the numbers of its last response, which says nothing about the account it would use next. If the warning says it was *judged by percentage*, the two accounts could not be told apart by their weekly reset, and the names are less certain. A warning that speaks of the *shared reading* comes from a machine with no per-session readings yet: it cannot say which session, or whether any is really on the previous account (lesson 4).
 
 **A session stops on "This session belongs to another account" after a swap**
 → The seat moved to an account pair Claude Code has not approved (lesson 10). Every `switch` now approves the pairs between your captured accounts of one organization, so this does not recur inside one organization. A dialog that is already open stays open until answered: pick **Continue, and don't ask again**. A move across organizations still asks, on purpose.
+
+**After a swap a session shows a name ending in "(Branch)" and stops receiving inbox messages**
+→ Someone answered that dialog with **Copy to the new account**. The copy is a new session: new session id, no Remote Control, and a registry name taken from the first message it shows instead of the name it had. The spawn inbox addresses sessions by registry name, so nothing sent to the old name arrives. The watcher reports it once per session (a `BRANCHED SESSION` line in `quota-watch.log` and a notification) with the name the same process had before. Type `/rename <that name>` in its tab, then `/remote-control`.
+
+**You rotate across organizations on purpose and nobody is there to answer the dialog**
+→ `switch` approves moves inside one organization only (lesson 10), so with accounts in different organizations every open session stops on the dialog at its next request after each rotation. If every captured account is yours and the move is intended, say so once: create an empty `approve-cross-org-moves` file in the identities folder (or set `AIOS_APPROVE_CROSS_ORG_MOVES=1`; the file also covers rotations the watcher fires). From the next `switch` on, the pairs between all captured accounts are approved, under the same limits: captured accounts only, absent pairs only, an explicit `false` stays `false`. Observed on one macOS deployment (Claude Code 2.1.337, five accounts in five organizations): with no pair approved, a rotation forked six of about 25 open sessions; with the pairs approved and Claude Code's own `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` also set, the next rotation forked none of 28 and stopped none. The two were applied together, so that run does not show which one was enough. It is off by default: which organization a conversation continues under is a data decision.
 
 **Keychain prompts every run, even after "Always Allow"**
 → Keychain Access > `Claude Code-credentials` > right-click > Access Control. Ensure the `security` binary is listed, or loosen to "Allow all applications".
@@ -446,19 +454,29 @@ Claude Code runs `hooks` and `statusLine` commands through a POSIX shell (`sh` o
 
 Bash-only features such as process substitution (`>(...)`) and arrays need an explicit `bash -c '...'` wrapper, which is why the keep snippet in step 6 uses one. If your own status line comes out blank, check for bash-only syntax outside such a wrapper.
 
-### 4. A running session adopts a swapped credential on its NEXT API request
+### 4. Whether a running session adopts a swapped credential is the client's behaviour: check it, don't assume it
 
 > **This entry said the opposite until 2026-08-12, and that is the lesson.** It read *"The running session keeps its token in memory"* and built three conclusions on it. The belief was corrected in the `2026-05-28` CHANGELOG entry — which explicitly records this README being fixed — but the fix never landed here. So the doc kept teaching the false version for two and a half months while the changelog claimed it had been corrected, and two code files went on citing it. **A correction that isn't propagated is not a correction**; it is a second source of truth that disagrees with the first.
+>
+> **And then it over-corrected.** It went on to say the mechanism was "the client's, not the platform's", from one measurement on one platform with one credential store. On macOS that does not hold as written. What follows separates what was measured, what was only read in the client's code, and what nobody knows yet.
 
-When `claude-switch` runs mid-session, the running session picks the new credential up on its **next API request** — no restart, no waiting for a ~1h token refresh.
+**Measured — Linux, Claude Code 2.1.223, credentials in a file.** When `claude-switch` runs mid-session, the running session picks the new credential up on its **next API request**: no restart, no waiting for a ~1h token refresh. The client `stat()`s the credential file *on the request path* and purges its in-memory token caches when the mtime changes, before the not-expired early return. It is not a background watcher: bumping the file's mtime 40 times at 1s intervals produced re-reads **only at the 3 request boundaries** (#15).
 
-**Why**, measured on Claude Code 2.1.223: the client `stat()`s the credential store *on the request path* and purges its in-memory token caches when the mtime changes, before the not-expired early return. It is not a background watcher — bumping the credential file's mtime 40 times at 1s intervals produced re-reads **only at the 3 request boundaries**. So the check rides the request: swap the file, and the next turn is the new account. (Reported and measured in #15, on Linux; the mechanism is the client's, not the platform's.)
+**Read in the client's code, not measured — macOS, Claude Code 2.1.337.** On macOS the store is the Keychain, and `switch` writes only the Keychain item; there is no credential file whose date could change. The code has two paths:
+- When the credential file does not exist, the client's check discards the tokens it holds in memory and re-reads the Keychain (behind a cache of about 30 seconds). If the token changed, it takes the new one. So on this path no file date is needed, and a session can move by itself.
+- In another mode the client keeps a handle to a credential store of its own and compares that file's version (device, inode, size, modification time). While the version is unchanged and its token is still usable, it does not re-read anything. A rotation that writes only the Keychain would not reach a session in this mode until its token stops working.
 
-**Implications** — each one inverts an earlier conclusion:
-- **Auto-swaps are not best-effort.** The current session moves too, so it stops burning the exhausted account's quota. That is the entire point of the autopilot, and it does work mid-task.
-- **You do not need to restart to hand over.** The old advice ("new terminal + new `claude` spawn") was doing nothing except costing you your session.
+**Observed on one macOS deployment, Claude Code 2.1.337.** After rotations, the shared reading (`rate-limit-cache.json`) alternated between the two accounts for up to an hour, and the old adoption check reported failures. Per-session readings then showed that every session the API answered after a rotation was on the new account. The previous account's numbers came from sessions that had made no request since the rotation: a status line repeats its last response's numbers on every refresh, and the shared reading mixed them in with no way to tell. So the old check gave false positives on stale readings. That is one deployment on one day; it does not show that every session always moves.
+
+**Not known:** whether either path, or which, is what moved the sessions above; how often the re-read check runs; where the second mode's file lives. Do not build on any of these until one is measured.
+
+**What the watcher does about it.** It neither assumes adoption nor judges it from the shared reading. Each session files its own usage reading (`rate-limit-sessions/`) with the time the API last answered it. After a rotation the check looks only at sessions answered after it, and names any whose numbers still carry the previous account's weekly reset time. Sessions with no response since the rotation are *no data*, not lagging. `python3 adoption-table.py` (read-only) prints the same verdict for every open session.
+
+**Implications:**
+- **Where the client adopts on the next request, the current session stops burning the exhausted account mid-task**, which is the point of the autopilot. The per-session check exists so that this is verified on every rotation instead of assumed, by either side.
+- **Restart only what the warning names, if it names anything.** Restarting every open session costs every session its context, and an idle session's stale numbers are not evidence that it needs one.
 - **`_resume.py` no longer has a token-related job.** It is kept, and still reachable via `CLAUDE_AUTOSWAP_RESPAWN=1`, but it is now a hard restart on rotation and nothing more. Its docstring says so at the top; do not reason from the paragraph beneath.
-- **The 15-min cooldown stays, on a different justification.** It was originally defended as a token-in-memory guard, which is void. It survives because the *cache* — not the token — lags: for a short window after a swap, `rate-limit-cache.json` can still report the previous account's percentages against the new `oauthAccount` email, and acting on that reading would ping-pong. The guard is against stale telemetry, not stale credentials. It is deliberately unchanged at `COOLDOWN_SECS = 900` rather than shortened on inference — shortening it wants its own measurement.
+- **The 15-min cooldown stays, on a different justification.** It was originally defended as a token-in-memory guard, which is not the general case (see above). It survives because the *cache* — not the token — lags: for a short window after a swap, `rate-limit-cache.json` can still report the previous account's percentages against the new `oauthAccount` email, and acting on that reading would ping-pong. The guard is against stale telemetry, not stale credentials. It is deliberately unchanged at `COOLDOWN_SECS = 900` rather than shortened on inference — shortening it wants its own measurement.
 
 **What the swap latency actually depends on** is therefore not adoption but *evaluation*: the threshold has to be checked before the cap is crossed. `_cache.py` ticks the watcher every `WATCH_TICK_SECS = 30` with headroom, tightening to `WATCH_TICK_SECS_HOT = 3` above `HOT_ZONE_PCT = 85`, because parallel subagents can cross a cap inside a 30-second blind window.
 
@@ -491,4 +509,6 @@ That defeats rotation, whose whole point is that nobody is there to answer. So `
 - **One organization only.** Within an organization the history stays with the same owner, so the answer is always "continue". A move across organizations is a data decision, and it still asks.
 - **Captured accounts only.** The pairs come from `identities/*/oauthAccount.json`, which you made with `--capture`.
 - **Absent pairs only.** A pair set to `false` stays `false`. `AIOS_APPROVE_SAME_ORG_MOVES=0` in the environment turns the approvals off.
+
+Moves across organizations are approved only on request: an `approve-cross-org-moves` file in the identities folder, or `AIOS_APPROVE_CROSS_ORG_MOVES=1`.
 

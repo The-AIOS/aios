@@ -21,7 +21,9 @@ Lazy imports: google-auth and googleapiclient are imported inside functions
 to avoid ~200ms startup cost when they're not needed.
 """
 
+import importlib.util
 import sys
+import stat
 import time
 import json
 import re
@@ -80,6 +82,54 @@ _creds_lock = Lock()
 
 
 _log_broken = False  # so an unwritable log warns once, not once per call
+
+
+def _on_disk(path):
+    """"here", "hidden", "absent" or "unsure". A sandbox hides a file by refusing it (macOS) or by putting a device
+    over it (Linux). `Path.exists()` calls that absent, or raises on Python 3.11 to 3.13, so a session under
+    the defenses' Raised level was told to set up a source that was set up and fine."""
+    try:
+        return "hidden" if stat.S_ISCHR(path.stat().st_mode) else "here"
+    except (FileNotFoundError, NotADirectoryError):
+        # On Linux a hidden FOLDER looks empty, so a file inside one is never proof that it is missing.
+        return "unsure" if sys.platform.startswith("linux") and _defenses_raised() else "absent"
+    except OSError:
+        return "hidden"
+
+
+def _defenses_raised():
+    """"Raised", "partly raised" or "" (hooks/install/defenses.py reads the level from the live settings). Partly
+    raised counts only with the sandbox on: without it nothing is hidden from a command, so the level explains nothing."""
+    global _raised
+    if _raised is None:
+        try:
+            spec = importlib.util.spec_from_file_location("aios_defenses", AIOS_ROOT / "hooks" / "install" / "defenses.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            level = mod.quick_level()
+            boxed = mod.effective(mod.raised(connectors=False))[1].get("sandbox.enabled", (False,))[0] is True
+            _raised = "Raised" if level == "raised" else "partly raised" if level == "custom" and boxed else ""
+        except (Exception, SystemExit):
+            _raised = ""
+    return _raised
+
+
+_raised = None
+
+
+def _sign_in_reason(path, fix):
+    """Why a configured source was not read, when its sign-in could not be: hidden here, not there, or no telling."""
+    found = _on_disk(path)
+    if found == "unsure":
+        return ("your defenses are %s, so commands can't tell whether this source's sign-in is there. Look again once "
+                "they are at Standard (`/aios:defenses`)" % _defenses_raised())
+    if found == "hidden":
+        if _defenses_raised():
+            return ("your defenses are " + _defenses_raised() + ", and they hide this source's sign-in from commands. Nothing is broken and "
+                    "nothing needs setting up: it is read again once they are at Standard (`/aios:defenses`)")
+        return ("this session's sandbox hides the sign-in at %s from commands. Nothing says it is broken, so don't "
+                "set it up again: run this outside the sandbox" % path)
+    return f"credentials not found at {path} — {fix}"
 
 
 def log(msg):
@@ -958,7 +1008,9 @@ SLACK_UNREADS_BUDGET_S = 8  # + the list calls before it + one ≤3 s retry stay
 
 def _slack_auth():
     """(token, headers, cookies) from the Slack MCP's token file."""
-    if not SLACK_TOKENS_PATH.exists():
+    if _on_disk(SLACK_TOKENS_PATH) in ("hidden", "unsure"):
+        raise PermissionError(_sign_in_reason(SLACK_TOKENS_PATH, ""))
+    if _on_disk(SLACK_TOKENS_PATH) == "absent":
         raise FileNotFoundError(f"Slack tokens not found at {SLACK_TOKENS_PATH}. Run `npx -y @jtalk22/slack-mcp@5.0.0 --setup` to configure.")
     tokens = json.loads(SLACK_TOKENS_PATH.read_text(encoding="utf-8"))
     token = tokens.get("SLACK_TOKEN", "")
@@ -1352,12 +1404,12 @@ def run_pipeline(command_name):
 
         # Which accounts this run reads a calendar for, decided once: the same three tests
         # gate each account's own block, the lookahead, and the set below.
-        read_primary = "calendar" in sources["configured"] and creds_primary and creds_primary.exists()
+        read_primary = "calendar" in sources["configured"] and creds_primary and _on_disk(creds_primary) == "here"
         read_personal = ("calendar-personal" in sources["configured"]
-                         and creds_personal and creds_personal.exists())
+                         and creds_personal and _on_disk(creds_personal) == "here")
         read_extra = [(label, email, _extra_account_creds(label, email))
                       for label, email in extra_accounts]
-        read_extra = [(label, email, creds) for label, email, creds in read_extra if creds.exists()]
+        read_extra = [(label, email, creds) for label, email, creds in read_extra if _on_disk(creds) == "here"]
         # Every address this run reads. Each account skips the others' own calendars (see
         # _calendar_ids), so an account that subscribes to another's calendar to see everything
         # in one place does not repeat that account's meetings in its own block. An account
@@ -1406,7 +1458,7 @@ def run_pipeline(command_name):
                 skip=sources["calendars_skip"], timezone_name=render_tz,
                 read_accounts=read_accounts
             )
-        if "tasks" in sources["configured"] and sources["google_tasks_list"] and creds_primary and creds_primary.exists():
+        if "tasks" in sources["configured"] and sources["google_tasks_list"] and creds_primary and _on_disk(creds_primary) == "here":
             futures["tasks"] = pool.submit(
                 google_tasks_list, creds_primary,
                 sources["google_tasks_list"], quiet_hidden(today_str)
@@ -1414,7 +1466,7 @@ def run_pipeline(command_name):
         # Credential guard, matching calendar/tasks above. Without it Slack was the one
         # source that attempted a fetch with no tokens on disk, turning a missing optional
         # integration into a hard ❌ in every morning's plan instead of a quiet skip.
-        if "slack" in sources["configured"] and SLACK_TOKENS_PATH.exists():
+        if "slack" in sources["configured"] and _on_disk(SLACK_TOKENS_PATH) == "here":
             futures["slack"] = pool.submit(slack_unreads)
             # Slack daily recap — both today and close-day if enabled
             if sources["slack_recap_enabled"]:
@@ -1453,14 +1505,18 @@ def run_pipeline(command_name):
     # than a generic one: a generic message makes you look, a wrong specific one makes you work.
     # The distinction the comment above already draws needed one more step — once you know it
     # is unusable, say why.
+    sign_ins = {"calendar": creds_primary, "calendar-personal": creds_personal, "tasks": creds_primary, "slack": SLACK_TOKENS_PATH}
     for source, mapped in [("calendar", "calendar_primary"), ("calendar-personal", "calendar_personal"), ("tasks", "tasks"), ("slack", "slack")]:
         if mapped not in futures:
             if source in sources["configured"]:
                 if source == "tasks" and not sources["google_tasks_list"]:
                     reason = ("missing list ID — add `- Google Tasks list: `<ID>`` to USER.md → ## Sources "
                               "(get the ID from the Tasks API: tasklists.list)")
-                elif creds_primary is None or not creds_primary.exists():
-                    reason = f"credentials not found at {creds_primary} — run the setup for this source"
+                elif sign_ins[source] is None:
+                    reason = "no Google email for it in USER.md → ## Sources, so there is no sign-in to look for"
+                elif _on_disk(sign_ins[source]) != "here":
+                    # Each source's OWN file: this named the primary Google one for every source, Slack included.
+                    reason = _sign_in_reason(sign_ins[source], "run the setup for this source")
                 else:
                     # Deliberately vague, and honest about being vague: the preconditions
                     # enumerated above may not be the only ones. A default that names a cause
@@ -1472,8 +1528,8 @@ def run_pipeline(command_name):
     for label, email in extra_accounts:
         key = f"calendar_extra_{_account_slug(label)}"
         if key not in futures:
-            status.append(f"⏭️ calendar ({label}): configured but not queried — credentials not found at "
-                          f"{_extra_account_creds(label, email)} — authorise this account, then place its token there")
+            status.append(f"⏭️ calendar ({label}): configured but not queried — " + _sign_in_reason(
+                _extra_account_creds(label, email), "authorise this account, then place its token there"))
     if "calendar" in sources["configured"]:
         status.append(_skip_status(sources["calendars_skip"]))
 

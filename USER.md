@@ -226,6 +226,16 @@ No overrides — use default behavior.
 
 No overrides — use default behavior.
 
+### /defenses
+
+No overrides — use default behavior.
+
+### /protected
+
+> A protected session can't read this file, so nothing written here applies to it.
+
+No overrides — use default behavior.
+
 ### /learned
 
 No overrides — use default behavior.

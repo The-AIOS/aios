@@ -143,5 +143,32 @@ grep -F '`TESTING <branch>`' plugins/aios/commands/today.md >/dev/null && grep -
 grep -F 'TESTING <branch>' plugins/aios/commands/close-day.md >/dev/null && ok "/close-day renders TESTING" || no "/close-day has no TESTING rule"
 grep -F 'delete any `ref=` line' plugins/aios/commands/update.md >/dev/null && ok "/aios:update clears ref= when it syncs the default branch" || no "update never clears ref="
 
+echo "-- a sandbox refusing GitHub (Raised, #346): blocked, and the framework read by version --"
+expect "sandbox CONNECT refused" "$(printf "fatal: unable to access 'https://github.com/The-AIOS/aios.git/': CONNECT tunnel failed, response 403\n" | bash "$S" --classify)" blocked
+expect "ssh through the sandbox proxy" "$(printf 'nc: authentication method negotiation failed\nConnection closed by UNKNOWN port 65535\n' | bash "$S" --classify)" blocked
+expect "an outage is still unreachable" "$(printf 'ssh: Could not resolve host: github.com\n' | bash "$S" --classify)" unreachable
+B="$T/blk"; mkdir -p "$B/bin" "$B/root/plugins/aios/.claude-plugin"
+printf '#!/bin/sh\necho "fatal: unable to access x: CONNECT tunnel failed, response 403" >&2\nexit 128\n' > "$B/bin/git"
+printf '#!/bin/sh\ncase "$*" in *raw.githubusercontent.com/The-AIOS/aios/HEAD/plugins/aios/.claude-plugin/plugin.json*) printf "{\\n  \\"name\\": \\"aios\\",\\n  \\"version\\": \\"%%s\\"\\n}\\n" "$REMOTE_VER";; *) exit 22;; esac\n' > "$B/bin/curl"
+chmod +x "$B/bin/git" "$B/bin/curl"
+printf '{\n  "version": "0.8.26"\n}\n' > "$B/root/plugins/aios/.claude-plugin/plugin.json"
+printf 'repo=https://github.com/The-AIOS/aios.git\nhash=%s\n' "$(printf 'a%.0s' $(seq 40))" > "$B/root/.aios-update"
+expect "framework blocked, newer release" "$(REMOTE_VER=0.8.27 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update)" "aios-update: NEWER-RELEASE (local=0.8.26 remote=0.8.27)"
+expect "framework blocked, same release" "$(REMOTE_VER=0.8.26 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update)" "aios-update: synced-by-version (0.8.26)"
+expect "framework blocked, version 0.8.100 sorts above 0.8.27" "$(REMOTE_VER=0.8.100 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update)" "aios-update: NEWER-RELEASE (local=0.8.26 remote=0.8.100)"
+# macOS's plain `mktemp` ignores TMPDIR and the sandbox refuses the folder it picks, so git's error had nowhere to
+# go and a block read as an ordinary outage. The stub refuses any call that names no path, as the sandbox does.
+printf '#!/bin/sh\ncase "$1" in */*XXXXXX) exec %s "$@";; *) echo "mktemp: mkstemp failed: Operation not permitted" >&2; exit 1;; esac\n' "$(command -v mktemp)" > "$B/bin/mktemp"; chmod +x "$B/bin/mktemp"
+printf 'repo=https://github.com/The-AIOS/aios.git\nhash=%s\n' "$(printf 'a%.0s' $(seq 40))" > "$B/root/.aios-update"
+expect "the system temp folder is refused: the block is still seen, and the version read" "$(REMOTE_VER=0.8.27 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update 2>&1)" "aios-update: NEWER-RELEASE (local=0.8.26 remote=0.8.27)"
+mkdir -p "$B/root/.aios-run"
+expect "TMPDIR refused too: the AIOS's own run folder is used" "$(TMPDIR="$B/none" REMOTE_VER=0.8.27 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update 2>&1)" "aios-update: NEWER-RELEASE (local=0.8.26 remote=0.8.27)"
+[ -z "$(ls "$B/root/.aios-run")" ] && ok "and nothing is left there" || no "a temp file was left in .aios-run"
+printf 'repo=git@github.com:someone/fork.git\nhash=%s\n' "$(printf 'a%.0s' $(seq 40))" > "$B/root/.aios-update"
+expect "a fork is never read by version: blocked, honestly" "$(REMOTE_VER=0.8.27 PATH="$B/bin:$PATH" AIOS_ROOT="$B/root" bash "$S" --aios-update)" "aios-update: blocked (CONNECT tunnel failed)"
+grep -F 'NEWER-RELEASE' plugins/aios/commands/today.md >/dev/null && grep -F 'blocked' plugins/aios/commands/today.md >/dev/null \
+  && ok "/today renders NEWER-RELEASE and blocked" || no "/today does not render the Raised states"
+grep -F 'NEWER-RELEASE' plugins/aios/commands/close-day.md >/dev/null && ok "/close-day renders NEWER-RELEASE" || no "/close-day does not render NEWER-RELEASE"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

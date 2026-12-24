@@ -678,6 +678,35 @@ if os.environ.get("AIOS_APPROVE_SAME_ORG_MOVES", "1") != "0":
                     moves.setdefault(f"login:{a}:{org}>login:{b}:{org}", True)
         if moves:
             data["approvedAccountMoves"] = moves
+# Moves ACROSS organizations, only when the operator asked for it. Rotating between
+# accounts of different organizations stops every open session on the same dialog at
+# its next request, and answering it with "Copy" forks the session: a new id, no Remote
+# Control, a registry name the inbox no longer finds. An operator whose captured
+# accounts are all theirs can say so once: AIOS_APPROVE_CROSS_ORG_MOVES=1, or an
+# `approve-cross-org-moves` file in the identities folder (a rotation fired by the
+# watcher does not see the shell's environment). Same limits as above: captured
+# accounts only, absent pairs only. Off by default: which organization a conversation
+# continues under is a data decision.
+_ids_root = os.path.dirname(os.path.abspath(d))
+if (os.environ.get("AIOS_APPROVE_CROSS_ORG_MOVES") == "1"
+        or os.path.isfile(os.path.join(_ids_root, "approve-cross-org-moves"))):
+    moves = data.get("approvedAccountMoves", {})
+    if isinstance(moves, dict):
+        seats = []
+        for name in sorted(os.listdir(_ids_root)):
+            try:
+                with open(os.path.join(_ids_root, name, "oauthAccount.json"), encoding="utf-8") as f:
+                    acct = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(acct, dict) and acct.get("accountUuid") and acct.get("organizationUuid"):
+                seats.append((acct["accountUuid"], acct["organizationUuid"]))
+        for a in seats:
+            for b in seats:
+                if a != b:
+                    moves.setdefault(f"login:{a[0]}:{a[1]}>login:{b[0]}:{b[1]}", True)
+        if moves:
+            data["approvedAccountMoves"] = moves
 mode =os.stat(cj).st_mode & 0o777
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(cj)), prefix=".claude.json.", suffix=".tmp")
 try:

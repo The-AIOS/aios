@@ -31,6 +31,8 @@ Say `/aios:{name}` or just describe what you need. Claude matches intent to comm
 | `/aios:mcps-setup` | Guided MCP setup — tokens, registration, verification | First-time setup or when adding a new MCP | Each MCP registered in `~/.claude/settings.json` + smoke-tested |
 | `/aios:prospect` | Mine the vault for opportunities nobody has named (business, products, offerings) — four blind lenses, a completeness critic, a ranked argued menu | Monthly or quarterly, after a burst (launch, conference, run of client calls) | Ranked menu at `vault/00 - notes/reflections/prospects/` — never commits; offers `lead-generator` for the top pick |
 | `/aios:uninstall` | Remove AIOS from this machine, guided: it inventories what is present, shows every removal and runs each only on your yes, backs up the vault before touching it, and ends with the providers you must revoke yourself | When you want out, or to check what AIOS added |
+| `/aios:defenses` | How protected your AIOS is, **Standard** or **Raised**, read from Claude Code's live settings and never claimed when it isn't fully in force. Raised runs shell commands in Claude Code's sandbox, hides the files where your connectors keep their keys, and protects the code that runs outside the sandbox. With the AIOS's own connectors, Claude asks before it sends email or shares files from your Google account, or posts in Slack or the Forum. Claude's own file and web tools stay outside the sandbox and can read and change files. Standard is right for every day; raise when you want commands limited in every session for a while; for one thing you don't trust, use `/aios:protected`. Raising and lowering both list what you get and what you give up, looked up on your own computer, then ask. `--status` only looks, `--raised` and `--standard` go straight to that choice, `--dry-run` shows what would change. |
+| `/aios:protected` | **One session for something you don't trust**, a file or a project from someone you don't know, while your other sessions keep everything. Commands there have no internet and can't open your AIOS, past conversations, or the usual files where keys are kept; it has no connectors and can't message other sessions. Commands can still read your other files, a key kept in one of them included, and what Claude reads goes to Claude. Open it with the App's **Open a protected session**, or in a new terminal window: `python3 ~/aios/hooks/install/defenses.py --protected-session --open`. Tested on macOS, not yet on Linux or WSL2. Not on Windows itself. |
 | `/aios:role-report` | Period report based on your role pillars | Monthly or quarterly | HTML + PDF at `vault/03 - export/reports/role/` |
 | `/aios:today` | Generate today's daily plan from full vault context | Every morning | Daily note at `vault/01 - calendar/{YYYY-MM}/{YYYY-MM-DD}.md` |
 | `/aios:trace` | Track how thinking about an idea evolved over time | When revisiting a topic | Timeline of belief shifts with source snippets |
@@ -114,8 +116,6 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `database-migration` | `skills/aios/` | "Write a safe migration for this schema change" |
 | `error-handling-patterns` | `skills/aios/` | "Where should I handle errors here?" |
 | `karpathy-coding` | `skills/aios/` | "Follow Karpathy's principles" — think before coding, simplicity first, surgical changes |
-| `python-best-practices` | `skills/aios/` | "Write idiomatic Python here" |
-| `react-nextjs-patterns` | `skills/aios/` | "Build this Next.js / React feature" |
 | `tailwind-design-system` | `skills/aios/` | "Style this with Tailwind tokens" |
 | `prompt-engineering-patterns` | `skills/aios/` | "Improve this prompt" |
 | `deep-research` | `skills/aios/` | "What should we write / build / do next?" — multi-source research that returns ranked what/why/how proposals |
@@ -127,7 +127,7 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `boards` | `skills/aios/` | "Put this on my sidebar" — build, update or remove a static card in the AIOS App's sidebar (`~/.aios/boards/<name>/index.html`, App 0.15.0+) |
 | `systematic-debugging` | `skills/superpowers/` | "Help me debug this systematically" |
 | `test-driven-development` | `skills/superpowers/` | "Let's write tests first" |
-| `code-review-excellence` | marketplace plugin | "Review this code thoroughly" — install via `/plugin install code-review@claude-plugins-official` |
+| `/code-review` | marketplace plugin (a command) | "Review this PR" — install via `/plugin install code-review@claude-plugins-official` |
 
 ### Content & design
 | Skill | Source | Trigger phrase |
@@ -141,7 +141,6 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `internal-comms` | `skills/anthropic/` | "Draft a company-internal comms message (3P update, FAQ, etc.)" |
 | `slack-gif-creator` | `skills/anthropic/` | "Make an animated GIF for Slack" |
 | `theme-factory` | `skills/anthropic/` | "Apply a theme to this artifact / slide deck / doc" |
-| `data-presentation` | `skills/aios/` | "How should I present this data?" — chart selection, table layout |
 | `financial-modeling` | `skills/aios/` | "Build / update my financial model" — interview → spec → live-formula workbook (Google Sheet or .xlsx), checks, test drive, monthly update, waterfalls |
 | `infographic-builder` | `skills/aios/` | "Make an infographic / one-pager / visualize this note or report" — themed self-contained HTML |
 | `voice-gate` | `skills/aios/` | "Does this sound AI-written?" / "Check this before I publish it" — grades tells by density, bursts and position against your own baseline; reports, never rewrites |
@@ -186,9 +185,9 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `pci-compliance` | `skills/aios/` | "Audit this for PCI compliance" |
 | `security-audit` | `skills/cloudflare/` | "Security-review this codebase" (guidance); "Run a full security audit" (full run, fans out subagents) |
 
-**Source folders:** `skills/aios/` (AIOS-built — 35 skills) · `skills/anthropic/` (vendored from `anthropics/skills` — 11 skills) · `skills/superpowers/` (vendored from `obra/superpowers` — 14 skills) · `skills/cloudflare/` (vendored from `cloudflare/security-audit-skill` — 1 skill) · `skills/custom/` (your own — survives `/aios:update`). Total bundled: 61. Browse `skills/_index.md` for the full registry.
+**Source folders:** `skills/aios/` (AIOS-built — 32 skills) · `skills/anthropic/` (vendored from `anthropics/skills` — 11 skills) · `skills/superpowers/` (vendored from `obra/superpowers` — 14 skills) · `skills/cloudflare/` (vendored from `cloudflare/security-audit-skill` — 1 skill) · `skills/custom/` (your own — survives `/aios:update`). Total bundled: 58. Browse `skills/_index.md` for the full registry.
 
-**Marketplace skills** (NOT in `skills/`, install via `/plugin install`): `canvas-design`/`docx`/`pdf`/`pptx`/`xlsx` (via `document-skills` plugin) · `code-review-excellence` (via `code-review@claude-plugins-official`) · `defuddle` (via Anthropic skills marketplace) · `superpowers` full marketplace (`obra/superpowers-marketplace`).
+**Marketplace skills** (NOT in `skills/`, install via `/plugin install`): `canvas-design`/`docx`/`pdf`/`pptx`/`xlsx` (via `document-skills` plugin) · the `/code-review` command (via `code-review@claude-plugins-official`) · `defuddle` (via Anthropic skills marketplace) · `superpowers` full marketplace (`obra/superpowers-marketplace`).
 
 ---
 
@@ -219,7 +218,7 @@ These run independently from the terminal — no command or skill required.
 
 ### `claude-identity` — multi-account quota autopilot (macOS, Linux, Windows)
 
-Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions move to the new account on their next request, so transcripts continue uninterrupted; restarting them on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
+Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
 
 ```bash
 ~/aios/hooks/claude-identity/claude-identity.sh whoami    # current + next in rotation

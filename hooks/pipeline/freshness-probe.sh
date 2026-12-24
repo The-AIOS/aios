@@ -17,6 +17,9 @@
 # Output — the same words as before, plus one new state:
 #   aios-update: synced | BEHIND (local=… remote=…) | BEHIND (local=… remote=… machine=…|none) | TESTING <branch> (local=… main=…) | access-denied (why) | unreachable (why) | no-config
 #   company-{name}: synced | BEHIND (…) | access-denied (why) | unreachable (why)
+#   and, when a sandbox or proxy refuses GitHub (the defenses' Raised level, #346): `blocked (why)`; for the
+#   public framework only, read from raw.githubusercontent.com instead: `NEWER-RELEASE (local=<ver> remote=<ver>)`
+#   or `synced-by-version (<ver>)`. Versions, not hashes: a newer release exists, or it does not.
 # `TESTING` = the tracker's `ref=` names a branch other than the default one that still exists on
 # the remote: the vault is testing it, AHEAD or beside main, never behind it. Updating would
 # pull main and undo the test, so callers must not auto-update on it (measured: a dogfooded release
@@ -32,10 +35,33 @@ set -uo pipefail
 ROOT="${AIOS_ROOT:-$HOME/aios}"
 ACCESS_RE='Permission denied|Repository not found|could not read Username|Authentication failed'
 NET_RE='Could not resolve host|Connection timed out|Operation timed out|Connection refused|Network is unreachable'
+# A sandbox (Claude Code's, under the defenses' Raised level) or a proxy refusing the host. It does not
+# fix itself the way an outage does, so it is its own state (#346).
+BLOCK_RE='CONNECT tunnel failed|response 403|authentication method negotiation failed|Connection closed by UNKNOWN'
 
 classify() {
   local err; err="$(cat)"
-  if printf '%s' "$err" | grep -Eq "$ACCESS_RE"; then echo access-denied; else echo unreachable; fi
+  if printf '%s' "$err" | grep -Eq "$ACCESS_RE"; then echo access-denied
+  elif printf '%s' "$err" | grep -Eq "$BLOCK_RE"; then echo blocked
+  else echo unreachable; fi
+}
+
+# The framework is public, so when git cannot reach GitHub from here (the defenses' Raised level), its
+# released version can still be read from raw.githubusercontent.com: static files, no git, no pushes.
+# Prints NEWER-RELEASE or synced-by-version, or returns 1 when the version cannot be read.
+by_version() {  # $1 label · $2 repo url
+  local slug v_remote v_local
+  slug=$(printf '%s' "$2" | sed -nE 's#^(https://github\.com/|git@github\.com:)([^/]+/[^/.]+)(\.git)?/?$#\2#p')
+  [ "$slug" = "The-AIOS/aios" ] || return 1
+  command -v curl >/dev/null 2>&1 || return 1
+  v_remote=$(curl -fsS --max-time 10 "https://raw.githubusercontent.com/$slug/HEAD/plugins/aios/.claude-plugin/plugin.json" 2>/dev/null \
+    | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -1)
+  v_local=$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$ROOT/plugins/aios/.claude-plugin/plugin.json" 2>/dev/null | head -1)
+  [ -n "$v_remote" ] && [ -n "$v_local" ] || return 1
+  if [ "$v_remote" = "$v_local" ]; then echo "$1: synced-by-version ($v_local)"
+  elif [ "$(printf '%s\n%s\n' "$v_local" "$v_remote" | sort -V | tail -1)" = "$v_remote" ]; then
+    echo "$1: NEWER-RELEASE (local=$v_local remote=$v_remote)"
+  else echo "$1: synced-by-version ($v_local)"; fi
 }
 
 # Quote the reason that matches the CLASS, not the first match of either pattern. Both
@@ -44,7 +70,7 @@ classify() {
 # classification -- and searching both patterns at once printed
 # "access-denied (Connection refused)", a line that contradicts itself.
 reason() {  # $1 errs · $2 classification
-  local re="$NET_RE"; [ "${2:-}" = access-denied ] && re="$ACCESS_RE"
+  local re="$NET_RE"; [ "${2:-}" = access-denied ] && re="$ACCESS_RE"; [ "${2:-}" = blocked ] && re="$BLOCK_RE"
   printf '%s' "$1" | grep -Eo "$re" | head -1
 }
 
@@ -52,7 +78,9 @@ probe() {  # $1 label · $2 repo url · $3 local hash · $4 tracker ref (optiona
   local label="$1" repo="$2" h="$3" ref="${4:-}" mh="${5:-}" r="" refs="" errs="" e hr cls why
   export GIT_TERMINAL_PROMPT=0
   export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10}"
-  e="$(mktemp)"
+  # Never a plain `mktemp`: macOS puts it in the system temp folder whatever TMPDIR says, the Bash sandbox
+  # refuses that, and with nowhere to keep git's error a block read as "unreachable", an ordinary outage.
+  e="$(mktemp "${TMPDIR:-/tmp}/aios-fresh.XXXXXX" 2>/dev/null || mktemp "$ROOT/.aios-run/aios-fresh.XXXXXX")" || e=/dev/null
   # All refs, not only HEAD: a ref= branch counts only while it still exists there.
   refs=$(git ls-remote "$repo" 2>"$e" </dev/null); r=$(printf '%s\n' "$refs" | awk '$2=="HEAD"{print $1}')
   errs="$(cat "$e")"
@@ -64,7 +92,7 @@ probe() {  # $1 label · $2 repo url · $3 local hash · $4 tracker ref (optiona
       errs="$errs"$'\n'"$(cat "$e")"
     fi
   fi
-  rm -f "$e"
+  [ "$e" = /dev/null ] || rm -f "$e"
   if [ -n "$r" ]; then
     local ref_live=""
     # TESTING comes ONLY from an explicit ref= whose branch still exists on the remote we just
@@ -83,6 +111,7 @@ probe() {  # $1 label · $2 repo url · $3 local hash · $4 tracker ref (optiona
     return
   fi
   cls=$(printf '%s' "$errs" | classify)
+  if [ "$cls" = blocked ] && [ "$label" = aios-update ] && by_version "$label" "$repo"; then return; fi
   why=$(reason "$errs" "$cls")
   echo "$label: $cls${why:+ ($why)}"
 }

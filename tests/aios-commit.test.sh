@@ -545,6 +545,36 @@ OUT=$( cd "$R" && PATH="$SHIM:$PATH" SHIM_SAVE_AT='n[1].md' SHIM_CLOBBER_AT='n[1
   || no "the repair's reset read a bracketed name as a pattern and reset another file" "$OUT"
 rm -rf "$R" "$SHIM"
 
+# ── -C and the own-repo fallback (#586) ──────────────────────────────────────
+# The documented call is `~/aios/hooks/vault/aios-commit -C ~/aios …`, one command with no `cd`.
+# Each case runs from a folder that is no repo.
+echo "── aios-commit -C <folder> / outside any repo (#586) ──"
+NR=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }
+R=$(newrepo); ( cd "$R"; echo v1>f; git add -A; git commit -qm init; echo v2>f )
+( cd "$NR" && "$AC" -C "$R" -m "via -C" --no-push -- f >/dev/null 2>&1 ) \
+  && [ "$(git -C "$R" log -1 --format=%s)" = "via -C" ] && [ "$(git -C "$R" show HEAD:f)" = v2 ] \
+  && ok "-C commits the named path in that repo, called from outside any repo" || no "-C did not commit in the named repo"
+( cd "$NR" && "$AC" -C "$NR/missing" -m x --no-push -- f >/dev/null 2>&1 ) \
+  && no "-C into a missing folder should refuse" || ok "-C into a missing folder refuses"
+# The fallback: a repo holding its own copy of aios-commit (and the scanner it finds beside it),
+# called by path from outside any repo, commits to THAT repo. Called by a relative path too, which
+# proves $0 is resolved before the script changes directory.
+O=$(newrepo); mkdir -p "$O/hooks/vault" "$O/hooks/git"; cp "$AC" "$O/hooks/vault/"; cp "$SCAN" "$O/hooks/git/"
+( cd "$O"; echo a>note.md; git add -A; git commit -qm init; echo b>note.md )
+( cd "$NR" && "$O/hooks/vault/aios-commit" -m "own repo" --no-push -- note.md >/dev/null 2>&1 ) \
+  && [ "$(git -C "$O" log -1 --format=%s)" = "own repo" ] \
+  && ok "outside any repo, it commits to the repo its own file is in" || no "the own-repo fallback did not commit"
+( cd "$O"; echo c>note.md )
+REL=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$O/hooks/vault/aios-commit" "$NR")
+( cd "$NR" && "$REL" -m "relative \$0" --no-push -- note.md >/dev/null 2>&1 ) \
+  && [ "$(git -C "$O" log -1 --format=%s)" = 'relative $0' ] \
+  && ok "called by a relative path, it still finds its repo and its scanner" || no "a relative \$0 broke the fallback or the scanner path"
+# Inside ANOTHER repo, that repo still wins (install-git-hooks guards other repos with this file).
+( cd "$R"; echo v3>f; "$O/hooks/vault/aios-commit" -m "cwd repo" --no-push -- f >/dev/null 2>&1 ) \
+  && [ "$(git -C "$R" log -1 --format=%s)" = "cwd repo" ] && [ "$(git -C "$O" log -1 --format=%s)" = 'relative $0' ] \
+  && ok "inside another repo, it commits there, not to its own" || no "the fallback overrode the current repo"
+rm -rf "${R:?}" "${O:?}" "${NR:?}"
+
 echo ""
 echo "── RESULT: $PASS passed, $FAIL failed  (bash $BASH_VERSION) ──"
 [ "$FAIL" = "0" ] || exit 1

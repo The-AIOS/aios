@@ -33,7 +33,6 @@ Produce Acquired-style deep dives on any company — trace the full historical a
 
 Lean on these registered skills:
 - `deep-research` — multi-source, fact-checked research for the deep dive
-- `data-presentation` — structure findings (history / strategy / moat / playbook) clearly
 
 
 ## Instructions
