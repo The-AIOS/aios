@@ -219,9 +219,9 @@ The 10 bundled MCP servers — each connects Claude to a real tool you use. Auto
 
 These run independently from the terminal — no command or skill required.
 
-### `claude-identity` — multi-account quota autopilot (macOS, Linux, Windows)
+### `claude-identity` — switch between your own Claude accounts (macOS, Linux, Windows)
 
-Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
+If you have more than one Claude account of your own, the AIOS can switch between them. It switches when the 5-hour or 7-day limit is nearly reached. A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
 
 ```bash
 ~/aios/hooks/claude-identity/claude-identity.sh whoami    # current + next in rotation

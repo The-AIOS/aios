@@ -777,13 +777,13 @@ The `statusLine` is one program (behind the same missing-file guard as the hooks
 
 If either hook silently failed: re-read the settings.json and confirm the `hooks.UserPromptSubmit` array + `statusLine.command` are exactly as above. Common gotcha: an existing settings.json with `hooks: {}` empty object — merge the array in, don't replace the empty value at the wrong nesting level.
 
-### 11. Quota autopilot — split: install now, capture later (macOS + Linux, ≥ 2 accounts)
+### 11. Quota autopilot — split: install now, capture later (macOS, Linux and Windows, ≥ 2 accounts)
 
 **Why this is split.** The autopilot has two install phases. The first is file-system-only (drop the plist, load the launchd agent) — safe to do during setup. The second is the **account-capture dance** (login → capture identity → logout → switch → repeat) — that one cycles Claude's auth, and running it during setup would interrupt the very session that's setting things up. So we ALWAYS defer capture to the operator's first `/today`, where it's a deliberate task with no other in-flight work to disrupt.
 
 **During setup, ask the operator one question:**
 
-> *"Do you use (or plan to use) more than one Anthropic account to manage the 5h/7d rate limits? (yes / no — single account)"*
+> *"Do you have more than one Claude account of your own? (yes / no, one account)"*
 
 - **If no** → skip the rest of §11 entirely. The spawn wrapper (§9) + universal hooks (§10) still work — they're not multi-account-dependent.
 
@@ -963,7 +963,7 @@ OS-specific debugging fixes documented as the team hit them. Cross-reference if 
 | Terminal in Obsidian doesn't work | polyipseity plugin incompatible | Use VS Code or Antigravity terminal instead. Uninstall the plugin. |
 | Atlassian auth doesn't open popup | VS Code OAuth popup blocked | Authenticate at claude.ai → Settings → Connectors → Atlassian. VS Code detects it after. *(Skip if you don't use Jira/Confluence.)* |
 
-**Skip on Windows:** Quota autopilot (above) supports macOS and Linux — single-account use works fine on Windows without it.
+**Quota autopilot on Windows:** supported, with its own installer. § 11 has the steps and what hasn't been tested there yet. With one account, skip it.
 
 ### macOS
 

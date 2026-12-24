@@ -180,9 +180,9 @@ If you customize how a command behaves, put it in `USER.md` → `## Command pers
 
 ---
 
-## (Optional) Quota autopilot — multi-account rotation
+## (Optional) Quota autopilot — switch between your own Claude accounts
 
-If you run two or more Anthropic accounts to manage 5h/7d rate limits, the bundled `hooks/claude-identity/` autopilot rotates between them automatically and respawns active Claude sessions on the new account. macOS (Keychain + launchd) and Linux (Claude Code's own credentials file + a systemd user timer). Single-account setup? Skip — the scripts stay dormant.
+If you have more than one Claude account of your own, the AIOS can switch between them, with the scripts in `hooks/claude-identity/`. It switches when the 5-hour or 7-day limit is nearly reached, and running sessions are not restarted. It runs on macOS, Linux and Windows; on Windows, a switch between two real accounts hasn't been tested yet. With one account, skip this: the scripts stay dormant.
 
 To set up: in any Claude session, say *"set up the quota autopilot"*. Claude reads `hooks/claude-identity/README.md` and walks you through 7 steps.
 
