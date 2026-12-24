@@ -362,9 +362,10 @@ def setup():
     check("each hook is skipped when its file is gone, and none runs through uv",
           all(c.startswith("[ ! -f ") for c in ours) and not any("uv " in c for c in ours))
     check("the operator's own settings stay", "echo mine" in w.commands() and w.read()["model"] == "opus")
-    if os.name != "nt" or shutil.which("bash"):
+    bash = shutil.which("bash")     # by its full path: on Windows a bare "bash" finds Windows' own, not Git's
+    if bash:
         for c in ours:
-            r = subprocess.run(["bash", "-c", c], input=b'{"session_id":"k"}', env=w.env(), capture_output=True)
+            r = subprocess.run([bash, "-c", c], input=b'{"session_id":"k"}', env=w.env(), capture_output=True)
             if r.returncode or r.stdout or r.stderr:
                 check(f"the hook as written runs: {c}", False, str(r))
                 break

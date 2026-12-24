@@ -300,8 +300,8 @@ jobs:
           # (top-level files are checked by tests/hooks-layout.test.sh; only subfolders here)
           for name in $(tracked_dirs hooks); do
             case "$name" in
-              claude-identity|git|custom|context|vault|pipeline|agents|media|security|install) ;;
-              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, security, install)' ;;
+              claude-identity|git|custom|context|vault|pipeline|agents|media|avatar|security|install) ;;
+              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, avatar, security, install)' ;;
             esac
           done
 
