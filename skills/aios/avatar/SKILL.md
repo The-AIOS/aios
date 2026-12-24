@@ -121,4 +121,6 @@ Commit the pictures with `aios-commit`, naming them.
 - **Another computer:** each one decides for itself. On that computer, § 1 finds the pictures already in the vault.
 - **Remove it:** *"I'll take the card off your sidebar and undo the settings. Your pictures stay in the vault, unless you want them deleted too."* `avatar-setup.py off`, with `--delete-pictures` only if they said so. It stays off after updates.
 
+**If it still says it needs them after they said yes:** that's expected. The card changes with the next thing you do, or when your turn ends, because nothing tells it about the yes itself.
+
 **If the card doesn't move:** open a new session under that name first. Then `echo $CLAUDE_AGENT_NAME` must print `{name}`. The App checks its cards every 15 seconds, so a two-second mood rarely shows.

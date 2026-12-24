@@ -529,8 +529,7 @@ def avatar_only(turn_on, apply, platform, paths):
         if load(real)[0] != settings:
             print("Written, but the read-back was different. Your previous file is at: %s" % (backup or "(none)"))
             return 2
-        print("Done. " + (("Your previous file is saved as %s. " % backup) if backup else "")
-              + "A new Claude session picks this up (hooks load at session start).")
+        print("Done." + ((" Your previous file is saved as %s." % backup) if backup else ""))
     return 0
 
 
