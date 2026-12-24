@@ -98,6 +98,53 @@ case_tagline(){ new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K
 mutant "reading the keyring from the release itself lets a self-vouching release through" '"%s:%s" % (stored, KEYRING)' '"HEAD:%s" % KEYRING' case_selfvouch
 mutant "without the tag-name check a renamed tag gets through" 'if tagline != name:' 'if False:' case_tagline
 
+# 15. One SSH signature and nothing else. The stand-in program answers "good" to any other kind of
+# signature, and is set for all of them, so only the verifier's own rules refuse these tags.
+cat > "$T/yes-gpg" <<'SH'
+#!/bin/sh
+cat >/dev/null
+printf '\n[GNUPG:] NEWSIG\n[GNUPG:] GOODSIG AAAAAAAAAAAAAAAA t\n[GNUPG:] VALIDSIG AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n[GNUPG:] TRUST_ULTIMATE 0 pgp\n'
+SH
+chmod +x "$T/yes-gpg"
+printf '[gpg]\n\tprogram = %s\n[gpg "openpgp"]\n\tprogram = %s\n[gpg "x509"]\n\tprogram = %s\n' "$T/yes-gpg" "$T/yes-gpg" "$T/yes-gpg" > "$T/yes.cfg"
+block(){ printf -- '-----BEGIN %s-----\n\nAAAA\n-----END %s-----\n' "$1" "$1"; }
+tagged(){ # tagged <block kind>...: v0.1.0 one commit past the keyring; "good" is a real signature by the trusted key
+  new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K1"; S=$(commit keyring); echo s > "$W/s"; commit one >/dev/null
+  if [ "$1" = good ]; then stag v0.1.0 k1; git -C "$W" cat-file tag v0.1.0 > "$T/tag"; shift
+  else printf 'object %s\ntype commit\ntag v0.1.0\ntagger t <t@example.com> 1700000000 +0000\n\nAIOS v0.1.0\n' "$(git -C "$W" rev-parse HEAD)" > "$T/tag"; fi
+  for k in "$@"; do block "$k" >> "$T/tag"; done
+  git -C "$W" update-ref refs/tags/v0.1.0 "$(git -C "$W" hash-object -t tag -w --stdin < "$T/tag")"
+  git -C "$W" push -qf origin refs/tags/v0.1.0 2>/dev/null; clone; }
+yes_run(){ OUT=$(GIT_CONFIG_GLOBAL="$T/yes.cfg" python3 "$1" "$T/C" "$S" 2>&1); RC=$?; }
+git_says_yes(){ GIT_CONFIG_GLOBAL="$T/yes.cfg" git -C "$T/C" verify-tag refs/tags/v0.1.0 >/dev/null 2>&1; }
+strip(){ # strip <out> <python expression on s>...: the verifier without one part, refused if nothing changed
+  python3 - "$VR" "$@" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+for rule in sys.argv[3:]:
+    new = s.replace("if blocks != [", "if False and blocks != [") if rule == "count" else s.replace('"-c", "%s=false"' % rule, '"-c", "x.y=false"')
+    if new == s: sys.exit("nothing to strip for " + rule)
+    s = new
+open(sys.argv[2], "w", encoding="utf-8").write(s)
+PY
+}
+P3="gpg.program gpg.openpgp.program gpg.x509.program"
+strip "$T/vr-nocount.py" count && strip "$T/vr-noprog.py" $P3 && strip "$T/vr-neither.py" count $P3 \
+  && strip "$T/vr-nox509.py" count gpg.x509.program && strip "$T/vr-nopgp.py" count gpg.program gpg.openpgp.program \
+  || no "MUTANT could not be built: a part of the signature rule is gone"
+tagged good; yes_run "$VR"; expect "control: one SSH signature by the trusted key verifies here" 0 verified v0.1.0
+tagged "PGP SIGNATURE"; git_says_yes && ok "control: git itself accepts the stand-in's answer" || no "control: the stand-in never says yes, so the cases below prove nothing"
+for kind in "PGP SIGNATURE" "PGP MESSAGE" "SIGNED MESSAGE" "good PGP SIGNATURE" "good SSH SIGNATURE"; do
+  case "$kind" in good*) tagged good "${kind#good }" ;; *) tagged "$kind" ;; esac
+  yes_run "$VR"; expect "a tag with ($kind) is refused" 2 refused v0.1.0
+  [ "$kind" = "good SSH SIGNATURE" ] && continue      # ssh-keygen refuses it whatever the settings are
+  yes_run "$T/vr-nocount.py"; expect "  ... by the program settings alone" 2 refused v0.1.0
+  yes_run "$T/vr-noprog.py"; expect "  ... by the signature count alone" 2 refused v0.1.0
+  yes_run "$T/vr-neither.py"; [ "$RC" = 0 ] && ok "  ... MUTANT: with neither, it gets through" || no "  ... MUTANT survived: with neither, it is still refused" "rc=$RC $OUT"
+done
+tagged "SIGNED MESSAGE"; yes_run "$T/vr-nox509.py"; [ "$RC" = 0 ] && ok "MUTANT: the x509 setting is what stops an x509 tag" || no "MUTANT survived: x509 setting" "rc=$RC $OUT"
+tagged "PGP SIGNATURE"; yes_run "$T/vr-nopgp.py"; [ "$RC" = 0 ] && ok "MUTANT: the PGP settings are what stop a PGP tag" || no "MUTANT survived: PGP settings" "rc=$RC $OUT"
+
 # The spec uses it the way the design says.
 U="$ROOT/plugins/aios/commands/update.md"
 grep -q 'python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE"' "$U" && ok "update.md runs the installed verifier, not the clone's copy" || no "update.md does not run the installed verifier"

@@ -25,6 +25,7 @@ The rules (each one closes a way to get unsigned content applied):
     itself under the same ref (its `tag` line), whose commit is on the default branch and descends
     from <stored-hash>. The newest such tag must verify; if it does not, nothing is applied and
     no older tag is tried instead.
+  * The tag carries exactly one signature, an SSH one, and only ssh-keygen is ever asked about it.
 Stdlib only; never writes outside its temporary file.
 """
 import os
@@ -40,6 +41,8 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 KEYRING = ".github/release-keys/allowed_signers"
+# The first line of every kind of signature git reads in a tag: SSH, PGP (two spellings) and x509.
+SIGNATURE = re.compile(r"^-----BEGIN .*(?:SIGNATURE|MESSAGE)-----", re.M)
 
 
 def git(clone, *args, check=False):
@@ -109,12 +112,17 @@ def main():
     tagline = next((l[4:] for l in body.splitlines() if l.startswith("tag ")), "")
     if tagline != name:
         out(2, "refused", "tag %s names itself %s" % (name, tagline or "nothing"))
+    blocks = SIGNATURE.findall(body)
+    if blocks != ["-----BEGIN SSH SIGNATURE-----"]:
+        out(2, "refused", "tag %s does not carry one SSH signature and nothing else (%d found)" % (name, len(blocks)))
     fd, path = tempfile.mkstemp(prefix="aios-signers-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write("\n".join(keys) + "\n")
         v = subprocess.run(["git", "-C", clone, "-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen",
                             "-c", "gpg.ssh.allowedSignersFile=" + path, "-c", "gpg.ssh.revocationFile=",
+                            "-c", "gpg.program=false", "-c", "gpg.openpgp.program=false",
+                            "-c", "gpg.x509.program=false",
                             "verify-tag", "refs/tags/" + name], capture_output=True, text=True)
     finally:
         os.remove(path)
