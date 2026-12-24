@@ -318,10 +318,7 @@ def read_needs() -> dict:
     """{session id: when}: the sessions whose OWN hook said they are waiting on the operator. The
     registry says "waiting" for any open dialog, including one the operator opened, and no hook fires
     when it closes, so on its own it isn't enough."""
-    try:
-        d = files.parse_object(files.needs_file().read_bytes())
-    except OSError:
-        d = {}
+    d = files.parse_object(files.read_plain(files.needs_file()))
     now = time.time()
     return {k: v for k, v in d.items() if isinstance(v, (int, float)) and 0 <= now - v < 86400}
 
@@ -344,10 +341,7 @@ def read_fleet(me: str, override: dict) -> list:
                 or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions")
     out, needs = set(), read_needs()
     for f in root.glob("*.json"):
-        try:
-            d = files.parse_object(f.read_bytes())
-        except OSError:
-            continue
+        d = files.parse_object(files.read_plain(f))
         nm, sid = files.short_text(d.get("name"), 64), d.get("sessionId")
         # Only sessions the operator started and named: helpers and subagents carry no name, and a run
         # through the SDK gets a derived one.
@@ -365,21 +359,13 @@ def read_fleet(me: str, override: dict) -> list:
 # ── drawing ────────────────────────────────────────────────────────────────────────────────────────
 
 def read_state(name: str) -> dict:
-    try:
-        d = files.parse_object(files.board_state_file(name).read_bytes())
-    except OSError:
-        d = {}
-    return d
+    return files.parse_object(files.read_plain(files.board_state_file(name)))
 
 
 def put(path: Path, data: bytes) -> None:
     """Write only when it differs: the App reloads a card when its page changes."""
-    try:
-        if path.read_bytes() == data:
-            return
-    except OSError:
-        pass
-    files.write_atomic(path, data)
+    if files.read_plain(path, len(data)) != data:
+        files.write_atomic(path, data)
 
 
 def paint(folder: Path, name: str, look: str, acfg: dict, state: str, prev: str = "", fleet=(), note=None) -> None:
@@ -529,8 +515,7 @@ def main(argv: list) -> int:
     if mood not in STATES or look not in looks_of(name):
         print(f"no finished look '{look}' for {name}, or '{mood}' isn't a mood ({', '.join(STATES)})", file=sys.stderr)
         return 1
-    out = Path(files.scratch(f"preview-{name}"))
-    out.mkdir(exist_ok=True)
+    out = files.checks_folder(f"preview-{name}")
     paint(out, name, look, files.read_avatar(name), mood)
     print(out / "index.html")
     return 0

@@ -26,14 +26,14 @@ python3 ~/aios/hooks/avatar/avatar-board.py …      # preview, looks, look
 python3 ~/aios/hooks/avatar/avatar-setup.py …      # on, off, packages, status
 ```
 
-On Windows, run the last two with the interpreter SETUP §10's probe picks (often `python`). **When this session isn't allowed to run a line** (Claude Code refuses it, or their defenses are raised), don't look for another way: give them that line, with `! ` in front, to paste into this chat.
+On Windows, run the last two with the interpreter SETUP §10's probe picks (often `python`). **When this session isn't allowed to run a line** (Claude Code refuses it, or their defenses are raised), don't look for another way. An `avatar-setup.py` line you give to them, with `! ` in front, to paste into this chat. Every other line, the `uv run` ones above all, runs only in your session, never in theirs: if yours can't, say so and stop there.
 
 ## 1. Before you ask anything
 
 1. **Whose face:** this computer's primary session, from `USER.md` § Identity. `{name}` is its name. Several are listed, one per computer: it's you, if you are one of them. If you are another session, say so and offer to make it for the primary one. **None is named yet:** the card goes under that name, so ask what they'd like to call their primary session, add its row to that table on their yes, and say that the card moves with the session they open under that name. A name with anything but letters, digits and hyphens can't have a card: say it, and offer to rename the session first.
 2. **Is there one already?** `avatar-setup.py status`, and look in the avatars folder. On → § 7. Off, with pictures in the vault → offer to use them here: *"You already have a face, from another computer. Shall I show it on this one too?"* A yes goes straight to § 6.
 3. **Where they'll see it:** the card shows only in the AIOS App. If they use only Glass or a terminal, say that first and let them decide.
-4. **The tools' packages:** `avatar-setup.py packages`, once. It downloads under 100 MB, so say so. If this session can't reach the internet, they run that line.
+4. **The tools' packages:** `avatar-setup.py packages`, once. It downloads under 100 MB, so say so. If this session can't reach the internet, they run that line. Run it again if a tool says later that a package is missing.
 
 ## 2. Three questions
 

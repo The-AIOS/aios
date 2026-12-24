@@ -130,7 +130,7 @@ def core(im: Image.Image) -> int:
     return 0
 
 
-def grid(im: Image.Image, out: str, box, step: int) -> int:
+def grid(im: Image.Image, filename: str, box, step: int) -> int:
     W, H = im.size
     x0, y0, x1, y1 = box or (0, 0, W, H)
     c = im.crop((x0, y0, x1, y1))
@@ -147,8 +147,7 @@ def grid(im: Image.Image, out: str, box, step: int) -> int:
         d.line([(0, (y - y0) * z), (c.size[0], (y - y0) * z)], fill=(0, 255, 0) if major else (0, 110, 0))
         if major:
             d.text((2, (y - y0) * z + 2), str(y), fill=(255, 255, 0))
-    c.save(out)
-    print(out)
+    print(files.write_check(filename, c))
     print(f"labels are the frame's own pixels (the crop is enlarged {z}x): read the numbers, never measure the image",
           file=sys.stderr)
     return 0
@@ -171,7 +170,7 @@ def main() -> int:
     box = tuple(int(v) for v in a.box.split(",")) if a.box else (0, 0, *im.size)
     if len(box) != 4 or not (0 <= box[0] < box[2] <= im.size[0] and 0 <= box[1] < box[3] <= im.size[1]) or a.step < 1:
         raise ValueError(f"a box is x0,y0,x1,y1 inside the picture ({im.size[0]}x{im.size[1]})")
-    return grid(im, files.scratch(f"{a.name}-{a.look}-{a.mood}-grid.png"), box, a.step)
+    return grid(im, f"{a.name}-{a.look}-{a.mood}-grid.png", box, a.step)
 
 
 if __name__ == "__main__":

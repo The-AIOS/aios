@@ -7,8 +7,8 @@
                                  state, and remembers the no, so an update doesn't bring them back. The
                                  pictures stay in the vault.
   avatar-setup.py off --delete-pictures    the same, and NAME's pictures too
-  avatar-setup.py packages       downloads the drawing tools' packages, once, so the tools work in
-                                 sessions that can't reach the internet
+  avatar-setup.py packages       downloads the drawing tools' packages, so the tools work in sessions
+                                 that can't reach the internet. It replaces ~/aios/.aios-run/uv-cache
   avatar-setup.py status         whose face this computer shows
 
 Standard library only. Under raised defenses a session can't run `on`, `off` or `packages`: the operator
@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,9 +28,9 @@ HERE = Path(__file__).resolve().parent
 TOOLS = ("avatar-check.py", "avatar-locate.py", "avatar-blink.py", "avatar-retouch.py", "avatar-draw.py")
 
 
-def run(cmd: list) -> int:
+def run(cmd: list, cwd=None) -> int:
     sys.stdout.flush()
-    return subprocess.run(cmd).returncode
+    return subprocess.run(cmd, cwd=cwd).returncode
 
 
 def hooks(word: str) -> int:
@@ -106,11 +107,29 @@ def packages() -> int:
     if not uv:
         print("uv isn't installed, and the drawing tools need it (SETUP.md § Prerequisites).")
         return 1
-    cache = str(files.ROOT / ".aios-run" / "uv-cache")  # the one a sandboxed session can use too
-    for tool in TOOLS:
-        if run([uv, "run", "-q", "--cache-dir", cache, str(HERE / tool), "--ready"]):
-            print(f"The packages for {tool} could not be downloaded. Nothing else was changed.")
-            return 1
+    # The operator types this line, so it runs outside the sandbox, and the cache the tools use is one
+    # that sandboxed sessions write. So nothing from that cache runs here: a new private folder is filled
+    # and tried, then moved into its place. Run from there too, with no uv settings read from the vault.
+    place = files.plain_folder(files.ROOT, ".aios-run") / "uv-cache"
+    if place.is_symlink() or os.path.normcase(os.path.realpath(place)) != os.path.normcase(
+            os.path.join(os.path.realpath(place.parent), place.name)):
+        print(f"{place} is a link, so nothing was changed.")
+        return 1
+    files.state_dir().mkdir(parents=True, exist_ok=True)
+    private = Path(tempfile.mkdtemp(dir=files.state_dir(), prefix=".avatar-packages-"))
+    try:
+        fresh = private / "cache"
+        for tool in TOOLS:
+            if run([uv, "run", "-q", "--no-config", "--cache-dir", str(fresh), str(HERE / tool), "--ready"], cwd=private):
+                print(f"The packages for {tool} could not be downloaded. Nothing was changed.")
+                return 1
+        old = place.with_name(f"{place.name}-old-{os.getpid()}")
+        if place.exists():
+            os.rename(place, old)
+        shutil.move(str(fresh), str(place))     # ~/.aios and the vault can be on different disks
+        shutil.rmtree(old, ignore_errors=True)
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
     print("The drawing tools are ready.")
     return 0
 

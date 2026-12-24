@@ -81,8 +81,8 @@ def main() -> int:
     print(f"wrote {files.write_master(a.name, a.look, blink, out)}")
     x0 = min(c - r for c, _, r, _ in boxes) - 40; x1 = max(c + r for c, _, r, _ in boxes) + 40
     y0 = min(c - r for _, c, _, r in boxes) - 50; y1 = max(c + r for _, c, _, r in boxes) + 50
-    check = files.scratch(f"{a.name}-{a.look}-{blink}-check.png")
-    out.crop((x0, y0, x1, y1)).resize(((x1 - x0) * 2, (y1 - y0) * 2)).save(check)
+    check = files.write_check(f"{a.name}-{a.look}-{blink}-check.png",
+                              out.crop((x0, y0, x1, y1)).resize(((x1 - x0) * 2, (y1 - y0) * 2)))
     print(f"check: {check}")
     return 0
 

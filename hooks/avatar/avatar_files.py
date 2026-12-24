@@ -102,6 +102,19 @@ def read_inside(base: Path, parts: tuple, cap: int) -> bytes:
     return data if len(data) <= cap else b""
 
 
+def read_plain(path: Path, cap: int = JSON_CAP) -> bytes:
+    """A file outside the avatars folder, the same way: b'' when it is missing, not a regular file (a pipe
+    is never waited on), or over the cap."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(f.fileno())
+            data = f.read(cap + 1) if stat.S_ISREG(info.st_mode) and info.st_size <= cap else b""
+    except (OSError, ValueError):
+        return b""
+    return data if len(data) <= cap else b""
+
+
 def parse_object(data: bytes) -> dict:
     """A JSON object, or {} for anything else: bad JSON, a list, or nesting made to break the parser."""
     try:
@@ -184,12 +197,33 @@ def write_master(name: str, look: str, frame: str, image) -> Path:
     return path
 
 
-def scratch(filename: str) -> str:
-    """Pictures made only to be looked at: in the vault's own scratch folder, which git ignores and every
-    session can open, never beside the masters."""
-    folder = Path(os.environ.get("AIOS_AVATAR_CHECKS") or ROOT / ".aios-run" / "avatar")
-    folder.mkdir(parents=True, exist_ok=True)
-    return str(folder / filename)
+def plain_folder(anchor: Path, *parts: str) -> Path:
+    """anchor/parts, made if missing. ValueError when a part of the way below `anchor` is a link."""
+    path = anchor
+    for part in parts:
+        path = path / part
+        if not path.is_symlink():
+            path.mkdir(exist_ok=True)
+        if path.is_symlink() or os.path.normcase(os.path.realpath(path)) != os.path.normcase(
+                os.path.join(os.path.realpath(path.parent), part)):
+            raise ValueError(f"{path} is a link, so nothing is written there")
+    return path
+
+
+def checks_folder(*parts: str) -> Path:
+    """Where what is made only to be looked at goes: the vault's own scratch folder, which git ignores and
+    every session can open, never beside the masters."""
+    own = os.environ.get("AIOS_AVATAR_CHECKS")
+    return plain_folder(Path(own).parent, Path(own).name, *parts) if own else plain_folder(ROOT, ".aios-run", "avatar", *parts)
+
+
+def write_check(filename: str, image) -> Path:
+    """Save a Pillow image to be looked at. A link in its place is replaced, never written through."""
+    path = checks_folder() / filename
+    buf = io.BytesIO()
+    image.save(buf, "PNG")
+    write_atomic(path, buf.getvalue())
+    return path
 
 
 def run_tool(main) -> None:
@@ -218,11 +252,7 @@ def choice_file() -> Path:
 def read_choice() -> dict:
     """{'on': bool, 'name': str}. It is kept on the computer, never in the vault, so a second computer
     that shares the vault decides for itself."""
-    try:
-        with open(choice_file(), "rb") as f:
-            d = parse_object(f.read(JSON_CAP))
-    except OSError:
-        d = {}
+    d = parse_object(read_plain(choice_file()))
     name = d.get("name")
     return {"on": d.get("on") is True and valid_name(name), "name": name if valid_name(name) else ""}
 

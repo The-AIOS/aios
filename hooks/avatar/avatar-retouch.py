@@ -110,8 +110,8 @@ def main() -> int:
     print(f"wrote {files.write_master(a.name, a.look, a.mood, Image.fromarray(whole))}")
     z = max(1, 400 // max(before.shape[:2]))
     pair = np.concatenate([before, np.zeros((before.shape[0], 8, 3), np.uint8), out], axis=1)
-    check = files.scratch(f"{a.name}-{a.look}-{a.mood}-retouch-check.png")
-    Image.fromarray(pair).resize((pair.shape[1] * z, pair.shape[0] * z)).save(check)
+    check = files.write_check(f"{a.name}-{a.look}-{a.mood}-retouch-check.png",
+                              Image.fromarray(pair).resize((pair.shape[1] * z, pair.shape[0] * z)))
     print(f"before and after: {check}")
     return 0
 

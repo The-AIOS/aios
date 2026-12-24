@@ -90,7 +90,7 @@ def circle(im: Image.Image, size: int) -> Image.Image:
     return out
 
 
-def sheet(name: str, looks: list, out: str) -> None:
+def sheet(name: str, looks: list) -> None:
     cw, lh = 124 + 64 + 18, 18
     img = Image.new("RGB", (150 + cw * len(STATES), lh + len(looks) * 134), (28, 26, 26))
     d = ImageDraw.Draw(img)
@@ -107,8 +107,7 @@ def sheet(name: str, looks: list, out: str) -> None:
             else:
                 d.rectangle((x, y, x + 123, y + 123), outline=(242, 113, 91))
                 d.text((x + 34, y + 55), "MISSING", fill=(242, 113, 91))
-    img.save(out)
-    print(f"sheet: {out}")
+    print(f"sheet: {files.write_check(f'{name}-sheet.png', img)}")
 
 
 def main() -> int:
@@ -138,7 +137,7 @@ def main() -> int:
         if not fails:
             print(f"ok   {a.name}/{look}: all {len(STATES)} moods are there")
     if a.sheet:
-        sheet(a.name, looks, files.scratch(f"{a.name}-sheet.png"))
+        sheet(a.name, looks)
     return 1 if bad else 0
 
 

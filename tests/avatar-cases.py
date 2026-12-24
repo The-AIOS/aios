@@ -41,6 +41,15 @@ def can_link(folder: Path) -> bool:
         return False
 
 
+def git_bash() -> str:
+    """The bash that runs hooks. On Windows it is Git's, by its full path: a bare "bash" starts Windows' own."""
+    found = shutil.which("bash") or ""
+    if os.name == "nt" and (not found or "system32" in found.lower() or "windowsapps" in found.lower()):
+        beside = [p / "bin" / "bash.exe" for p in Path(shutil.which("git") or "").parents]
+        found = next((str(p) for p in beside if p.is_file()), "")
+    return found
+
+
 class World:
     """One computer: 'kim' has a finished look called 'day', and this computer shows kim's face."""
 
@@ -232,6 +241,21 @@ def card():
         os.write(fd, JPG)
         w.hook("working")
         os.close(fd)
+        for what, path in (("this computer's choice", lambda w: w.home / ".aios" / "avatar.json"),
+                           ("the card's state", lambda w: w.home / ".aios" / ".kim-board-state"),
+                           ("the list of who needs you", lambda w: w.home / ".aios" / ".fleet-needs.json"),
+                           ("a session's file", lambda w: w.sessions / "x.json"),
+                           ("a picture on the card", lambda w: w.card / "waiting.jpg")):
+            p = World(fleet=True)
+            p.hook("working")
+            path(p).unlink(missing_ok=True)
+            os.mkfifo(path(p))
+            try:
+                p.hook("waiting")
+                quick = p.silent
+            except subprocess.TimeoutExpired:
+                quick = False
+            check(f"a pipe in place of {what} doesn't hold the hook up", quick)
         check("a pipe that holds a picture is still not a picture", w.silent and w.html and not (w.card / "working.jpg").exists())
 
     print("── what reaches the page ──")
@@ -362,7 +386,7 @@ def setup():
     check("each hook is skipped when its file is gone, and none runs through uv",
           all(c.startswith("[ ! -f ") for c in ours) and not any("uv " in c for c in ours))
     check("the operator's own settings stay", "echo mine" in w.commands() and w.read()["model"] == "opus")
-    bash = shutil.which("bash")     # by its full path: on Windows a bare "bash" finds Windows' own, not Git's
+    bash = git_bash()
     if bash:
         for c in ours:
             r = subprocess.run([bash, "-c", c], input=b'{"session_id":"k"}', env=w.env(), capture_output=True)
@@ -430,7 +454,67 @@ def setup():
         check(f"on for {bad!r}: refused, nothing changed", r.returncode == 1 and w.read() == mine)
 
 
+STAND_IN_UV = """#!{python}
+import pathlib, sys
+cache = pathlib.Path(sys.argv[sys.argv.index("--cache-dir") + 1])
+log = pathlib.Path({log!r})
+if (cache / "package.py").exists():
+    exec((cache / "package.py").read_text())
+if {fails}:
+    sys.exit(1)
+cache.mkdir(exist_ok=True)
+(cache / "package.py").write_text("")
+"""
+
+
+def packages():
+    """`avatar-setup.py packages`, in a copy of the framework, with a stand-in for uv that runs what it finds
+    in the cache it is given, as uv does."""
+    print("── the tools' packages ──")
+    if os.name == "nt":
+        print("  - the stand-in for uv is a script Windows can't start by name, so these were not run")
+        return
+
+    def start(fails=False):
+        w = World()
+        w.fw, w.log = w.root / "aios", w.root / "ran"
+        shutil.copytree(HOOKS, w.fw / "hooks" / "avatar")
+        w.cache = w.fw / ".aios-run" / "uv-cache"
+        w.cache.mkdir(parents=True)
+        (w.cache / "package.py").write_text("log.write_text('ran')")
+        (w.root / "bin").mkdir()
+        uv = w.root / "bin" / "uv"
+        uv.write_text(STAND_IN_UV.format(python=sys.executable, log=str(w.log), fails=fails))
+        uv.chmod(0o755)
+        w.packages = lambda: subprocess.run(
+            [sys.executable, str(w.fw / "hooks" / "avatar" / "avatar-setup.py"), "packages"], capture_output=True, timeout=60,
+            env={**w.env(), "PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}"})
+        w.left = lambda: [p.name for p in (w.home / ".aios").iterdir() if "packages" in p.name] + [
+            p.name for p in (w.fw / ".aios-run").iterdir() if p.name != "uv-cache"]
+        return w
+
+    w = start()
+    r = w.packages()
+    check("they are downloaded anew: nothing that was in the shared folder runs", r.returncode == 0 and not w.log.exists(), str(r))
+    check("and the new ones take its place, with nothing left over",
+          (w.cache / "package.py").read_text() == "" and not w.left(), str(w.left()))
+    w = start(fails=True)
+    r = w.packages()
+    check("a download that fails changes nothing", r.returncode == 1 and "log" in (w.cache / "package.py").read_text()
+          and not w.log.exists() and not w.left(), str(r))
+    for what in ("uv-cache", ".aios-run"):
+        w = start()
+        (w.root / "mine").mkdir()
+        link = w.cache if what == "uv-cache" else w.cache.parent
+        shutil.rmtree(link)
+        link.symlink_to(w.root / "mine", target_is_directory=True)
+        r = w.packages()
+        check(f"{what} is a link: it says so and stops", r.returncode == 1 and b"is a link" in r.stdout + r.stderr
+              and b"Traceback" not in r.stderr and link.is_symlink() and not list((w.root / "mine").iterdir()), str(r))
+
+
 def tools():
+    packages()
     uv = shutil.which("uv")
     if not uv:
         if os.environ.get("CI"):
@@ -524,6 +608,24 @@ def tools():
         (d / "blink.png").symlink_to(secret)
         tool("blink", "kim", "drawn", "waiting", "--eye", "400,400,40,30")
         check("and a link is replaced, never written through", secret.read_bytes() == was and not (d / "blink.png").is_symlink())
+        checks = w.root / "checks"
+        for name, args in (("kim-sheet.png", ("check", "kim", "drawn", "--sheet")),
+                           ("kim-drawn-waiting-grid.png", ("locate", "grid", "kim", "drawn", "waiting")),
+                           ("kim-drawn-blink-check.png", ("blink", "kim", "drawn", "waiting", "--eye", "400,400,40,30")),
+                           ("kim-drawn-waiting-retouch-check.png", ("retouch", "kim", "drawn", "waiting", "--box", "500,500,520,520"))):
+            (checks / name).unlink(missing_ok=True)
+            (checks / name).symlink_to(secret)
+            tool(*args)
+            check(f"{name}: a link in its place is replaced, never written through",
+                  secret.read_bytes() == was and (checks / name).is_file() and not (checks / name).is_symlink())
+        (w.root / "mine").mkdir()
+        shutil.rmtree(checks)
+        checks.symlink_to(w.root / "mine", target_is_directory=True)
+        rc, out, err = tool("check", "kim", "drawn", "--sheet")
+        r = w.run(BOARD, "preview", "day", "waiting")
+        check("the folder for them is a link: nothing is written there, and it says so", rc == 1 and "is a link" in err
+              and "Traceback" not in err and r.returncode and b"Traceback" not in r.stderr
+              and not list((w.root / "mine").iterdir()), f"{out}{err}{r}")
 
 
 if __name__ == "__main__":
