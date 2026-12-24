@@ -62,6 +62,8 @@ Then in Claude:
 Set up my AI-OS from https://github.com/The-AIOS/aios
 ```
 
+In the Claude app instead: open its **Code** tab, start a **Local** session, and paste that same line. [SETUP.md](./SETUP.md#the-setup-claude-driven) says what it needs.
+
 Claude reads `SETUP.md` and handles the rest:
 - Offers the AIOS App once, as the simplest way to run the AIOS. Choose it and setup continues inside the App; choose the terminal and it carries on here.
 - Clones the AIOS framework to `~/aios` (if you haven't yet)
