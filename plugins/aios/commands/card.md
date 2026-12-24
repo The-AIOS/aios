@@ -3,7 +3,7 @@ tags:
   - aios
   - command
   - on-demand
-description: Make, change or remove a card of your own in the App's sidebar, in plain words. It brings the ideas, asks two questions and shows a first version within minutes
+description: Make, change or remove a card of your own in the App's sidebar, in plain words. It brings the ideas, asks a question or two and shows a first version within minutes
 argument-hint: "optional: what you'd like to keep an eye on"
 allowed-tools: Read, Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/media/card.py list --json)
 ---
@@ -50,20 +50,20 @@ Write the page with the Write tool to a file in `~/aios/.aios-run/`, from their 
 uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/media/card.py put {name} --new --title "{Title}" --valid-for 93600 --icon {icon} --page "{the file}"
 ```
 
-`{name}` is one to five lowercase words with hyphens, `{Title}` is in their language. `--valid-for` is how long the card counts as fresh, in seconds: 93600 (26 hours) when it changes daily or more, 2592000 (30 days) when it hardly ever does. **`refused:`** says why: fix the page and run it again. If it refuses because this session may not write there, say *"Your defenses ask you first before I can put it there"*, and ask to run the same line outside the sandbox. A no ends it here: say that no card was made.
+`{name}` is one to five lowercase words with hyphens, `{Title}` is in their language. `--valid-for` is how long the card counts as fresh, in seconds: 93600 (26 hours) when it changes daily or more, 2592000 (30 days) when it hardly ever does. **`refused:`** says why: fix the page and run it again. If it refuses because this session may not write there, say *"I need your OK before I can put it in your sidebar"*, and ask to run the same line outside the sandbox. A no ends it here: say that no card was made.
 
-Then: *"It's in your sidebar now. Is this what you wanted?"* Change it until it is: the same line without `--new`, `--title`, `--valid-for` and `--icon`, unless one of them changes.
+Then, when `app_running` is true: *"It's in your sidebar now. Is this what you wanted?"* When it's false: *"It's ready, and you'll see it in the sidebar when you open the App. It shows {what is on it}. Is this what you wanted?"* Change it until it is: the same line without `--new`, `--title`, `--valid-for` and `--icon`, unless one of them changes.
 
 **Then, once, what keeps it up to date.** Say the truth first: *"A card doesn't update by itself. When nobody updates it, it goes dim and says since when."* Then ask, with the choice that fits recommended:
 
-> *"I can refresh it each time you plan your day and close it (**recommended**). Or it stays as it is, and you ask me when you want it fresh. Which one?"*
+> *"I can refresh it each time you plan your day with me, and again when you close your day (**recommended**). Or it stays as it is, and you ask me when you want it fresh. Which one?"*
 
-- **Yes:** `card.py keep {name} --with today,close-day --how "{what it shows, and where it is read from}"`, run with the same `uv run --cache-dir …` as above. One command alone is fine (`--with today`). It adds a line to their `USER.md`, which those commands read. Say it in one sentence: *"Done: `/aios:today` and `/aios:close-day` will refresh it."*
+- **Yes:** `card.py keep {name} --with today,close-day --how "{what it shows, and where it is read from}"`, run with the same `uv run --cache-dir …` as above. One command alone is fine (`--with today`). It adds a line to their `USER.md`, which those commands read. Say it in one sentence: *"Done. It refreshes when you plan your day (`/aios:today`) and when you close it (`/aios:close-day`)."* With one command, only its half.
 - **No, or no answer:** set nothing up and leave the card as it is. Don't ask again.
-- **A card that hardly ever changes** (a date, a line to read): skip the question. A countdown does change daily, so ask.
+- **A card that hardly ever changes** (a date, a line to read): skip the question, and say once: *"If it hasn't changed in a month, it goes dim and says since when. Ask me to refresh it whenever you like."* A countdown does change daily, so ask.
 - **Every few minutes, or while they're away:** *"That needs a small program running on this computer. I can build it, as a separate piece of work."* Only if they say yes, and by the `boards` skill's § Keep it running.
 
-End with one line: *"To change it or remove it, click the same button, or tell me."*
+End with one line: *"To change it or remove it, tell me, or say `/aios:card` any time."*
 
 ## 4. Change one
 

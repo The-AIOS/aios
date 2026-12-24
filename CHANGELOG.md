@@ -66,7 +66,7 @@
 
 > **What you can now do.** Say `/aios:card` and what you'd like to keep an eye on: a card with your own information appears in the App's sidebar. The same command changes it or removes it.
 
-**`/aios:card`: your own card in the sidebar** (#653). It brings two or three ideas from your projects and your day, asks what the card should show, puts a first version in the sidebar, and changes it until it's right. If you say yes, `/aios:today` and `/aios:close-day` refresh it; otherwise it stays as it is and says since when. Cards show in the AIOS App only.
+**`/aios:card`: your own card in the sidebar** (#653). It brings two or three ideas from your projects and your day, asks what the card should show, puts a first version in the sidebar, and changes it until it's right. If you say yes, `/aios:today` and `/aios:close-day` refresh it; otherwise it stays as it is, and once it's out of date it says since when. Cards show in the AIOS App only.
 
 **Action required** — check first; do only what applies.
 1. **One new command:** if `USER.md` → `## Command personalizations` has no `### /card` section, add it after `### /defenses`, reading `No overrides — use default behavior.`, and change nothing else.
