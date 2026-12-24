@@ -627,8 +627,8 @@ mksession "k2" "$LIVE_PID" "idle"                           # the second try bri
 rtick; L0=$(grep -c 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log" || true)
 ago 110; rtick; ago 400; rtick; rtick
 chk "one report, once" "$(( $(grep -c 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log") - L0 ))" "1"
-grep 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log" | tail -1 | grep -q "Remote Control: k1 is still" \
-  && ok "it names the session that stayed down" || bad "the report does not name k1"
+case "$(grep 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log" | tail -1)" in
+  *"Remote Control: k1 is still"*) ok "it names the session that stayed down" ;; *) bad "the report does not name k1" ;; esac
 chk "nothing is sent after the report" "$(reqs)" "0"
 chk "and the list is empty" "$(owes)" ""
 # Another session under a listed name is not the one that dropped.
