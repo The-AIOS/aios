@@ -46,7 +46,8 @@ import sys
 import time
 
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
+    # newline: a shell step compares these lines, and a text stdout here would end each one with CRLF (#644).
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8")
 
 HELD_NAME = os.path.join(".aios-run", "update-held.json")

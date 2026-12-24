@@ -13,11 +13,11 @@
 #   2. `uv` insists on `~/.cache/uv`, which a SANDBOXED Bash tool may not write
 #      (the allowlist is the vault + $TMPDIR). It dies before running anything.
 #      Every sandboxed session hits it; the primary unsandboxed session never
-#      does, which is why it survived. Answered by UV_CACHE_DIR.
+#      does, which is why it survived. Answered by --cache-dir.
 #
 # So this does not grep the docs for a reassuring string. It EXTRACTS the
 # command the contract prescribes, runs it against a HOME whose cache cannot be
-# written, and requires real output — with a CONTROL that strips UV_CACHE_DIR
+# written, and requires real output — with a CONTROL that strips --cache-dir
 # from the same command and requires it to produce NOTHING. If that control ever
 # stops failing, the condition has stopped reproducing and everything below it
 # proves nothing.
@@ -33,13 +33,13 @@ echo "== context-floor invocation =="
 
 # ── 1. both contracts prescribe the same, runnable command ───────────────────
 for f in CLAUDE.md AGENTS.md; do
-  line=$(grep -m1 'uv run ~/aios/hooks/context/context-floor.py' "$f" 2>/dev/null)
+  line=$(grep -m1 'uv run .*~/aios/hooks/context/context-floor.py' "$f" 2>/dev/null)
   if [ -z "$line" ]; then
     no "$f prescribes the floor command" "no 'uv run …context-floor.py' line found"
-  elif printf '%s' "$line" | grep 'UV_CACHE_DIR' >/dev/null; then
-    ok "$f prescribes it with UV_CACHE_DIR"
+  elif printf '%s' "$line" | grep -F 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-floor.py' >/dev/null; then
+    ok "$f prescribes it with --cache-dir"
   else
-    no "$f prescribes it WITHOUT UV_CACHE_DIR" \
+    no "$f prescribes it WITHOUT --cache-dir" \
        "a sandboxed session cannot write ~/.cache/uv; the floor emits nothing and nothing says so"
   fi
 done
@@ -71,7 +71,7 @@ else
 fi
 
 out_fix="$TMP/fix.out"
-env -u XDG_CACHE_HOME HOME="$FAKE" TMPDIR="$TMP" UV_CACHE_DIR="$TMP/uv-cache" uv run hooks/context/context-floor.py >"$out_fix" 2>"$TMP/fix.err"
+env -u UV_CACHE_DIR -u XDG_CACHE_HOME HOME="$FAKE" TMPDIR="$TMP" uv run --cache-dir "$TMP/uv-cache" hooks/context/context-floor.py >"$out_fix" 2>"$TMP/fix.err"
 if [ ! -s "$out_fix" ]; then
   no "the prescribed command runs against an unwritable cache" "$(head -2 "$TMP/fix.err" 2>/dev/null)"
 else

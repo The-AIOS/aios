@@ -2,7 +2,7 @@
 
 > **Status: canonical half shipped in v0.8.9** — this spec, its conformance fixture
 > (`inbox-contract-4.conformance.json`, checked by `tests/inbox-contract-4.test.sh`), and the
-> `--effort` / `--advisor` flags on both spawn wrappers. **In force:** the App and Glass both implement
+> `--effort` flag on both spawn wrappers (`--advisor` too, until the advisor was retired). **In force:** the App and Glass both implement
 > the fields and stamp `aios-spawn-inbox: contract 4` in `~/.aios/spawn-inbox/README.md`
 > (`inbox-contract.json` declares the current number; `tests/inbox-contract-stamp.test.sh` reads the
 > surfaces). A machine whose stamp still reads 3 runs an older surface: there a session must not rely
@@ -17,7 +17,7 @@ working.
 |---|---|---|---|
 | `from` | `send`, `resume` | string | The registry name of the session that wrote the request. |
 | `effort` | `spawn`, `resume` | `low` · `medium` · `high` · `xhigh` · `max` | The worker's effort, passed as `claude --effort <value>`. |
-| `advisor` | `spawn`, `resume` | rung name or model id | An advisor model for the worker. Absent = no advisor. |
+| `advisor` | `spawn`, `resume` | anything | **Retired: accepted, and has no effect.** |
 
 ### `from` — who is speaking
 
@@ -39,39 +39,26 @@ working.
 - On `resume` of a session that is already running, `effort` cannot change a live process: the
   prompt is delivered and the dead-letter note says the effort was not applied.
 
-### `advisor`
+### `advisor` — retired
 
-- A rung name resolves to a fixed advisor model — **not** through `hooks/pipeline/resolve-tier`, which
-  answers `judgment` with an empty string (inherit the default), and an empty advisor names nothing:
+Claude Code turns its advisor off on 5 January 2027 (some cloud and enterprise accounts: 20 January).
+The field stays in the contract so that an older request is never refused, and does nothing:
 
-  | rung | advisor model |
-  |---|---|
-  | `frontier` | `claude-fable-5-2` |
-  | `judgment` | `claude-opus-5-6` |
-  | `scale` | `claude-sonnet-5-6` |
-  | `fast` | `claude-haiku-5-5` |
+- The session starts, or reopens, exactly as it would without the field: no `--settings` file, no other
+  launch argument, and nothing added to its task or instructions.
+- Any value is accepted, one that is malformed included, since nothing reads it. It is never
+  dead-lettered.
+- The surface writes one line in its log saying the field was ignored.
 
-  Anything else is taken as a model id, and must match `^[A-Za-z0-9._\[\]-]+$` (it is written
-  into JSON); any other value is **dead-lettered naming the field**.
-- Mechanism (confirmed against Claude Code 2.1.296): the surface passes
-  `claude --settings <file>` where the file holds `{"advisorModel":"<id>"}`. A **file**, not inline
-  JSON, because the Windows `.cmd` shim mangles quotes inside an argument; create it with a unique
-  name (never a fixed path in a shared temp folder). The CLI also has a hidden `--advisor <model>`
-  flag (not in `--help`); `--settings` is the documented route and the one this contract specifies.
-- A bad pairing is quiet: the advisor must rank at or above the worker's model, and when it does not
-  the session starts anyway, prints one stderr line saying the advisor *cannot advise* that model, and
-  runs with no advisor. Surface that line.
-- For a worker on a Sonnet- or Haiku-class model, append the consult instruction to its task (as
-  `spawn --advisor` does; see MODEL-ROUTING.md § The advisor). Never for Opus or Fable workers.
-- No rung has a default advisor. Routines that must never call one set
-  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`.
+This amends contract 4 and needs no new number: no verb or field is added or removed, and every
+request that was valid still is. A surface that hasn't taken the change yet still starts the session.
 
 ## Command-line twins
 
-`spawn --effort <level>` and `spawn --advisor <rung|model>` map to the same two fields, so a
-person at a terminal and an agent writing a request get the same worker. Both wrappers carry them
-(`install-wrappers.sh` / `.ps1`: `-Effort`, `-Advisor`), so a surface that spawns through the
-wrapper can honour both fields and stamp contract 4 once it does.
+`spawn --effort <level>` maps to the same field, so a person at a terminal and an agent writing a
+request get the same worker. Both wrappers carry it (`install-wrappers.sh` / `.ps1`: `-Effort`), so a
+surface that spawns through the wrapper can honour it. `spawn --advisor` (`-Advisor`) is accepted, says
+in one line that the advisor is retired, and has no other effect.
 
 ## Amendment — a send waits for its target's next idle
 

@@ -18,7 +18,7 @@ no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '  
 T=$(mktemp -d) || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 V="$T/vault-root"; C="$V/vault/00 - notes/context"
 mkdir -p "$C/declared" "$C/observed" "$V/hooks/context"
-cp "$ROOT/hooks/context/context-floor.py" "$ROOT/hooks/context/floor-at-start.py" "$V/hooks/context/"
+cp "$ROOT/hooks/context/context-floor.py" "$ROOT/hooks/context/floor-at-start.py" "$ROOT/hooks/context/_same_path.py" "$V/hooks/context/"
 printf '# Index\n' > "$C/declared/_index.md"; printf '# Index\n' > "$C/observed/_index.md"
 printf '# About\n## Who\nprose\n' > "$C/declared/about_me.md"
 { printf '# Patterns\n'; for i in 1 2 3 4 5 6 7; do printf '### Pattern %s (2026-10-0%s)\nbody-%s\n' "$i" "$i" "$i"; done; } > "$C/observed/patterns.md"

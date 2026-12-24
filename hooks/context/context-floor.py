@@ -414,8 +414,8 @@ def main(argv):
     w("(older entries are indexed by title in the map below; open any of them at any time)")
     # Named, never called: recall stays opt-in (#247), but a tool no session knows about is
     # never used, so the one place every session reads says it exists.
-    w('(to search every observed/ body by keyword: UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" '
-      'uv run ~/aios/hooks/context/recall.py "<words>")')
+    w('(to search every observed/ body by keyword: uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" '
+      '~/aios/hooks/context/recall.py "<words>")')
     w("=" * 72)
     for fn, lines in obs:
         es, is_lib, rec = recent_slice(lines, recent)

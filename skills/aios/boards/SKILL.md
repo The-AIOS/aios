@@ -33,6 +33,8 @@ A **board** is the sidebar's `custom/` slot. The App lists the folders under `~/
 - **Stale = the writer stopped.** Once `index.html` is older than `valid_for`, the title dims and the card reads *no update since …*. Set `valid_for` a little above your writer's interval, so one late run does not flag it.
 - **The App never writes into `~/.aios/boards/`**, and `/aios:update` never touches it. The folder is yours.
 
+**Someone asking for their first card, in plain words, wants [`/aios:card`](../../../plugins/aios/commands/card.md):** it brings the ideas, asks, builds, and later changes or removes the card. Its script, `hooks/media/card.py`, writes a card whole, refuses a page the viewer would show blank, and removes exactly one card; use it for any card a session writes by hand. This skill stays the one place for how a card is made.
+
 ## Make one
 
 1. **Pick a name** (kebab-case: `status`, `inbox-queue`). It becomes the folder and, without a `title`, the card's heading.

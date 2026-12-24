@@ -55,6 +55,8 @@ for _stream in (sys.stdout, sys.stderr):
 # This file's own location: the real file when it is a symlink, otherwise the path as given, so a symlinked ~/aios keeps its spelling (#464).
 HERE = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(HERE))  # hooks/context/ -> root
+sys.path.insert(0, HERE)
+from _same_path import inside  # noqa: E402
 FLOOR = os.path.join(HERE, "context-floor.py")
 # Claude Code previews (does not inline) SessionStart context past ~10,000 characters.
 CEILING_CHARS = 9000
@@ -70,21 +72,10 @@ BOUNDARY_WORDS = re.compile(
 HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 
 
-def norm(path):
-    try:
-        p = os.path.realpath(os.path.abspath(path))
-    except (OSError, ValueError):
-        return ""
-    return os.path.normcase(p)  # lowercases on Windows, identity elsewhere
-
-
 def inside_root(cwd, root):
-    r, c = norm(root), norm(cwd)
-    if not r or not c:
-        return False
     try:
-        return os.path.commonpath([r, c]) == r
-    except ValueError:  # different drives on Windows
+        return inside(cwd, root)
+    except (OSError, ValueError):
         return False
 
 

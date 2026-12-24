@@ -447,8 +447,9 @@ Comprehensive integrity check of the two operating files that govern every sessi
 7. **Excluded calendars / personal email** — verify `Excluded calendars` and personal Google account are reachable (or marked optional explicitly).
 8. **Personal antifragile graduations** — if `## Personal antifragile graduations` has entries, verify each links to its source antifragile.md entry (the lineage trace).
 
-**C. Project `CLAUDE.md` weight (the file every session in that repo loads whole):**
+**C. `CLAUDE.md` weight, the vault's own first, then each project's (the file every session there loads whole):**
 
+0. **The vault's own:** `F="$HOME/aios/CLAUDE.md"`, weighed by step 2 like any other and always shown. It is a framework file that `/aios:update` replaces, so if it is over the line, say so and offer to report it to The-AIOS; never propose editing it here.
 1. **Find the files — every Coding or Hybrid project gets a line, measured or not.** For each note in `vault/00 - notes/projects/` whose Current State table says `Type` Coding or Hybrid, read its `CLAUDE.md` row: an absolute path → that file; a relative path → resolved against the project's `Code` path, never against where housekeeping runs; no path → `{Code}/CLAUDE.md`. Show the resolved path in the report. Measure it whenever the file is readable on this machine, whatever mark the row carries (a ✓, no mark or an unknown one), and say so when the mark disagrees with what you found. Otherwise list the project as **"not measured"** with the reason — row ❌ or N/A, row missing, repo not cloned here, file unreadable. A project is never left out of the report silently, and "not measured" is never "healthy".
 2. **Weigh each one.** `wc -c < "$F"` for bytes; `bytes × 10 / 37` for the token proxy `tests/claude-md-budget.test.sh` uses. **Flag at 50,000 bytes or more** (~13.5k tokens per session start). For a flagged file, name its five heaviest sections. Everything is counted, in bytes (`LC_ALL=C`): what comes before the first heading is its own entry, a `##` or `###` inside a fenced block (backticks or tildes, indented up to three spaces, closed only by the same fence; CRLF files too) is not a heading, and each `###` is weighed on its own rather than inside its `##` (inlined here because `tests/` is never synced to a vault):
 
@@ -556,7 +557,7 @@ Scan every file in `context/declared/` and `context/observed/` for a **repeated 
 # like a clean result (CLAUDE.md § Identity & Greeting, step 4a). And the last line always
 # prints a count: an empty glob (wrong folder, unreadable vault) must look different from
 # "checked everything, found nothing".
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run - <<'PY'
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" - <<'PY'
 import re, glob, os
 os.chdir(os.path.expanduser("~/aios/vault/00 - notes/context"))
 files = sorted(glob.glob("*/*.md"))
@@ -893,7 +894,7 @@ Report as: *"`{file}:{line}` runs headless `Bash` {with no `--settings` file / w
 **Run the shipped detector — do not re-implement it:**
 
 ```bash
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/context/context-load-audit.py
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-load-audit.py
 ```
 
 **Why a hook and not a spec here.** The obvious implementation is wrong in one specific, reproducible way, and it was written that way once: a worker typically does `cd "<vault>/00 - notes/context/observed" && grep '^### ' antifragile.md …`, so matching only `context/(declared|observed)/<file>.md` misses every such read. That version reported three workers at zero who had in fact read the whole floor. **A check that under-reports is worse than none, because its clean answer gets trusted** — so the instrument is code with its own tests, and this bucket calls it.
@@ -918,7 +919,7 @@ UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/context/context
 **Run the shipped measurement — do not eyeball the folders:**
 
 ```bash
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/context/context-rungs.py
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-rungs.py
 ```
 
 **What it reports.** The four rungs of the ladder in this vault — both `_index.md` (rung 0) · **the floor** (rung 1: every heading in both folders *plus the newest 5 `###` entries of every observed file*, which is exactly what `hooks/context/context-floor.py` writes) · all of `declared/` (rung 2) · everything (rung 3) — in words and estimated tokens, plus the `observed/`-to-`declared/` ratio, ending in a verdict.

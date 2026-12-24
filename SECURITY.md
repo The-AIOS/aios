@@ -50,8 +50,11 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 - **Each connector talks to its own provider, as you.** Google, Slack, GitHub and the rest receive what a session asks them for, under your account.
 - **Your vault's history goes to the git host you chose** (a private repository you own, which is still a copy on that host's servers).
 - **Web searches and page fetches** go to the search and web services a session calls. **Optional other models** (the text bridge in `hooks/pipeline/openrouter.py`) receive only the text sent to them, and only if you set them up.
+- **Updates and packages.** `/aios:today` and `/aios:close-day` ask GitHub whether there is a newer framework, and `/aios:update` gets it from there. A company you mounted from a repository is checked the same way, at that repository's host. Setup and some tools download packages from registries such as npm and PyPI, and the transcription tool downloads its speech model from Hugging Face.
+- **Pages a session makes or opens.** Some load something from another site: fonts from Google Fonts, a logo from its maker's site (the `brainstorming` skill's page, from primeradiant.com), or a script from a site such as cdnjs, jsDelivr, SheetJS or Tailwind. That site sees your IP address and your browser; nothing from your vault goes with the request.
 - **Any tool that can send can be told to send.** A session that can email, post or run `curl` can carry what it read anywhere, if something it read instructs it to. See prompt injection, below.
-- **What stays with you:** AIOS has no server of its own and sends no telemetry, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
+- **The weekly count, if you turn it on.** The AIOS App, from version 0.21.0, can send one ping a week that says an install ran. It is off until you turn it on, and you can change it anytime in the App's Settings. The [privacy policy](https://www.the-aios.com/privacy) lists what it sends. The framework on its own has no count.
+- **What stays with you:** the framework has no server and no telemetry of its own, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
 
 To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your terminal commands run sandboxed, run `/sandbox` in Claude Code.
 
@@ -59,7 +62,7 @@ To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your
 
 ## What runs outside the AIOS folder
 
-Setup wires a few hooks, a status line and the bundled skills into Claude Code. By default they go into your **global** settings (`~/.claude/settings.json` and `~/.claude/skills/`), so they are present in **every** Claude session on this machine, including ones in projects that have nothing to do with AIOS, and scheduled ones. None of them sends anything anywhere. The two that carry your private context check where the session started and do nothing outside the AIOS folder.
+Setup wires a few hooks, a status line and the bundled skills into Claude Code. By default they go into your **global** settings (`~/.claude/settings.json` and `~/.claude/skills/`), so they are present in **every** Claude session on this machine, including ones in projects that have nothing to do with AIOS, and scheduled ones. The hooks and the status line send nothing anywhere. The two that carry your private context check where the session started and do nothing outside the AIOS folder. A page that a bundled skill opens can load something from another site (§ [What leaves your machine](#what-leaves-your-machine)).
 
 | Piece | What it does | Where it runs | What it reads | What it writes |
 |---|---|---|---|---|
@@ -76,6 +79,7 @@ Setup wires a few hooks, a status line and the bundled skills into Claude Code. 
 | C · `guard-venture-mount.py` (once a company is mounted) | Stops edits to a company folder that is a synced copy | Every session (it acts only on paths inside your vault's `ventures/`) | The path being edited | Nothing |
 | S · `redact-output.py --guard` | Refuses a write whose new content holds the redaction placeholder, so a redacted value is never written back over the real one | Every session | The text about to be written | Nothing |
 | S · `redact-output.py` | Replaces a value shaped like a token or key in a tool's output before the session sees it, so it stays out of the conversation and its transcript | Every session | That tool output | Nothing (it never prints or keeps a value) |
+| V · `avatar-board.py` | Draws your primary session's card in the App. Only on a computer where you turned a face on | Every session; it stops at once in any but that one, unless the card shows your other sessions too | Your message, the tool and its input reach it and aren't kept; it uses the session id, the tool's name and the notification's type, and the pictures in `vault/02 - assets/avatars/` | `~/.aios/boards/<session>/`, `~/.aios/.<session>-board-state`, and `~/.aios/.fleet-needs.json` when the card shows your other sessions |
 | B · the status line, `context-monitor.py` | Shows context and quota at the bottom of the terminal | Every session | The status data Claude Code passes it | Usage and cost caches in your Claude config folder |
 | The skills | Lets a session load the AIOS skills by name | Every session (a skill loads only when a session uses it) | Nothing until used | Nothing |
 
@@ -244,7 +248,7 @@ Two of the original six were invisible to that lint until this section was first
 These are the controls you inherit without configuring anything — worth knowing, because most of them are invisible when they work.
 
 - **Secret-shaped values in tool output are replaced before a session sees them** (`hooks/security/redact-output.py`, #356): a key or token a session reads by accident, in a file or a command's output, reaches neither the model nor the transcript; the session sees `[REDACTED: looks like …]`. It is a heuristic, not a boundary: it knows the shapes in the commit scanner's pattern list, and a secret in any other shape, or one a tool splits or encodes, passes.
-- **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
+- **AIOS never sends your credentials anywhere.** The framework has no server and no telemetry of its own. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists what goes out.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
 - **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
 - **Vendored MCPs record their upstream** in a `.upstream-sync` file (repo, commit, date), so what was taken and when is auditable.

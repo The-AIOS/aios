@@ -103,7 +103,7 @@ jobs:
         # "0 drift" — a sync that compared nothing and reported success. Every other suite
         # runs these blocks with bash, which has no such tie. zsh is required here.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-zsh-path.test.sh
 
       - name: scripts that run by themselves are derived from the live settings, and held when nobody is present
@@ -300,8 +300,8 @@ jobs:
           # (top-level files are checked by tests/hooks-layout.test.sh; only subfolders here)
           for name in $(tracked_dirs hooks); do
             case "$name" in
-              claude-identity|git|custom|context|vault|pipeline|agents|media|security|install) ;;
-              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, security, install)' ;;
+              claude-identity|git|custom|context|vault|pipeline|agents|media|avatar|security|install) ;;
+              *) FOUND+=$'\n  - hooks/'"$name"'/  (expected: claude-identity/, git/, custom/, or a domain folder: context, vault, pipeline, agents, media, avatar, security, install)' ;;
             esac
           done
 
@@ -1092,7 +1092,11 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        # On 15 Dec Microsoft's package source answered 403, so `apt-get update` failed and zsh was never
+        # installed (#575). zsh does not come from it, so its file is taken out first, here and in every
+        # step like this one. The `grep | xargs` needs a step without `pipefail` (GitHub's default for
+        # `run:`): on an image with no such file, grep's exit 1 would otherwise fail the step.
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: aios-commit / aios-note-append / secret-scan regression test
         run: bash tests/aios-commit.test.sh
@@ -1238,7 +1242,7 @@ jobs:
       - name: /aios:update's reconcile lists a framework file missing from the vault, with the clone inside the vault
         # #568: Step 6.5 runs as written with HOME set to a fixture, in bash and zsh; a vault-only file is still dropped.
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/update-reconcile-clone-side.test.sh
       - name: commits and the secret scanner fail closed
         # The commit message is scanned, a missing scanner refuses, a NUL byte does not hide a token, and a --vault sweep that cannot read the repo refuses — each reproduced against the previous hooks when the base commit is available.
@@ -1251,6 +1255,9 @@ jobs:
       - name: notes saved from outside content keep their label
         # Scratch root and marker folder: stamp, merge and stickiness, the read-back label, the floor mark and the observed/ gate (#350).
         run: bash tests/provenance-persists.test.sh
+      - name: one file or folder gets one answer, however its path is written
+        # hooks/context/_same_path.py and the five hooks that use it. The expected answers come from the disk it runs on, so it also runs on macOS and Windows.
+        run: bash tests/same-path.test.sh
       - name: /close-session asks before it writes the block, and says None for empty fields
         # Questions gathered before the committed block, step 8 verify-only, the --auto exception covering every observed write, one rule for empty fields — with mutated copies proving each check can fail.
         run: bash tests/close-session-order-and-fields.test.sh
@@ -1360,7 +1367,7 @@ jobs:
         # a mutation that must make it fail.
         # Section 3 runs the /today backup probe under bash AND zsh (the macOS session shell).
         run: |
-          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
           bash tests/setup-operator-gates.test.sh
 
       - name: vendored sources match the pin they record, file by file
@@ -1541,7 +1548,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: unfinished-work reports open notes with no task, and is silent when one exists
         # /close-day runs this every evening, so the silent half carries a control per
@@ -1730,6 +1737,9 @@ jobs:
         # comes before any prerequisite check, choosing the App stops before cloning, and
         # it is asked once. (#280)
         run: bash tests/setup-app-offer.test.sh
+      - name: after SETUP.md's Claude Code step, a new terminal finds claude
+        # The lines are taken from SETUP.md as written and run in a scratch HOME.
+        run: bash tests/setup-claude-on-path.test.sh
 
       - name: an empty MarkItDown conversion fails instead of reporting success
         # A scanned, image-only PDF yields no text; the script used to write an empty
@@ -1815,6 +1825,9 @@ jobs:
 
       - name: a session's open threads are triaged by close-day, never carried by default (#337)
         run: bash tests/session-threads-not-carries.test.sh
+
+      - name: a sidebar card is made, changed and removed only when it was chosen (#653)
+        run: bash tests/card.test.sh
 
       - name: a deferred item stays silent until its date, then comes back once (#341)
         run: bash tests/quiet-until.test.sh
@@ -1915,7 +1928,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: zsh for the suites that run under it (the macOS session shell)
-        run: command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+        run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
       - name: note-append --create-if-missing creates the note under the append lock
         # A missing note used to be created by each caller with its own write, outside
@@ -2128,11 +2141,11 @@ jobs:
         # session hit it; the unsandboxed primary never did, which is why it survived.
         #
         # This EXTRACTS the prescribed command and runs it against a HOME whose cache cannot be
-        # written, with a control that strips UV_CACHE_DIR and requires no output — so it cannot
+        # written, with a control that strips --cache-dir and requires no output — so it cannot
         # pass vacuously. It needs uv on PATH, installed above, or the execution half skips and
         # guards nothing.
         run: bash tests/context-floor-invocation.test.sh
-      - name: Every uv run a command prescribes carries UV_CACHE_DIR
+      - name: Every uv run a command prescribes carries --cache-dir
         # A sandboxed session cannot write ~/.cache/uv, so a bare uv run dies before running and prints nothing — indistinguishable from a check that passed.
         run: bash tests/commands-uv-cache-dir.test.sh
 
@@ -2246,6 +2259,9 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: the avatar's card, its on and off, and its drawing tools
+        run: bash tests/avatar.test.sh
+
       - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
         # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
         run: bash tests/install-scope.test.sh
@@ -2254,10 +2270,15 @@ jobs:
         # Fake values built at run time: connector, Read and Bash shapes keep their keys; every secret-scan.sh pattern is redacted; never breaks a tool call (#356).
         run: bash tests/redact-output.test.sh
 
+      - name: a macOS job that never got a runner is started again, and nothing else is
+        # #575: the script runs against stand-in API answers; the workflow's trigger, permissions and
+        # checkout are read from the file.
+        run: bash tests/rerun-unstarted.test.sh
+
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 
-      - name: inbox contract 4 — fixture parses; advisor rungs agree across spec, fixture and both wrappers
+      - name: inbox contract 4 — fixture parses; spec, fixture and both wrappers agree the advisor field has no effect
         run: bash tests/inbox-contract-4.test.sh
 
       - name: inbox contract 5 (the open verb) — every fixture case passes a reference of the spec's checks
@@ -2496,7 +2517,13 @@ jobs:
     # structurally could NOT catch #6 (empty-array expansion aborting under `set -u`). Neither
     # could any maintainer whose PATH has Homebrew bash first. This lane is the one that can.
     name: macOS — identity manager (Keychain) and commit primitives (bash 3.2)
-    runs-on: macos-latest
+    # Intel, by measurement (#575). GitHub cancels a job after 15 minutes with no runner free, and in the
+    # same busy hours of December 2026 that took 16 of 37 jobs on the Apple silicon label and 3 of 35 on
+    # this one. The job needs bash 3.2 and a login Keychain, which every macOS image has. One that still
+    # gets no runner is started again by rerun-unstarted.yml.
+    runs-on: macos-15-intel
+    # Counts from the moment it starts: a job that never started is "no runner", not a slow test.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -2565,6 +2592,13 @@ jobs:
         run: /bin/bash tests/lock-claim-exclusive.test.sh
       - name: note-append --create-if-missing under bash 3.2
         run: /bin/bash tests/note-append-create-if-missing.test.sh
+      - name: one file or folder gets one answer, on a macOS disk (bash 3.2)
+        run: /bin/bash tests/same-path.test.sh
+      - name: after SETUP.md's Claude Code step, a new terminal finds claude (zsh, bash 3.2)
+        run: /bin/bash tests/setup-claude-on-path.test.sh
+      - name: the avatar's card, and its on and off, under bash 3.2
+        run: /bin/bash tests/avatar.test.sh card setup
+
       - name: routine health under bash 3.2
         run: /bin/bash tests/aios-health.test.sh
       - name: whoami under bash 3.2
@@ -2657,6 +2691,12 @@ jobs:
         run: bash tests/aios-commit.test.sh
       - name: a diverged push with disjoint changes reconciles itself
         run: bash tests/aios-commit-reconcile.test.sh
+      - name: a sidebar card is made, changed and removed on Windows (#653)
+        shell: bash
+        run: bash tests/card.test.sh
+      - name: one file or folder gets one answer, on a Windows disk
+        shell: bash
+        run: bash tests/same-path.test.sh
 
   connector_windows:
     # Canonical-contract check: skipped when this repo is a FORK or PRIVATE (both are operator vaults; SETUP's clone-and-push path makes a private non-fork).
@@ -2713,6 +2753,13 @@ jobs:
       - name: liveness checks never end the process they check, on real Windows (#303)
         shell: bash
         run: bash tests/pid-liveness.test.sh
+
+      - name: Install uv (the avatar's drawing tools run through it)
+        uses: astral-sh/setup-uv@v5
+
+      - name: the avatar's card, its on and off, and its drawing tools, on real Windows
+        shell: bash
+        run: bash tests/avatar.test.sh
 
       - name: the one-program status line writes the usage cache on real Windows (#292)
         shell: bash
@@ -2895,6 +2942,29 @@ jobs:
           if ($n -ne 1) { Write-Host "::error::Expected exactly 1 spawn definition after re-run, found $n"; exit 1 }
           Write-Host "ok: idempotent, still parses, exactly one spawn definition"
 
+      - name: after SETUP.md's Claude Code step, a new PowerShell finds claude
+        # The two lines are taken from SETUP.md as written. A new window reads its PATH from the
+        # registry, so the probe is started with that PATH, not with this step's.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lines = Get-Content SETUP.md -Encoding UTF8
+          $code = @($lines | Where-Object { $_ -match '^\$bin = ' -or $_ -match '^if \(\(\$path -split' })
+          if ($code.Count -ne 2) { Write-Host "::error::Expected 2 lines in SETUP.md, found $($code.Count)"; exit 1 }
+          $dir = "$env:USERPROFILE\.local\bin"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content "$dir\claude.cmd" '@echo stand-in'
+          $before = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          if (($before -split ';') -contains $dir) { Write-Host "::error::the control is wrong: the folder is already there"; exit 1 }
+          1..2 | ForEach-Object { Invoke-Expression ($code -join "`n") }
+          $user = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          if (@($user -split ';' | Where-Object { $_ -eq $dir }).Count -ne 1) { Write-Host "::error::expected the folder once: $user"; exit 1 }
+          if ($before -and -not $user.StartsWith($before)) { Write-Host "::error::the PATH that was there changed"; exit 1 }
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + $user
+          $out = & powershell -NoLogo -NoProfile -Command "claude" 2>&1 | Out-String
+          if ($out -notmatch 'stand-in') { Write-Host "::error::a new PowerShell does not find claude: $out"; exit 1 }
+          Write-Host "ok: added once, the rest kept, and a new PowerShell finds claude"
+
       - name: spawn-kill closes only the session named, found in the session registry (#417)
         # Executed, not inspected: the old function matched "*--remote-control*--name*$Name*" and
         # was never run on Windows. Every session here is a TOY (a copy of ping.exe named claude.exe)
@@ -2989,6 +3059,21 @@ jobs:
             $toys | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
 
+      - name: spawn -Advisor adds no advisor and says so (5.1)
+        # #646: Claude Code turns its advisor off. The switch is still accepted, and the worker's task,
+        # launch script and arguments are the ones a spawn without it gives.
+        shell: powershell
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same under PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\spawn-advisor-retired.test.ps1
+          exit $LASTEXITCODE
+
       - name: install-wrappers.ps1 refuses an unclosed block, restores on any error, keeps a symlinked profile (5.1)
         # #449, the PowerShell side of #442: each case fails on the installer before the fix.
         # Installs run in child processes with $PROFILE pointed at scratch files, so the
@@ -3005,6 +3090,20 @@ jobs:
         shell: pwsh
         run: |
           & .\tests\install-wrappers-rc.test.ps1
+          exit $LASTEXITCODE
+
+      - name: spawn starts a worker when the user's folder holds an apostrophe (5.1)
+        # #583: the new window's script is read back with PowerShell's own parser; a control takes the quoting out.
+        shell: powershell
+        run: |
+          & .\tests\spawn-quoted-paths.test.ps1
+          exit $LASTEXITCODE
+
+      - name: the same spawn cases under PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & .\tests\spawn-quoted-paths.test.ps1
           exit $LASTEXITCODE
 
       - name: aios-star-check.ps1 parses and fails closed
