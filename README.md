@@ -174,7 +174,7 @@ Equally true for [`/aios:collaborate`](./plugins/aios/commands/collaborate.md) �
 │   └── <company>/           ← company-distributed
 ├── hooks/                   ← Pipeline scripts + statusLine + UserPromptSubmit
 │   ├── *.{py,sh,ps1}        ← framework: pipeline-executor, markitdown, inject-datetime
-│   ├── claude-identity/     ← framework: quota autopilot (multi-account rotation, macOS)
+│   ├── claude-identity/     ← framework: switch between your own Claude accounts (macOS, Linux, Windows)
 │   ├── custom/              ← your personal extensions
 │   └── <company>/           ← company-distributed
 ├── mcps/                    ← Vendored MCP servers
