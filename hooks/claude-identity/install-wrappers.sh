@@ -289,27 +289,10 @@ _claude_with_respawn() {
     fi
   fi
 
-  # Effort and advisor (optional, set by `spawn --effort/--advisor` or an inbox request). Unset
-  # -> no flags at all, so a spawn that omits them is byte-identical to before. The advisor goes
-  # through a settings FILE, not inline JSON: on Windows the claude shim mangles quotes inside an
-  # argument, and one form for both platforms keeps them testable against each other.
-  local -a effort_args=() advisor_args=()
+  # Effort (optional, set by `spawn --effort` or an inbox request). Unset -> no flag at all, so a
+  # spawn that omits it is byte-identical to before.
+  local -a effort_args=()
   [ -n "$CLAUDE_EFFORT" ] && effort_args=(--effort "$CLAUDE_EFFORT")
-  local _adv=""
-  if [ -n "$CLAUDE_ADVISOR_MODEL" ]; then
-    # Validated HERE as well as in spawn(): an inbox request or a hand-set env var reaches this
-    # function without passing through spawn(), and the id is printf-ed into JSON below -- a `"`
-    # or a backslash would break the settings file or inject keys into it.
-    case "$CLAUDE_ADVISOR_MODEL" in
-      *[!A-Za-z0-9._\[\]-]*)
-        echo "spawn: CLAUDE_ADVISOR_MODEL '$CLAUDE_ADVISOR_MODEL' is not a model id -- starting without an advisor." >&2 ;;
-      *)
-        # mktemp, not a predictable name: a fixed path in a shared /tmp can be pre-created or
-        # symlinked by another user. Removed when the respawn loop ends (below).
-        _adv="$(mktemp "${TMPDIR:-/tmp}/aios-advisor-XXXXXX")" \
-          && printf '{"advisorModel":"%s"}\n' "$CLAUDE_ADVISOR_MODEL" > "$_adv" && advisor_args=(--settings "$_adv") ;;
-    esac
-  fi
 
   # The spawn preamble (#581). spawn() writes it to its own file beside the task, and it reaches the
   # session as an addition to the system prompt, so the first message a surface shows is the task
@@ -406,9 +389,9 @@ ADDDIRS
     # CLI — see detect_primary_session; this guard now covers only the explicit
     # "claude" session-name case.) Safe for all primary names.
     if [ -n "$bootstrap" ]; then
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
     else
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
     fi
     local exit_code=$?
 
@@ -472,10 +455,6 @@ ADDDIRS
     fi
     sleep 2
   done
-  # The advisor settings file lives as long as the session; every exit from the loop is a
-  # `break`, so this is the one place it ends. (No EXIT trap: on the in-shell path this function
-  # runs in the operator's interactive shell, and a trap would replace theirs.)
-  [ -n "$_adv" ] && rm -f "$_adv"
 }
 
 # NOTE: The primary-session function (e.g. `primary() { ... }` for fresh
@@ -637,28 +616,6 @@ thing you do is the `ls`.
 PREAMBLE
 }
 
-_spawn_advisor_block() {
-  # Appended to the task file of an ADVISED worker on a Sonnet- or Haiku-class model: measured by
-  # Anthropic, those executors called an Opus advisor on none of 198 questions without an
-  # instruction, while the tool definition still cost ~1,000 tokens a request. Opus and Fable
-  # call it well on their own, and the instruction lowered their pass rates, so they never get
-  # it. MODEL-ROUTING.md § The advisor.
-  cat <<'ADVISOR'
-
-# You have an advisor
-
-This worker runs with an advisor: a stronger model you can consult through the `advisor`
-tool. It sees everything you have done so far and returns short advice. It only helps if
-you call it, and workers on your model rarely do unprompted, so:
-
-- Call it once BEFORE substantive work, with your plan.
-- Call it once BEFORE you declare the task done. Save your work first (write the file,
-  commit if the task says to), so nothing is lost if the call is slow.
-- Call it when you are stuck, or about to choose between two approaches.
-- Ask it to keep its guidance under 80 words.
-ADVISOR
-}
-
 spawn() {
   # --tier frontier|judgment|scale|fast — optional, position-independent (plus the
   # legacy `mechanical`). See the map below for what each rung is for. `mechanical` routes
@@ -670,11 +627,11 @@ spawn() {
   # global env mutation. Strip the flags first, THEN parse positionals so
   # `spawn name task` is byte-identical to before when no flag is passed.
   # --effort low|medium|high|xhigh|max — the worker's effort (Claude Code's --effort).
-  # --advisor <rung|model> — an advisor model for the worker (a rung name resolves like --tier;
-  # anything else is a model id). No rung has a default advisor. MODEL-ROUTING § Advisor.
+  # --advisor <anything> — accepted so an older script still runs, and does nothing but say so:
+  # Claude Code has retired its advisor. MODEL-ROUTING § The advisor is retired.
   # --inherit-model — no value. Start the worker with no --model at all: the model the operator
   # saved, not this launcher's pin. Not with --tier or --model (they name a model; this names none).
-  local tier="" model="" profile="" effort="" advisor="" add_dirs="" inherit_model=""
+  local tier="" model="" profile="" effort="" advisor="" advisor_given="" add_dirs="" inherit_model=""
   local -a _args=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -688,8 +645,8 @@ spawn() {
       --profile=*) profile="${1#*=}"; shift ;;
       --effort)    [ $# -ge 2 ] || { echo "spawn: --effort needs a value" >&2; return 2; }; effort="$2"; shift 2 ;;
       --effort=*)  effort="${1#*=}"; shift ;;
-      --advisor)   [ $# -ge 2 ] || { echo "spawn: --advisor needs a value" >&2; return 2; }; advisor="$2"; shift 2 ;;
-      --advisor=*) advisor="${1#*=}"; shift ;;
+      --advisor)   [ $# -ge 2 ] || { echo "spawn: --advisor needs a value" >&2; return 2; }; advisor="$2"; advisor_given=1; shift 2 ;;
+      --advisor=*) advisor="${1#*=}"; advisor_given=1; shift ;;
       # --add-dir <dir> (repeatable): an extra folder the worker may read, passed to claude. A
       # surface that hands the worker its own file there names it this way (Glass does).
       # One folder per line; the reader skips the empty first one. (No line may START with a
@@ -783,17 +740,11 @@ ${1#*=}"; shift ;;
     low|medium|high|xhigh|max) spawn_effort="$effort" ;;
     *) echo "⚠️  spawn: unknown --effort '$effort' (use: low | medium | high | xhigh | max)" >&2; return 1 ;;
   esac
-  local spawn_advisor=""
-  case "$advisor" in
-    "") ;;
-    frontier) spawn_advisor='claude-fable-5-2' ;;
-    judgment) spawn_advisor='claude-opus-5-6' ;;
-    scale)    spawn_advisor='claude-sonnet-5-6' ;;
-    fast)     spawn_advisor='claude-haiku-5-5' ;;
-    -*)       echo "⚠️  spawn: --advisor needs a rung or a model id" >&2; return 1 ;;
-    *[!A-Za-z0-9._\[\]-]*) echo "⚠️  spawn: --advisor '$advisor' is not a rung or a model id" >&2; return 1 ;;
-    *)        spawn_advisor="$advisor" ;;
-  esac
+  if [ -n "$advisor_given" ]; then
+    # A flag here means the value was left out, and the next flag would be swallowed as it.
+    case "$advisor" in -*) echo "⚠️  spawn: --advisor needs a value" >&2; return 1 ;; esac
+    echo "spawn: Claude Code has retired its advisor, so --advisor does nothing now. For a stronger worker, use --tier judgment, or --tier frontier for the hardest work." >&2
+  fi
 
   # --profile <name> — load ONLY the MCP servers declared in
   # ~/.aios/mcp-profiles/<name>.json. Fail loudly here rather than in the launcher:
@@ -888,10 +839,6 @@ ${1#*=}"; shift ;;
   local preamble_file="$run_dir/spawn-preamble-$name.md"
   _spawn_task_preamble > "$preamble_file"
   printf '%s\n' "$task" > "$task_file"
-  if [ -n "$spawn_advisor" ]; then
-    # (An --inherit-model worker has no spawn_model: its model is not known here, so no block.)
-    case "$spawn_model" in *sonnet*|*haiku*) _spawn_advisor_block >> "$task_file" ;; esac
-  fi
 
   local launcher="$run_dir/spawn-launch-$name.sh"
   # Match the launcher's shell + rc to the user's LOGIN shell — the same
@@ -916,7 +863,6 @@ ${spawn_model:+export CLAUDE_MODEL='$spawn_model'}
 $inherit_line
 ${spawn_profile:+export CLAUDE_MCP_PROFILE='$spawn_profile'}
 ${spawn_effort:+export CLAUDE_EFFORT='$spawn_effort'}
-${spawn_advisor:+export CLAUDE_ADVISOR_MODEL='$spawn_advisor'}
 ${add_dirs:+export CLAUDE_ADD_DIRS='$add_dirs'}
 export CLAUDE_SPAWN_PREAMBLE='$preamble_file'
 cd ~/aios 2>/dev/null
@@ -1108,7 +1054,6 @@ APPLESCRIPT
       [ -n "$spawn_model" ]   && export CLAUDE_MODEL="$spawn_model"
       if [ -n "$inherit_model" ]; then export CLAUDE_INHERIT_MODEL=1; else unset CLAUDE_INHERIT_MODEL; fi
       [ -n "$spawn_effort" ]  && export CLAUDE_EFFORT="$spawn_effort"
-      [ -n "$spawn_advisor" ] && export CLAUDE_ADVISOR_MODEL="$spawn_advisor"
       [ -n "$add_dirs" ]      && export CLAUDE_ADD_DIRS="$add_dirs"
       export CLAUDE_SPAWN_PREAMBLE="$preamble_file"
       _claude_with_respawn "$name" "Read $task_file and follow the instructions inside."

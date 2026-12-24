@@ -46,8 +46,7 @@ else the binary's default), on either surface. The App starts such a request as 
 with no `--model`; a surface that launches through `spawn` asks for the same with
 `spawn --inherit-model <name>` (PowerShell: `-InheritModel`), which is the one way to make the
 launcher pass no model at all. It ignores `$CLAUDE_MODEL` too, as a plain `claude` does, and it is
-refused beside `--tier` or `--model`. An inheriting worker given an advisor gets no consult
-instruction: that is appended for a Sonnet- or Haiku-class worker, and here the model is not known.
+refused beside `--tier` or `--model`.
 
 **`judgment` is a pin, not an inherit — so it has a maintenance duty.** `hooks/pipeline/resolve-tier`
 answers it with an empty `--model` (the binary's default), but the launcher every AIOS session
@@ -85,8 +84,6 @@ successor for new work; `mechanical` will keep working.
 - **Inside a workflow:** per-agent, same ids, and per-agent effort.
 - **Effort for a spawned worker:** `spawn --effort low|medium|high|xhigh|max name "..."` (Windows:
   `-Effort`). An unknown level is refused rather than ignored.
-- **An advisor for a spawned worker:** `spawn --advisor <rung|model> name "..."` (Windows:
-  `-Advisor`). Read § The advisor first: on most rungs it is not worth it.
 
 ### Verify an id before you trust it
 
@@ -136,44 +133,23 @@ appears there verbatim and looks confirmed. Cost and token counts are the discri
 Every id in the table above was verified this way, against a deliberately-bogus control that
 failed as expected.
 
-## The advisor — escalating inside one worker
+## The advisor is retired
 
-There are two ways to spend a strong model only where it is needed, and AIOS already does one:
+Claude Code's advisor let a cheaper worker consult a stronger model in the middle of a task. Anthropic
+turns it off on 5 January 2027 for Claude subscriptions and Console accounts, and on 20 January for
+some cloud and enterprise accounts, and recommends one strong model instead
+([docs](https://code.claude.com/docs/en/advisor)). So AIOS no longer starts a worker with one:
 
-- **Orchestrator:** a strong model holds the loop and delegates the volume down the ladder —
-  `spawn --tier`, subagents with `model`, workflow stages. This is the default AIOS shape.
-- **Advisor:** a cheaper model holds the loop and *consults* a stronger one at decision points.
-  Claude Code's advisor tool does this first-party: the worker calls a tool, Anthropic runs the
-  stronger model server-side on the whole transcript, and short advice comes back inside the same
-  request. Nothing new leaves your machine, so the containment boundary below is not engaged.
+- **`spawn --advisor`** (Windows: `-Advisor`) is still accepted, so an older script keeps working. It
+  starts the worker without an advisor, leaves its task as you wrote it, and says so in one line. Use
+  `--tier judgment` for a stronger worker, or `--tier frontier` for the hardest work.
+- **An inbox request's `advisor` field** is accepted too, and has no effect.
+- **Your own Claude settings are yours.** AIOS doesn't change an `advisorModel` you saved, or
+  `/advisor` in a session. To keep the advisor after it turns off, set
+  `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` and restart Claude Code (2.1.353 or later).
 
-**When it pays: on `scale` and `fast`.** Anthropic's published measurements put a cheaper worker
-with an Opus advisor close to the stronger model's quality, at similar or lower cost. On
-`judgment` it buys about what turning effort up buys, at roughly twice the cost, so raise effort
-first. On `frontier` the only accepted advisor is the same model: a second opinion, not an
-economy. **No rung has a default advisor**, and none should: a default would be a silent spend
-increase for every operator. Price the strong model alone at low effort before pairing anything.
-
-**It only pays if the worker calls it.** Cheaper workers under-call by default. In Anthropic's
-measurement, Sonnet and Haiku workers with an Opus advisor and no instruction consulted it on
-none of 198 questions, while the tool's definition (about 1,000 tokens) still went out with every
-request. So when `spawn --advisor` launches a Sonnet- or Haiku-class worker, it appends a short
-consult instruction to the task: consult before substantive work and before declaring done, save
-the work before that call, keep the advice short. Opus and Fable workers call it at a sensible rate
-on their own, and the same instruction lowered their pass rates, so `spawn` leaves them alone.
-
-- **`spawn --advisor <rung|model>`** (Windows: `-Advisor`). A rung resolves like `--tier`; anything
-  else is taken as a model id. It is passed to that worker only, as a settings file
-  (`advisorModel`).
-- **The advisor must rank at or above the worker's model, and a bad pairing is quiet.** The
-  session starts, prints one stderr line saying the advisor *cannot advise* that model, and runs
-  with no advisor. Read the worker's first screen, or check what ran, as § Verify an id says.
-- **`/advisor` persists.** Typed once, it is saved to your user settings and applies to every later
-  session, spawned worker and routine that loads them; subagents inherit it. Treat it as a
-  standing spend decision, not a session toggle.
-- **A Fable advisor bills usage credits** on plans where Fable does, behind a one-time consent.
-- **Routines:** one that must not pay for an advisor sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`, or
-  runs with `--setting-sources` excluding the user layer (the form § Verify an id prescribes).
+To spend a strong model only where it's needed, let it hold the loop and hand the volume down the
+ladder: `spawn --tier`, subagents with `model`, workflow stages.
 
 ---
 
@@ -200,7 +176,7 @@ helper itself), it is rail-class (§3): the task text leaves your machine on eve
 never always-on, and the decision it makes is one the orchestrating session already has the
 context for. As a **proxy** between Claude Code and Anthropic that picks the model per message, it
 is what this rule forbids. The first-party answer to "spend the strong model only where it is
-needed" is the advisor (§ The advisor), which needs neither.
+needed" is a strong model that holds the loop and hands work down the ladder, which needs neither.
 
 ### 2 · `spawn --model` takes Claude ids only — by design, not by accident
 
