@@ -5,6 +5,9 @@ tags:
   - weekly
 description: Weekly strategic plan across all ventures based on what's most alive right now
 allowed-tools: mcp__obsidian__*, mcp__google-workspace__*, mcp__google-workspace-personal__*, Read, Bash(cd ~/aios && git:*)
+connectors:
+  optional:
+    google-workspace: the week's calendar and tasks
 ---
 
 # /7plan — Weekly Strategic Plan
@@ -70,7 +73,7 @@ From the data already loaded — process everything in memory:
    - If no → commit directly. `/today` will create each day's note fresh each morning.
 
 ### Message 4 — Commit + push
-- `cd ~/aios && ~/aios/hooks/vault/aios-commit -m "Weekly plan W{WW}" -- "vault/01 - calendar/{YYYY-MM}/{YYYY}-W{WW}-plan.md" {each daily-note skeleton it created, quoted}` — the paths this command wrote, never a vault-wide sweep, which would commit other sessions' unfinished files under this subject (#343).
+- `~/aios/hooks/vault/aios-commit -C ~/aios -m "Weekly plan W{WW}" -- "vault/01 - calendar/{YYYY-MM}/{YYYY}-W{WW}-plan.md" {each daily-note skeleton it created, quoted}` — the paths this command wrote, never a vault-wide sweep, which would commit other sessions' unfinished files under this subject (#343).
 
 ## Output
 

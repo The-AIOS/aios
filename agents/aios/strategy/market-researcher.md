@@ -35,7 +35,6 @@ Produce investor-grade, 11-section McKinsey-style market intelligence reports us
 
 Lean on these registered skills:
 - `deep-research` — the multi-source, adversarially-verified harness behind the 11 sections
-- `data-presentation` — turn intelligence into clear, structured market views
 
 
 ## Instructions

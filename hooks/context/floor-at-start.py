@@ -217,8 +217,9 @@ def titles_of(root):
         es, is_lib, _ = cf.recent_slice(lines, cf.DEFAULT_RECENT)
         if is_lib:
             continue
+        mark = " [outside content]" if cf.outside_mark(lines) else ""   # #350: saved from outside content
         for block in cf.newest(es, cf.DEFAULT_RECENT):
-            titles.append("  %s: %s" % (fn, block[0].lstrip("#").strip()))
+            titles.append("  %s%s: %s" % (fn, mark, block[0].lstrip("#").strip()))
     return titles
 
 
@@ -287,6 +288,15 @@ def main():
                                      "present to approve anything outside it.")
         else:
             text = compact(ROOT, data.get("session_id") or "")
+        # Defenses an update left lowered, in a session that is gone, come back here at once (#346).
+        try:
+            import subprocess
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "install", "defenses.py"), "--recover"],
+                               capture_output=True, text=True, timeout=15)
+            if r.stdout.startswith("Back to Raised"):
+                text = "DEFENSES: " + r.stdout.strip() + "\n\n" + (text or "")
+        except Exception:
+            pass
         if text:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                      "additionalContext": text[:CEILING_CHARS]}}))

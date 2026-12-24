@@ -172,12 +172,19 @@ pass out quick all keep state
 # In: the main on the LAN, and your devices over Tailscale (Layer 6), reach SSH and Screen
 # Sharing. (A client's source port is random: never match on it.) DHCP replies renew the lease.
 pass in quick proto tcp from { $main, 100.64.0.0/10 } to any port { 22, 5900 } keep state
+# Optional, off by default: only if you use Screen Sharing's High Performance mode (both Macs
+# Apple silicon, macOS 14 or later). Apple says that mode needs UDP 5900-5902 between the two
+# Macs. Apple does not say what happens when that UDP is blocked, and this line has not been
+# tested end to end on a host running these rules. Uncomment it only if you need that mode.
+# pass in quick proto udp from { $main, 100.64.0.0/10 } to any port 5900:5902 keep state
 pass in quick proto udp from any port 67 to any port 68
 # Nothing else may open a connection to the mini, from anywhere.
 block in quick all
 ```
 
 For `dns`, `scutil --dns | grep nameserver` on the mini lists the server it uses (read it before turning on Tailscale, which puts its own `100.100.100.100` first). Name every IPv4 address it lists (the mini runs on IPv4 only): `dns = "{ 192.168.1.1, 192.168.1.2 }"`.
+
+The Screen Sharing rule covers the standard mode, which Apple lists as TCP 5900. Apple's guide to High Performance screen sharing says both Macs must reach each other over UDP 5900, 5901 and 5902, and its port list names UDP 5901-5902 for Screen Sharing's real-time streams ([High Performance screen sharing](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac), [TCP and UDP ports used by Apple software products](https://support.apple.com/103229)). The default rules let none of that in. If you use that mode, the commented line above is the one to try, and the check below is where you find out whether it works.
 
 Load the anchor from `/etc/pf.conf` (once: the `grep` skips it if the lines are already there) and check it parses:
 
@@ -186,7 +193,7 @@ grep -q 'anchor "aios-fortress"' /etc/pf.conf || printf 'anchor "aios-fortress"\
 sudo pfctl -nf /etc/pf.conf        # parse only: fix any error before loading
 ```
 
-Then turn pf on with a safety net. pf lets through only connections it sees start, so turning it on freezes every connection already open to or from the mini, the session you are typing in included (programs on the mini reconnect on their own). Do it while no agent is working on the mini. That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it. First, on its own, so that sudo never asks for a password inside the timer:
+Then turn pf on with a safety net. pf lets through only connections it sees start, so turning it on freezes every connection already open to or from the mini, the session you are typing in included, and so does any Screen Sharing session you have open to it (programs on the mini reconnect on their own). If you are setting the mini up over Screen Sharing, that window stops responding too: type the commands below over SSH, or expect to reconnect. Do it while no agent is working on the mini. That session cannot undo a mistake, so a timer does: it turns pf off again after 5 minutes unless you keep it. First, on its own, so that sudo never asks for a password inside the timer:
 
 ```bash
 sudo -v
@@ -198,7 +205,7 @@ Then start the timer:
 sudo nohup sh -c 'rm -f /var/run/aios-fortress-keep; pfctl -e -f /etc/pf.conf; sleep 300; [ -e /var/run/aios-fortress-keep ] || pfctl -d' >/dev/null 2>&1 &
 ```
 
-Within those 5 minutes, open a new SSH session and a Screen Sharing session from the main. If both work, keep pf on from the new session:
+Within those 5 minutes, open a new SSH session and a Screen Sharing session from the main (in High Performance mode, if that is the mode you use). If both work, keep pf on from the new session:
 
 ```bash
 sudo pfctl -s info | grep -q 'Status: Enabled' && sudo touch /var/run/aios-fortress-keep && echo kept
@@ -308,6 +315,31 @@ Nothing needs reloading: `sshd` starts per connection, so the next login reads t
 ssh -i ~/.ssh/agent_fortress <agent_username>@<mini_local_ip>
 ```
 
+**If you reach the mini through Tailscale SSH instead.** Tailscale SSH (`tailscale up --ssh`, Layer 6) is a different server: Tailscale authenticates the connection with your tailnet identity and its access rules, not with `~/.ssh/authorized_keys` ([Tailscale SSH](https://tailscale.com/kb/1193/ssh)). On macOS only the open-source `tailscaled` can be a Tailscale SSH server, not the App Store or standalone app ([three ways to run Tailscale on macOS](https://tailscale.com/kb/1065/macos-variants)). If you skipped the key above, the settings in this layer leave macOS's own `sshd` with no way in, so Tailscale SSH is the only door.
+
+**This layer's `sshd` settings do not guard that door.** `PermitRootLogin no`, `AllowUsers` and `authorized_keys` belong to macOS's own `sshd`. Tailscale authorizes a Tailscale SSH connection by the `ssh` rules in your tailnet policy file, and does not ask the client for further proof ([Tailscale SSH](https://tailscale.com/kb/1193/ssh)). So who may log in to the mini, and as which account, is decided there. A new tailnet starts with a rule that lets every member log in to their own devices as any non-root user or as `root`, and editing the `ssh` section replaces it. Replace it with a rule limited to the agent account, with the mini as its destination. For example, with the mini tagged `tag:mini`:
+
+```json
+"ssh": [
+  {
+    "action": "check",
+    "src":    ["<your-tailnet-user>"],
+    "dst":    ["tag:mini"],
+    "users":  ["<agent_username>"]
+  }
+]
+```
+
+Put neither `root` nor `autogroup:nonroot` in `users`: with a tag as `dst`, `autogroup:nonroot` lets everyone in `src` log in as any non-root account on the mini. `check` makes you sign in again with your identity provider every so often (12 hours unless you set `checkPeriod`); `accept` does not. `users` must name an account that already exists on the mini: Tailscale does not create it. A tag must be defined in the policy's `tagOwners` before you use it, and the mini must carry it (on a mini already logged in, for example `sudo tailscale up --ssh --advertise-tags=tag:mini --force-reauth`). Tagging a device removes its user-based ownership ([tags](https://tailscale.com/kb/1068/tags)). Rule syntax: [policy file syntax](https://tailscale.com/kb/1337/policy-syntax).
+
+With that rule in place, an `sshd` with no way in is an acceptable result. The key test above then fails, and that failure is expected. Test the door you actually use, from the main, by the mini's Tailscale name and without `-i`. This checks the account the rule allows:
+
+```bash
+ssh <agent_username>@<mini_tailscale_name>
+```
+
+Wherever this guide writes `ssh -i ~/.ssh/agent_fortress <agent_user>@mini` (Layer 6 and the session helpers), drop the `-i` option on such a mini.
+
 ### Layer 4 — Claude Code configuration (both machines)
 
 #### Initial curated allowlist (week 1-2)
@@ -410,6 +442,8 @@ This gives the mini a stable hostname (e.g., `mini.tailnet-name.ts.net` or just 
 ```bash
 ssh -i ~/.ssh/agent_fortress <agent_user>@mini
 ```
+
+If you turned on Tailscale SSH on the mini (`sudo tailscale up --ssh`), Tailscale authenticates this login instead of the key: see the end of Layer 3.
 
 #### Bridge monitor (observability)
 

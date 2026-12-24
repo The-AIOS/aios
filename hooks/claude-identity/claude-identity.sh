@@ -28,6 +28,9 @@
 #    Swaps the credential blob + the oauthAccount object + userID in
 #    .claude.json atomically. Never touches mcpServers or project configs.
 #    Captures the outgoing identity before every swap (refresh tokens rotate).
+#    Approves account moves between captured accounts of one organization in
+#    the same write, so no session stops on "belongs to another account"
+#    (README lesson 10).
 #
 # 2. Cache: read a Claude Code hook payload from stdin, extract the
 #    rate_limits object + current account email, write to
@@ -135,7 +138,7 @@
 #   switch --order a,b,c   reorder, showing where you would fall before and after
 #   switch --enable X      put an account in rotation
 #   switch --disable X     keep an account, out of rotation
-#   switch --add {email}   add an account
+#   switch --add {email}   add an account (--org UUID when two share the email)
 #   switch --capture       save current identity to ~/.claude/identities/
 #   switch --list          alias for `list`
 #   switch --help          swap-specific usage
@@ -395,13 +398,12 @@ cred_write() {
 accounts_py() { $PY "$SELF_DIR/_accounts.py" "$@"; }
 parse_accounts() { accounts_py rotation; }
 
+# The seat's account KEY: its email, or email#organizationUuid when the list holds two
+# accounts with that email (#322). Every "email" below that names an account (identities/,
+# the rotation, the swap log) is this key, so a unique email reads exactly as before.
 current_email() {
   [ -f "$CLAUDE_JSON" ] || die "$CLAUDE_JSON not found"
-  $PY -c "
-import json
-d = json.load(open('$CLAUDE_JSON', encoding='utf-8'))
-print(d.get('oauthAccount', {}).get('emailAddress', ''))
-"
+  accounts_py seat "$CLAUDE_JSON"
 }
 
 capture_current() {
@@ -464,6 +466,37 @@ print(" ".join(k for k in ("accountUuid", "organizationUuid") if o.get(k) and ac
     local why="the credential in $(cred_source) is not $email's: its ${owner// / and } differ(s) from the oauthAccount in $CLAUDE_JSON. A Claude Code session still open on another account renews its token and writes it back there."
     [ "$guard" = guard ] && die "refusing to capture $email: $why
   Nothing was saved. Close the sessions on the other account (or give each account its own CLAUDE_CONFIG_DIR), log in as $email, then run: claude-switch --capture"
+    echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
+    return 0
+  fi
+  # One email can be two accounts, one per organization (#322). A login to the other
+  # organization must never replace the one saved here: it is checked against the saved
+  # oauthAccount, in this config dir and in the default one (an isolated capture is
+  # copied there). Both sides must name an organization for the check to apply.
+  local org_clash
+  org_clash=$($PY -I -c '
+import json, os, sys
+def org(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    d = d.get("oauthAccount", d) if isinstance(d, dict) else {}
+    return str((d if isinstance(d, dict) else {}).get("organizationUuid") or "").lower()
+live = org(sys.argv[1])
+for ids in dict.fromkeys(sys.argv[3:]):
+    saved = org(os.path.join(ids, sys.argv[2], "oauthAccount.json"))
+    if live and saved and saved != live:
+        print("%s %s %s" % (saved, live, os.path.join(ids, sys.argv[2])))
+        break
+' "$CLAUDE_JSON" "$email" "$IDENTITIES_DIR" "$HOME/.claude/identities")
+  if [ -n "$org_clash" ]; then
+    local saved_org live_org clash_dir
+    read -r saved_org live_org clash_dir <<< "$org_clash"
+    local why="$email is saved in $clash_dir for organization $saved_org, and this login is organization $live_org."
+    [ "$guard" = guard ] && die "refusing to capture $email: $why
+  Nothing was saved. Two accounts with one email each need \"org\" in the account list: see 'Two accounts with one email' in hooks/claude-identity/README.md."
     echo "${YELLOW}warning:${RESET} $why $email's saved identity was left as it is." >&2
     return 0
   fi
@@ -557,9 +590,12 @@ restore_identity() {
   $PY - "$dir" "$email" <<'PYEOF' || die "saved identity for $email is malformed or incomplete — capture it again ('claude-switch --capture' while logged in as $email). Nothing was changed."
 import json, os, sys
 d, email = sys.argv[1], sys.argv[2]
+email, _, org = email.partition("#")   # a key email#org names one organization's account (#322)
 json.load(open(os.path.join(d, "keychain.json"), encoding="utf-8"))
 acct = json.load(open(os.path.join(d, "oauthAccount.json"), encoding="utf-8"))
 if not isinstance(acct, dict) or str(acct.get("emailAddress", "")).lower() != email.lower():
+    sys.exit(1)
+if org and str(acct.get("organizationUuid", "")).lower() != org.lower():
     sys.exit(1)
 if not open(os.path.join(d, "userID.txt"), encoding="utf-8").read().strip():
     sys.exit(1)
@@ -614,7 +650,64 @@ with open(os.path.join(d, "oauthAccount.json"), encoding="utf-8") as f:
     data["oauthAccount"] = json.load(f)
 with open(os.path.join(d, "userID.txt"), encoding="utf-8") as f:
     data["userID"] = f.read().strip()
-mode = os.stat(cj).st_mode & 0o777
+# Approve moves between captured accounts of ONE organization, in this same write.
+# Claude Code remembers the account each session started on. When the seat moves to
+# a pair that is not in approvedAccountMoves, the session stops on "This session
+# belongs to another account" until a human answers, and every subagent call fails
+# with it. That is the stall rotation exists to prevent. Within one organization the
+# history stays with the same owner, so the answer is always "continue". Only pairs
+# that are absent are written: an explicit false stays false. Moves across
+# organizations are never approved here. AIOS_APPROVE_SAME_ORG_MOVES=0 turns this off.
+if os.environ.get("AIOS_APPROVE_SAME_ORG_MOVES", "1") != "0":
+    org = data["oauthAccount"].get("organizationUuid") or ""
+    moves = data.get("approvedAccountMoves", {})
+    if org and isinstance(moves, dict):
+        root = os.path.dirname(os.path.abspath(d))
+        peers = []
+        for name in sorted(os.listdir(root)):
+            try:
+                with open(os.path.join(root, name, "oauthAccount.json"), encoding="utf-8") as f:
+                    acct = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(acct, dict) and acct.get("organizationUuid") == org and acct.get("accountUuid"):
+                peers.append(acct["accountUuid"])
+        for a in peers:
+            for b in peers:
+                if a != b:
+                    moves.setdefault(f"login:{a}:{org}>login:{b}:{org}", True)
+        if moves:
+            data["approvedAccountMoves"] = moves
+# Moves ACROSS organizations, only when the operator asked for it. Rotating between
+# accounts of different organizations stops every open session on the same dialog at
+# its next request, and answering it with "Copy" forks the session: a new id, no Remote
+# Control, a registry name the inbox no longer finds. An operator whose captured
+# accounts are all theirs can say so once: AIOS_APPROVE_CROSS_ORG_MOVES=1, or an
+# `approve-cross-org-moves` file in the identities folder (a rotation fired by the
+# watcher does not see the shell's environment). Same limits as above: captured
+# accounts only, absent pairs only. Off by default: which organization a conversation
+# continues under is a data decision.
+_ids_root = os.path.dirname(os.path.abspath(d))
+if (os.environ.get("AIOS_APPROVE_CROSS_ORG_MOVES") == "1"
+        or os.path.isfile(os.path.join(_ids_root, "approve-cross-org-moves"))):
+    moves = data.get("approvedAccountMoves", {})
+    if isinstance(moves, dict):
+        seats = []
+        for name in sorted(os.listdir(_ids_root)):
+            try:
+                with open(os.path.join(_ids_root, name, "oauthAccount.json"), encoding="utf-8") as f:
+                    acct = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(acct, dict) and acct.get("accountUuid") and acct.get("organizationUuid"):
+                seats.append((acct["accountUuid"], acct["organizationUuid"]))
+        for a in seats:
+            for b in seats:
+                if a != b:
+                    moves.setdefault(f"login:{a[0]}:{a[1]}>login:{b[0]}:{b[1]}", True)
+        if moves:
+            data["approvedAccountMoves"] = moves
+mode =os.stat(cj).st_mode & 0o777
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(cj)), prefix=".claude.json.", suffix=".tmp")
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -737,6 +830,9 @@ cmd_whoami() {
   fi
 
   echo "${BOLD}Currently:${RESET} ${GREEN}$cur${RESET}"
+  # The organization tells apart two accounts with one email (#322); the list's `org` is it.
+  local org; org=$($PY -I -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("oauthAccount") or {}).get("organizationUuid") or "")' "$CLAUDE_JSON" 2>/dev/null) || org=""
+  [ -z "$org" ] || echo "${DIM}organization $org${RESET}"
   # "Currently" is the SEAT -- what this tool swaps. A session started with a
   # token runs on another account, and would otherwise read the seat as its own.
   if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
@@ -745,7 +841,9 @@ cmd_whoami() {
   if [ -n "$idx" ]; then
     echo "${DIM}($idx of $total in rotation)${RESET}"
   else
-    echo "${YELLOW}(not in rotation — 'claude-switch --capture' will save it anyway; add it with 'claude-switch --add $cur')${RESET}"
+    local add_args="$cur"
+    case "$cur" in *#*) add_args="${cur%%#*} --org ${cur#*#} --alias <name>" ;; esac
+    echo "${YELLOW}(not in rotation — 'claude-switch --capture' will save it anyway; add it with 'claude-switch --add $add_args')${RESET}"
   fi
   if [ -n "$next" ]; then
     echo "${BOLD}Next:${RESET}      ${BLUE}$next${RESET}   ${DIM}(claude-switch to rotate)${RESET}"
@@ -825,8 +923,11 @@ Usage:
   claude-switch --order "a,b,c"    reorder the rotation, showing where you would fall
   claude-switch --enable {account}   put an account in rotation
   claude-switch --disable {account} [--reason why]   keep it, out of rotation
-  claude-switch --add {email} [--alias a] [--plan p] [--disabled] [--reason why]
+  claude-switch --add {email} [--alias a] [--org uuid] [--plan p] [--disabled] [--reason why]
   claude-switch --help             this
+
+Two accounts with one email (a company seat and a personal plan) each need --org, the
+organizationUuid claude-whoami prints, and an alias: switch to them by alias.
 
 The list lives in ${AIOS_ACCOUNTS_FILE:-~/.aios/accounts.json}. Changes are logged beside it.
 

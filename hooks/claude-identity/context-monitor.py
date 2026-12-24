@@ -570,6 +570,14 @@ def get_account_display():
             with open(claude_json_path(), encoding="utf-8") as f:
                 d = json.load(f)
             email = d.get("oauthAccount", {}).get("emailAddress", "")
+            # Two accounts with one email are told apart by their key (#322), which is
+            # what the aliases are filed under.
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+                import _accounts
+                email = _accounts.seat_key(d.get("oauthAccount", {})) or email
+            except Exception:
+                pass
         if not email:
             return ""
         label = _account_label(email)
@@ -637,6 +645,29 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 # terminal setup, and Ctrl+J is taken by VS Code-family editors on Windows and Linux (it
 # toggles the panel), which is where Glass runs.
 KEY_HINTS = "\\⏎ new line · esc interrupt"
+
+
+def get_defenses_display():
+    """The defense level as a badge (#346): nothing on Standard. Read by hooks/install/defenses.py from the
+    live settings, never from a note of what was set; any failure shows nothing rather than a wrong level."""
+    try:
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "install", "defenses.py")
+        spec = importlib.util.spec_from_file_location("aios_defenses", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # Set only by a protected session's own settings file, which no other session loads. The computer's
+        # level is not this session's, so it is not shown here.
+        if os.environ.get("AIOS_PROTECTED_SESSION") == "1":
+            return " \033[92m🛡 protected\033[0m" if mod.protected_in_force() else " \033[93m⚠ protection changed: close this session\033[0m"
+        level = mod.quick_level()
+        since = (mod.load_quiet(mod.UPDATE_MARK) or {}).get("at", "") if level == "lowered" else ""
+    except Exception:
+        return ""
+    if level == "lowered":
+        return " \033[93m⚠ lowered for an update%s\033[0m" % (" since " + since if since else "")
+    return {"raised": " \033[92m🛡 raised\033[0m", "custom": " \033[93m🛡 custom\033[0m",
+            "lowered": " \033[93m⚠ lowered for an update\033[0m"}.get(level, "")
 
 
 def get_effort_display(data):
@@ -728,7 +759,11 @@ def main():
         else:
             model_display = f"\033[94m[{model_name}]\033[0m"
 
+        shield = get_defenses_display()
+        # First in a protected session: a pane cuts the line on the right, and this is what must stay visible there.
+        protected = os.environ.get("AIOS_PROTECTED_SESSION") == "1"
         status_line = (
+            f"{shield.strip() + ' ' if protected and shield else ''}"
             f"{swap_banner}"  # empty when no recent swap; prominent red banner for SWAP_BANNER_TTL_SECS after
             f"{model_display} "
             f"\033[93m📁 {directory}\033[0m"
@@ -737,6 +772,7 @@ def main():
             # f"{people_display}"  # people-equivalent metric hidden — enable if you want it back
             f"{rate_display}"
             f"{account_display}"
+            f"{'' if protected else shield}"
             f" \033[90m|\033[0m \033[2m{KEY_HINTS}\033[0m"
         )
 

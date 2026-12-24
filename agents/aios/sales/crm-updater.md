@@ -1,7 +1,7 @@
 ---
 name: crm-updater
 description: 'Use when the pipeline needs to match what actually happened: sync deal updates from meeting notes, daily notes, calendar, mail and chat into the pipeline USER.md names (any CRM, a sheet, or a note), create follow-ups, and flag stale deals. Never closes a deal without confirmation.'
-keywords: CRM, pipeline, deals, deal update, sync deals, update pipeline, pipeline hygiene, sales tracking, stale deals, follow-ups
+keywords: CRM, pipeline, deals, deal update, sync deals, update pipeline, pipeline hygiene, sales tracking, stale deals, follow-ups, embudo de ventas, seguimiento de clientes, funil de vendas
 tools: '*'
 tags:
   - agent

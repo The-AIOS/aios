@@ -1,7 +1,7 @@
 ---
 name: lead-generator
 description: 'Use when the operator wants buyers for an offering they have already named: "find leads", "who should I pitch", "score these contacts", "build a prospect list for X". Starts from an ideal-customer profile (proposes one in a single message and saves it when the vault has none), gathers signals only from sources that are actually connected, de-duplicates against the pipeline USER.md names and past correspondence, scores fit, pain, reach and timing with cited evidence, writes a ranked lead sheet to the vault, and stages outreach drafts in the operator''s voice for the top few. Never sends, never invents a fact or a contact.'
-keywords: lead, leads, lead generation, prospect list, prospecting, who should I pitch, find buyers, find clients, outreach, qualify, score leads, ICP, ideal customer, warm intro, pipeline, business development, buscar clientes, prospectos, generar leads, a quién le vendo
+keywords: lead, leads, lead generation, prospect list, prospecting, who should I pitch, find buyers, find clients, outreach, qualify, score leads, ICP, ideal customer, warm intro, pipeline, business development, buscar clientes, prospectos, generar leads, a quién le vendo, clientes potenciales, prospección, clientes potenciais, prospecção
 tools: '*'
 tags:
   - agent

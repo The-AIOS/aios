@@ -20,7 +20,9 @@
 #       a .git/aios-push-pending marker the close rituals sweep.
 #
 # USAGE
-#   aios-commit -m "message" [--no-push] [--] <path> [<path> ...]
+#   aios-commit [-C <folder>] -m "message" [--no-push] [--] <path> [<path> ...]
+#     -C runs it as if started in <folder>, as `git -C` does. Without -C it uses the repo of the
+#     current directory, or, outside any repo, the repo this file is in.
 #   aios-commit -m "message" --vault [--no-push]
 #     --vault sweeps the changed vault paths for you (space- AND rename-safe: it enumerates
 #     `git diff --name-only HEAD` ∪ untracked under vault/ + .aios-update + USER.md + INTENT.md, minus machine-local
@@ -47,6 +49,19 @@ set -uo pipefail
 
 die(){ echo "aios-commit: $*" >&2; exit 1; }
 
+# Resolve $0 to this file's real path BEFORE any cd (-C and the repo root both change directory, and
+# a relative $0 would then point nowhere). install-git-hooks.sh links ~/.local/bin/aios-commit here,
+# and a bare `dirname "$0"` then looked for the scanner in ~/.local/bin/git/ and refused every commit
+# made by the short name. A readlink loop, not `readlink -f`/`realpath` — bash 3.2 + older macOS lack both.
+_SELF="$0"; _HOPS=0
+case "$_SELF" in /*) ;; *) _SELF="$PWD/$_SELF" ;; esac
+while [ -L "$_SELF" ] && [ "$_HOPS" -lt 40 ]; do
+  _HOPS=$((_HOPS+1))
+  _LDIR="$(cd -P "$(dirname "$_SELF")" && pwd)"
+  _SELF="$(readlink "$_SELF")"
+  case "$_SELF" in /*) ;; *) _SELF="$_LDIR/$_SELF" ;; esac
+done
+
 MSG=""; NO_PUSH=0; VAULT_MODE=0; PATHS=(); UNTRACK=(); EXECS=()
 addmsg(){ if [ -z "$MSG" ]; then MSG="$1"; elif [ -n "$1" ]; then MSG="$MSG
 
@@ -57,6 +72,9 @@ while [ $# -gt 0 ]; do
     # overwrite the last, so `-m subject -m trailers` committed the trailers alone (#374).
     -m)   addmsg "${2:-}"; shift 2 ;;
     -m*)  addmsg "${1#-m}"; shift ;;
+    # -C <folder>: run as if started there, as `git -C` does (#586). The documented call is
+    # `~/aios/hooks/vault/aios-commit -C ~/aios …`, one command with no `cd` in front.
+    -C)   [ -n "${2:-}" ] || die "-C needs a folder"; cd "$2" 2>/dev/null || die "-C: cannot enter $2"; shift 2 ;;
     --no-push) NO_PUSH=1; shift ;;
     --vault) VAULT_MODE=1; shift ;;
     # --untrack: record a path's REMOVAL from tracking while leaving the file on disk.
@@ -77,7 +95,13 @@ done
 # path is required — aios-commit NEVER stages -A (that is the bug it prevents).
 [ "$VAULT_MODE" = 1 ] || [ ${#PATHS[@]} -gt 0 ] || [ ${#UNTRACK[@]} -gt 0 ] || die "need at least one path (or --vault / --untrack) — aios-commit never stages -A"
 
-git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repo"
+# Outside any repo (and no -C), use the repo this file is in: ~/aios/hooks/vault/aios-commit called
+# from anywhere commits to ~/aios. Inside another repo, that repo wins, as before: install-git-hooks
+# guards other repos with this same file.
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  cd "$(dirname "$_SELF")" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 \
+    || die "not inside a git repo (run it from the repo, or name it with -C <folder>)"
+fi
 GIT_DIR=$(git rev-parse --absolute-git-dir)
 TOPLEVEL=$(git rev-parse --show-toplevel)
 cd "$TOPLEVEL" || die "cannot cd to repo root"
@@ -136,6 +160,29 @@ settle_pending(){ # caller holds the lock
 # conflict, any local edit to one of those files, any doubt: nothing is done and the old message
 # stands. Echo of #201, which asked for a custom hook here; the need is
 # every multi-machine operator's, so it is built in rather than left to whoever can script it.
+# reconcile_write TREE CO RM: write the paths named in the arrays CO (from TREE) and RM (removed) to
+# disk and the index. Returns 1 if any write fails. Never a bare `rm`: it follows a symlinked
+# directory out of the repo; `git rm` refuses any path "beyond a symbolic link", and every path was
+# verified unmodified before this runs.
+reconcile_write(){
+  local tree=$1; local -a co rm
+  eval "co=(\${$2[@]+\"\${$2[@]}\"})"; eval "rm=(\${$3[@]+\"\${$3[@]}\"})"
+  if [ "${#co[@]}" -gt 0 ]; then git checkout -q "$tree" -- "${co[@]}" 2>/dev/null || return 1; fi
+  if [ "${#rm[@]}" -gt 0 ]; then git rm -q -f --ignore-unmatch -- "${rm[@]}" >/dev/null 2>&1 || return 1; fi
+  return 0
+}
+# reconcile_restore OLD: put every path in CH back as OLD has it (a path OLD lacks is removed again).
+reconcile_restore(){
+  local old=$1 p; local -a back gone
+  back=(); gone=()
+  for p in ${CH[@]+"${CH[@]}"}; do
+    if git cat-file -e "$old:$p" 2>/dev/null; then back+=("$p"); else gone+=("$p"); fi
+  done
+  if [ "${#back[@]}" -gt 0 ]; then git checkout -q "$old" -- "${back[@]}" 2>/dev/null; fi
+  if [ "${#gone[@]}" -gt 0 ]; then git rm -q -f --ignore-unmatch -- "${gone[@]}" >/dev/null 2>&1; fi
+  return 0
+}
+
 reconcile_diverged(){ # prints a reason and returns 1 when it will not act
   # File names here come from ANOTHER machine, so they are read NUL-separated (a newline in a name
   # must not split it into two "disjoint" names) and every path is a LITERAL pathspec (a remote file
@@ -200,14 +247,29 @@ reconcile_diverged(){ # prints a reason and returns 1 when it will not act
     MSG2="merge: reconcile with ${UPREF} (another machine pushed first; disjoint files)"
   fi
   NEW=$(git commit-tree "$TREE" -p "$OLD" -p "$UP" -m "$MSG2") || { echo "commit-tree failed"; return 1; }
-  git update-ref HEAD "$NEW" "$OLD" 2>/dev/null || { echo "HEAD moved meanwhile"; return 1; }
-  # Bring ONLY the files the merge changed onto disk and into the index; every other file is untouched.
+  # FILES FIRST, HEAD LAST (#546). Bring ONLY the files the merge changed onto disk and into the
+  # index, and move HEAD only once every one of them is there. HEAD used to move first and a
+  # failed write was ignored (checkout) or reported too late (rm): HEAD then held the other
+  # machine's commit while the disk kept the old files, `git pull` said "Already up to date", and
+  # the next sweep would have committed the old files back over the update. Now any failure puts
+  # every one of these paths back as it was and leaves HEAD alone.
+  local -a CO RM
+  CO=(); RM=()
   for p in ${CH[@]+"${CH[@]}"}; do
-    if git cat-file -e "HEAD:$p" 2>/dev/null; then git checkout -q HEAD -- "$p"
-    # Never a bare `rm`: it follows a symlinked directory out of the repo. `git rm` refuses any
-    # path "beyond a symbolic link", and the path was already verified unmodified above.
-    else git rm -q -f --ignore-unmatch -- "$p" >/dev/null 2>&1 || { echo "could not remove $p safely"; return 1; }; fi
+    if git cat-file -e "$TREE:$p" 2>/dev/null; then CO+=("$p"); else RM+=("$p"); fi
   done
+  if ! reconcile_write "$TREE" CO RM; then
+    reconcile_restore "$OLD"
+    echo "could not write the other machine's files here, so nothing was changed"; return 1
+  fi
+  if ! git update-ref HEAD "$NEW" "$OLD" 2>/dev/null; then
+    reconcile_restore "$OLD"
+    echo "HEAD moved meanwhile"; return 1
+  fi
+  # A last look: every path the merge changed now matches HEAD, on disk and in the index.
+  if ! { git diff --quiet HEAD -- ${CH[@]+"${CH[@]}"} && git diff --quiet --cached HEAD -- ${CH[@]+"${CH[@]}"}; } 2>/dev/null; then
+    echo "aios-commit: combined (${NEW:0:9}), but these files still differ from it on disk: $(git diff --name-only HEAD -- ${CH[@]+"${CH[@]}"} | head -5 | tr '\n' ' ')-- bring them to HEAD with: git checkout HEAD -- <path>" >&2
+  fi
   if [ -n "$BOTH" ]; then
     echo "aios-commit: the other machine pushed first; both changed $BOTH without conflicting, so they were combined (${NEW:0:9})."
   else
@@ -389,16 +451,7 @@ fi
 # token pasted into `-m` used to go straight in. A scanner that is missing FAILS CLOSED — the old
 # `[ -x "$SCAN" ] &&` made "no scanner" and "clean" the same outcome. It runs through `bash`, so a
 # checkout that lost the +x bit (a Windows clone, a zip) still scans instead of refusing forever.
-# Resolve $0 through symlinks first: install-git-hooks.sh links ~/.local/bin/aios-commit here, and a
-# bare `dirname "$0"` then looked for the scanner in ~/.local/bin/git/ and refused every commit made
-# by the short name. A readlink loop, not `readlink -f`/`realpath` — bash 3.2 + older macOS lack both.
-_SELF="$0"; _HOPS=0
-while [ -L "$_SELF" ] && [ "$_HOPS" -lt 40 ]; do
-  _HOPS=$((_HOPS+1))
-  _LDIR="$(cd -P "$(dirname "$_SELF")" && pwd)"
-  _SELF="$(readlink "$_SELF")"
-  case "$_SELF" in /*) ;; *) _SELF="$_LDIR/$_SELF" ;; esac
-done
+# $0 was resolved to this file's real path at the top (_SELF).
 SCAN="$(cd -P "$(dirname "$_SELF")/.." && pwd)/git/secret-scan.sh"   # this file is hooks/vault/ (#309)
 [ -f "$SCAN" ] || die "secret scanner not found at $SCAN — refusing to commit unscanned"
 MSGF=$(mktemp "${TMPDIR:-/tmp}/aios-commit-msg.XXXXXX") || die "cannot create a temp file for the message scan"
@@ -608,11 +661,44 @@ fi
 # and an operator who learns that `git status` cries wolf stops reading it. So: say it, don't fix
 # it silently. Repairing the real index beyond the committed paths is exactly the shared-state
 # overreach this tool exists to avoid.
+#
+# ONE repair IS in scope: a path THIS commit wrote whose index entry another git process undid.
+# `git status` (run constantly by editors and surfaces) reads the index before it takes the lock
+# and writes its refreshed copy back afterwards, so every per-path `git add` above that lands in
+# between is lost: the path shows `AD`/`M` against a HEAD that already holds it. Measured: 200
+# paths synced while `git status` looped beside them left 5 and 8 lagging; with the status run
+# under GIT_OPTIONAL_LOCKS=0 (no refresh write), 0. The race belongs to the other process and
+# cannot be prevented from here, only repaired: `git reset -- <path>` sets the entry to HEAD,
+# which is the command the NOTE below gives the operator, and not a re-add from disk, which would
+# pick up edits made after the commit and never converge. Only paths the commit changed, at most
+# 3 passes, and whatever still lags falls through to the NOTE: never a silent loop. With the
+# repair, the same 200-path race left 0 lagging in 3 runs.
 if [ ${#PATHS[@]} -gt 0 ]; then
-  STALE=$(git diff --cached --name-only HEAD -- "${PATHS[@]}" 2>/dev/null)
-  if [ -n "$STALE" ]; then
+  _resynced=0; _passes=0
+  while :; do
+    STALE=(); while IFS= read -r -d '' _p; do STALE+=("$_p"); done \
+      < <(git diff --cached -z --name-only HEAD -- "${PATHS[@]}" 2>/dev/null)
+    [ ${#STALE[@]} -gt 0 ] && [ "$_passes" -lt 3 ] || break
+    OURS=()
+    for _p in "${STALE[@]}"; do
+      if [ -n "$OLDHEAD" ]; then git diff --quiet "$OLDHEAD" "$COMMIT" -- "$_p" 2>/dev/null && continue
+      else git cat-file -e "$COMMIT:$_p" 2>/dev/null || continue; fi
+      OURS+=("$_p")
+    done
+    [ ${#OURS[@]} -gt 0 ] || break
+    _passes=$((_passes+1))
+    [ "$_resynced" -gt 0 ] || _resynced=${#OURS[@]}
+    # The same process may hold index.lock right now: a failed reset spends its pass, then waits.
+    # Literal pathspecs, as in reconcile_diverged: a name with brackets is that name, not a
+    # pattern that also resets another file's entry.
+    GIT_LITERAL_PATHSPECS=1 git reset -q -- "${OURS[@]}" >/dev/null 2>&1 || sleep 1
+  done
+  if [ "$_resynced" -gt 0 ] && [ ${#STALE[@]} -eq 0 ]; then
+    echo "aios-commit: another git process overwrote the index during the sync; re-synced $_resynced committed path(s) to HEAD." >&2
+  fi
+  if [ ${#STALE[@]} -gt 0 ]; then
     echo "aios-commit: NOTE — the commit is correct and complete, but your git index still lags HEAD for:" >&2
-    printf '  %s\n' $STALE >&2
+    printf '  %s\n' "${STALE[@]}" >&2
     echo "aios-commit: \`git status\` will show these as staged changes. Clear it with:  git reset -- <those paths>" >&2
     lock_hint "git reset -- <those paths>"
   fi
@@ -681,13 +767,28 @@ else
       # governs domains, not the ssh transport. Observed 2026-07-27; it previously fell
       # through to "cause not recognized", which is how it was found.
       echo "aios-commit: PUSH BLOCKED (no network egress) — $(git rev-parse --short HEAD) is committed locally but NOT pushed." >&2
+      if [ -f "$HOME/.claude/aios-defenses.json" ]; then
+        # The defenses' Raised level keeps sandboxed sessions off GitHub on purpose (#346): never
+        # advise allowing it; the push is the operator's, from their own terminal.
+        echo "aios-commit: your defenses are Raised, which keeps sessions off GitHub. Push from your own terminal: git -C \"$(pwd)\" push" >&2
+      else
       echo "aios-commit: this will NOT retry on its own in a sandboxed call. Either allow the git TRANSPORT host in the sandbox network allowlist (e.g. github.com — api.github.com is the REST host and does NOT cover git push), or re-run with network access: git -C \"$(pwd)\" push" >&2
+      # An SSH remote cannot get through the sandbox's proxy at all, so name the two routes that
+      # work: an HTTPS remote with github.com allowed, or a push from the operator's own terminal (#586).
+      # `ls-remote --get-url` names the push remote's URL without touching the network.
+      case "$(git ls-remote --get-url 2>/dev/null)" in
+        git@*|ssh://*) echo "aios-commit: this remote is SSH, which a sandboxed call cannot reach. Either switch the vault's remote to HTTPS and allow github.com in the sandbox network allowlist, or push from your own terminal: git -C \"$(pwd)\" push" >&2 ;;
+      esac
+      fi
       ;;
     *"ould not resolve host"*|*"etwork is unreachable"*|*"onnection timed out"*|*"ailed to connect"*)
       echo "aios-commit: push deferred — offline (transient). Retries on the next aios-commit or a manual push." >&2
       ;;
     *"rejected"*|*"non-fast-forward"*|*"etch first"*)
-      echo "aios-commit: push rejected — the remote has diverged${RECONCILE_WHY:+, and could not be combined automatically ($RECONCILE_WHY)}. Pull/rebase, then push. Commit is safe locally." >&2
+      # Never "pull/rebase" (#546): in a vault other sessions write to, a rebase moves HEAD while
+      # their files, and the other machine's, stay behind on disk. aios-commit's own sweep combines
+      # the two once the named cause is cleared, and it never touches a file someone is editing.
+      echo "aios-commit: push rejected — the remote has diverged${RECONCILE_WHY:+, and could not be combined automatically ($RECONCILE_WHY)}. Your commit is safe locally. Clear that cause, then run aios-commit again: its pending-push sweep combines and pushes. Never git rebase or git pull --rebase in the vault." >&2
       ;;
     *"ermission denied"*|*"publickey"*|*"uthentication failed"*)
       echo "aios-commit: push failed — authentication (ssh key / agent / token). Commit is safe locally." >&2

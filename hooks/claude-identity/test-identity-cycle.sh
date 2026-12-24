@@ -232,6 +232,55 @@ g_py=$(CLAUDE_CONFIG_DIR="$FIX/cfg" python3 -c 'import sys; sys.path.insert(0, s
 [ -n "$g_sh" ] && [ "$g_sh" = "$g_py" ] && ok "same generation from both sides ($g_sh)" \
   || bad "shell wrote '$g_sh', the watcher reads '$g_py' -- they disagree on the path, so every sample would be discarded or none"
 
+echo "== 13. a switch approves moves between captured accounts of one organization =="
+# Claude Code remembers the account each session started on, and stops the session
+# on "This session belongs to another account" when the seat moves to a pair it has
+# not approved; every subagent call fails with the same message meanwhile. Rotation
+# exists so sessions keep running unattended, so within one organization the switch
+# approves the pairs itself.
+moves_now() { python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get("approvedAccountMoves"), sort_keys=True))' "$FIX/cfg/.claude.json"; }
+set_moves() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); m=json.loads(sys.argv[2]); d.pop("approvedAccountMoves", None) if m is None else d.__setitem__("approvedAccountMoves", m); json.dump(d, open(p, "w"))' "$FIX/cfg/.claude.json" "$1"; }
+set_org() { python3 -c 'import json,sys; p=sys.argv[1]; a=json.load(open(p)); a["organizationUuid"]=sys.argv[2]; json.dump(a, open(p, "w"))' "$FIX/cfg/identities/$1/oauthAccount.json" "$2"; }
+has "accounts with no organization approve nothing" "null" "$(moves_now)"
+set_org "$A" org-1; set_org "$B" org-1
+# B is the live seat, and the switch captures it again first, from .claude.json.
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["oauthAccount"]["organizationUuid"]="org-1"; json.dump(d, open(p, "w"))' "$FIX/cfg/.claude.json"
+mkdir -p "$FIX/cfg/identities/carol@example.com"
+printf '{"emailAddress":"carol@example.com","accountUuid":"uuid-carol","organizationUuid":"org-2"}' \
+  > "$FIX/cfg/identities/carol@example.com/oauthAccount.json"
+AB="login:uuid-$A:org-1>login:uuid-$B:org-1"
+BA="login:uuid-$B:org-1>login:uuid-$A:org-1"
+set_moves "{\"$BA\": false, \"unrelated\": true}"
+out=$(run switch "$A" 2>&1); rc=$?
+exp_exit "switch to A exits 0" 0 $rc
+has "A -> B approved" "\"$AB\": true" "$(moves_now)"
+has "an explicit false stays false" "\"$BA\": false" "$(moves_now)"
+has "other approvals kept" '"unrelated": true' "$(moves_now)"
+case "$(moves_now)" in *uuid-carol*) bad "an account of another organization was approved" ;; *) ok "another organization is never approved" ;; esac
+set_moves null
+out=$(AIOS_APPROVE_SAME_ORG_MOVES=0 run switch "$B" 2>&1); rc=$?
+exp_exit "switch with the opt-out exits 0" 0 $rc
+has "the opt-out approves nothing" "null" "$(moves_now)"
+
+echo "== 14. moves across organizations are approved only when the operator asks =="
+# A is org-1, carol is org-2. Without the opt-in a switch never writes that pair (13).
+AC="login:uuid-$A:org-1>login:uuid-carol:org-2"
+CA="login:uuid-carol:org-2>login:uuid-$A:org-1"
+set_moves "{\"$CA\": false}"
+out=$(AIOS_APPROVE_CROSS_ORG_MOVES=1 run switch "$A" 2>&1); rc=$?
+exp_exit "switch with the cross-organization opt-in exits 0" 0 $rc
+has "a pair across organizations is approved" "\"$AC\": true" "$(moves_now)"
+has "an explicit false across organizations stays false" "\"$CA\": false" "$(moves_now)"
+set_moves null
+: > "$FIX/cfg/identities/approve-cross-org-moves"
+out=$(run switch "$B" 2>&1); rc=$?
+exp_exit "switch with the opt-in file exits 0" 0 $rc
+has "the opt-in file approves across organizations, with no environment variable" "\"$AC\": true" "$(moves_now)"
+rm -f "$FIX/cfg/identities/approve-cross-org-moves"
+set_moves null
+out=$(run switch "$A" 2>&1); rc=$?
+case "$(moves_now)" in *uuid-carol*) bad "without the opt-in a pair across organizations was approved" ;; *) ok "without the opt-in nothing across organizations is approved" ;; esac
+
 echo
 echo "RESULT: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

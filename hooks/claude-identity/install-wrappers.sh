@@ -242,7 +242,7 @@ _claude_with_respawn() {
   # is the right default). Override via $CLAUDE_MODEL env var for cheaper
   # Sonnet sessions, 3P providers (Bedrock/Vertex), or non-1M Opus.
   # Examples:
-  #   (default — no setup needed)                 # claude-opus-5-5[1m] — 1M context Opus
+  #   (default — no setup needed)                 # claude-opus-5-6[1m] — 1M context Opus
   #   export CLAUDE_MODEL='claude-sonnet-4-6'     # cheaper Sonnet sessions
   #   export CLAUDE_MODEL='opus'                  # alias for latest base Opus (no [1m])
   #   export CLAUDE_MODEL='sonnet'                # alias for latest Sonnet
@@ -258,7 +258,7 @@ _claude_with_respawn() {
   # Opus 5.5 shipped while this still read claude-opus-5[1m]; nothing reported the gap.
   # install-wrappers.ps1 carries the same literal — tests/model-routing.test.sh fails the
   # build if the two ever disagree, or if MODEL-ROUTING.md's judgment row names another model.
-  local model_to_use="${CLAUDE_MODEL:-claude-opus-5-5[1m]}"
+  local model_to_use="${CLAUDE_MODEL:-claude-opus-5-6[1m]}"
   local -a model_args=(--model "$model_to_use")
   # CLAUDE_INHERIT_MODEL=1 (`spawn --inherit-model`): start with NO --model, so the session runs
   # on the model the operator saved (`/model`, settings.json), as a plain `claude` does. A surface
@@ -309,6 +309,20 @@ _claude_with_respawn() {
         _adv="$(mktemp "${TMPDIR:-/tmp}/aios-advisor-XXXXXX")" \
           && printf '{"advisorModel":"%s"}\n' "$CLAUDE_ADVISOR_MODEL" > "$_adv" && advisor_args=(--settings "$_adv") ;;
     esac
+  fi
+
+  # The spawn preamble (#581). spawn() writes it to its own file beside the task, and it reaches the
+  # session as an addition to the system prompt, so the first message a surface shows is the task
+  # alone, as when the App starts a session. Unset, missing or a link -> no flag at all, so a
+  # session not started by spawn() is byte-identical to before. Passed on every launch, a respawn
+  # included: a system prompt belongs to the process, not to the transcript. Read ONCE and unset:
+  # the primary session's function runs through here too, and a shell that inherited the variable
+  # would otherwise hand a worker's preamble to the next session it starts, or to anything the
+  # session itself runs.
+  local _pre="${CLAUDE_SPAWN_PREAMBLE:-}"; unset CLAUDE_SPAWN_PREAMBLE
+  local -a preamble_args=()
+  if [ -n "$_pre" ] && [ -f "$_pre" ] && [ ! -L "$_pre" ]; then
+    preamble_args=(--append-system-prompt-file "$_pre")
   fi
 
   export CLAUDE_AGENT_NAME="$name"
@@ -392,9 +406,9 @@ ADDDIRS
     # CLI — see detect_primary_session; this guard now covers only the explicit
     # "claude" session-name case.) Safe for all primary names.
     if [ -n "$bootstrap" ]; then
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name" "$_p"
     else
-      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
+      command claude "${model_args[@]}" "${effort_args[@]}" "${advisor_args[@]}" "${preamble_args[@]}" "${mcp_args[@]}" "${add_dir_args[@]}" "${resume_args[@]}" --remote-control --name "$name"
     fi
     local exit_code=$?
 
@@ -485,8 +499,10 @@ _spawn_adj_animal() {
 }
 
 _spawn_task_preamble() {
-  # Printed at the top of every spawn task file. Generic on purpose: the paths are the
-  # framework's and the rule is the framework's — nothing here names an operator.
+  # Written to its own file by spawn() and passed with --append-system-prompt-file (#581), never into
+  # the task: the task file became the session's first message, so a surface showed this block as
+  # if the operator had typed it. Generic on purpose: the paths are the framework's and the rule is
+  # the framework's — nothing here names an operator.
   cat <<'PREAMBLE'
 # Before the task — three corpora, each read differently
 
@@ -745,7 +761,7 @@ ${1#*=}"; shift ;;
   case "$tier" in
     frontier)    spawn_model='claude-fable-5-2' ;;
     judgment|"") spawn_model="" ;;
-    scale)       spawn_model='claude-sonnet-5-5' ;;
+    scale)       spawn_model='claude-sonnet-5-6' ;;
     fast)        spawn_model='claude-haiku-5-5' ;;
     mechanical)  spawn_model='claude-sonnet-4-6' ;;   # legacy alias — do not remap
     *) echo "⚠️  spawn: unknown --tier '$tier' (use: frontier | judgment | scale | fast — 'mechanical' also still accepted)" >&2; return 1 ;;
@@ -771,8 +787,8 @@ ${1#*=}"; shift ;;
   case "$advisor" in
     "") ;;
     frontier) spawn_advisor='claude-fable-5-2' ;;
-    judgment) spawn_advisor='claude-opus-5-5' ;;
-    scale)    spawn_advisor='claude-sonnet-5-5' ;;
+    judgment) spawn_advisor='claude-opus-5-6' ;;
+    scale)    spawn_advisor='claude-sonnet-5-6' ;;
     fast)     spawn_advisor='claude-haiku-5-5' ;;
     -*)       echo "⚠️  spawn: --advisor needs a rung or a model id" >&2; return 1 ;;
     *[!A-Za-z0-9._\[\]-]*) echo "⚠️  spawn: --advisor '$advisor' is not a rung or a model id" >&2; return 1 ;;
@@ -860,12 +876,18 @@ ${1#*=}"; shift ;;
   # alone, never the run dir with every other session's task and the launchers in it.
   local handoff; handoff=$(_aios_handoff_dir "$run_dir") || { echo "⚠️  spawn: cannot create a private handoff folder in $run_dir" >&2; return 1; }
   local task_file="$handoff/aios-spawn-task-$name.md"
-  # The task file opens with the on-demand context preamble (see _spawn_task_preamble): a spawned
-  # worker otherwise boots with NO operator context — CLAUDE.md tells it to load context on demand
-  # and in practice it often skips that step entirely. The preamble hands it the map and the rule.
-  # CLAUDE.md § Identity & Greeting step 4 carries the same rule, so workers spawned by another
-  # surface (which never reads this file) get it too; this is the reinforcement on the wrapper path.
-  { _spawn_task_preamble; printf '%s\n' "$task"; } > "$task_file"
+  # The on-demand context preamble (see _spawn_task_preamble) goes to its OWN file, passed to claude
+  # with --append-system-prompt-file; the task file holds the task alone, because its text becomes
+  # the session's first message (#581). A spawned worker otherwise boots with no operator context —
+  # CLAUDE.md tells it to load context on demand and in practice it often skips that step. The
+  # preamble hands it the map and the rule. CLAUDE.md § Identity & Greeting step 4 carries the same
+  # rule, so workers spawned by another surface get it too; this is the reinforcement on this path.
+  # In the run dir (0700, ours), never in the handoff folder: a task over 100 KB has that folder
+  # granted with --add-dir, and a worker's edit to a file there would become its own system prompt
+  # on the next respawn. The run dir is never granted.
+  local preamble_file="$run_dir/spawn-preamble-$name.md"
+  _spawn_task_preamble > "$preamble_file"
+  printf '%s\n' "$task" > "$task_file"
   if [ -n "$spawn_advisor" ]; then
     # (An --inherit-model worker has no spawn_model: its model is not known here, so no block.)
     case "$spawn_model" in *sonnet*|*haiku*) _spawn_advisor_block >> "$task_file" ;; esac
@@ -896,6 +918,7 @@ ${spawn_profile:+export CLAUDE_MCP_PROFILE='$spawn_profile'}
 ${spawn_effort:+export CLAUDE_EFFORT='$spawn_effort'}
 ${spawn_advisor:+export CLAUDE_ADVISOR_MODEL='$spawn_advisor'}
 ${add_dirs:+export CLAUDE_ADD_DIRS='$add_dirs'}
+export CLAUDE_SPAWN_PREAMBLE='$preamble_file'
 cd ~/aios 2>/dev/null
 _claude_with_respawn '$name' 'Read $task_file and follow the instructions inside.'
 LAUNCHER
@@ -1087,6 +1110,7 @@ APPLESCRIPT
       [ -n "$spawn_effort" ]  && export CLAUDE_EFFORT="$spawn_effort"
       [ -n "$spawn_advisor" ] && export CLAUDE_ADVISOR_MODEL="$spawn_advisor"
       [ -n "$add_dirs" ]      && export CLAUDE_ADD_DIRS="$add_dirs"
+      export CLAUDE_SPAWN_PREAMBLE="$preamble_file"
       _claude_with_respawn "$name" "Read $task_file and follow the instructions inside."
     )
   fi
@@ -1096,7 +1120,7 @@ _spawn_clean_files() {
   # The private run dir, plus the old /tmp names (removed only if this user owns them): a session
   # spawned before the move still has its files there.
   local name="$1" d f
-  d=$(_aios_run_dir 2>/dev/null) && rm -f "$d/spawn-task-$name.md" "$d/spawn-launch-$name.sh" "$d/spawn-script-$name.applescript" 2>/dev/null
+  d=$(_aios_run_dir 2>/dev/null) && rm -f "$d/spawn-task-$name.md" "$d/spawn-preamble-$name.md" "$d/spawn-launch-$name.sh" "$d/spawn-script-$name.applescript" 2>/dev/null
   for f in "/tmp/spawn-task-$name.md" "/tmp/spawn-launch-$name.sh" "/tmp/spawn-script-$name.applescript"; do
     [ -O "$f" ] && [ ! -L "$f" ] && rm -f "$f"
   done

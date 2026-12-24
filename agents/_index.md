@@ -88,10 +88,10 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[lead-generator]] | Find buyers for a named offering: ICP card, cited scores, ranked lead sheet, unsent drafts for the top few | lead, leads, prospect list, who should I pitch, outreach, qualify, ICP | on-demand |
-| [[proposal-writer]] | Draft proposals from project notes + the offerings and pricing the vault documents | proposal, quote, offer, pitch, scope, engagement letter | on-demand |
-| [[crm-updater]] | Sync deal updates into the pipeline USER.md names from meetings, notes, mail and chat | CRM, pipeline, deal update, pipeline sync, stale deals | on-demand |
-| [[brand-monitor]] | Track mentions, competitors, industry news | brand mentions, competitor check, industry news, market scan | weekly |
+| [[lead-generator]] | Find buyers for a named offering: ICP card, cited scores, ranked lead sheet, unsent drafts for the top few | lead, leads, prospect list, who should I pitch, outreach, qualify, ICP, clientes potenciales, prospección, clientes potenciais, prospecção | on-demand |
+| [[proposal-writer]] | Draft proposals from project notes + the offerings and pricing the vault documents | proposal, quote, offer, pitch, scope, engagement letter, propuesta comercial, cotización, propuesta, proposta comercial, orçamento, proposta | on-demand |
+| [[crm-updater]] | Sync deal updates into the pipeline USER.md names from meetings, notes, mail and chat | CRM, pipeline, deal update, pipeline sync, stale deals, embudo de ventas, seguimiento de clientes, funil de vendas | on-demand |
+| [[brand-monitor]] | Track mentions, competitors, industry news | brand mentions, competitor check, industry news, market scan, menciones de marca, competidores, monitoreo de marca, menções da marca, concorrentes | weekly |
 
 ### aios/strategy/ — Research, advisory, deep dives
 
@@ -108,11 +108,11 @@ The session says which hat it chose and why, so the operator can correct it, and
 
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
-| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement | on-demand |
-| [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark | on-demand |
-| [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro | on-demand |
-| [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory | on-demand |
-| [[financial-modeler]] | Co-build a founder's bottom-up five-year model from an interview, test-drive it, run the monthly update against actuals | financial model, projections, forecast, unit economics, LTV, CAC, runway, how much to raise, dilution, update the model | on-demand; monthly when the books close |
+| [[accountant]] | Financial analysis, bookkeeping, tax prep, cash flow | accounting, taxes, bookkeeping, cash flow, P&L, fiscal, reconcile, bank statement, contabilidad, estado de resultados, balance general, impuestos, contabilidade, demonstração de resultados, balanço patrimonial, impostos | on-demand |
+| [[lawyer]] | Legal review, contract analysis, risk assessment | legal, contract, NDA, terms, liability, IP, trademark, contrato, acuerdo de confidencialidad, términos y condiciones, propiedad intelectual, no competencia, acordo de confidencialidade, termos de uso, propriedade intelectual | on-demand |
+| [[invoice-tracker]] | Track pending invoices, flag overdue, draft follow-ups | invoice, payment, overdue, billing, factura, cobro, facturación, cuentas por cobrar, fatura, cobrança, pagamento pendente, contas a receber | on-demand |
+| [[compliance-checker]] | Review documents against legal/regulatory requirements | compliance, contract review, NDA, regulatory, cumplimiento normativo, privacidad de datos, auditoría, conformidade, privacidade de dados, auditoria | on-demand |
+| [[financial-modeler]] | Co-build a founder's bottom-up five-year model from an interview, test-drive it, run the monthly update against actuals | financial model, projections, forecast, unit economics, LTV, CAC, runway, how much to raise, dilution, update the model, modelo financiero, proyecciones financieras, flujo de caja, economía unitaria, dilución, modelo financeiro, projeções financeiras, fluxo de caixa, diluição | on-demand; monthly when the books close |
 
 ### aios/engineering/ — Code, build, ship
 
@@ -132,7 +132,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | Agent | Purpose | Match keywords | Schedule |
 |---|---|---|---|
 | [[content-writer]] | Draft posts for LinkedIn, Twitter/X, Substack in the user's voice | draft post, write article, write post, blog post, LinkedIn, tweet, Substack | on-demand |
-| [[kdp-publisher]] | Files on disk → live Amazon KDP listings: pre-flight interior/wrap/EPUB, fill the per-author answer sheet, name the five irreversible decisions (DRM · Select · categories · pricing · accessibility), track review/proof clocks, post-publish checklist, errata ledger; DRY RUN mode uploads nothing — the author clicks | KDP, Amazon KDP, self-publish, publish a book, paperback, Kindle, EPUB, cover wrap, spine, bleed, ISBN, ASIN, KDP Select, DRM, proof, errata, dry run, publicar en KDP, autopublicar | on-demand |
+| [[kdp-publisher]] | Files on disk → live Amazon KDP listings: pre-flight interior/wrap/EPUB, fill the per-author answer sheet, name the five irreversible decisions (DRM · Select · categories · pricing · accessibility), track review/proof clocks, post-publish checklist, errata ledger; DRY RUN mode uploads nothing — the author clicks | KDP, Amazon KDP, self-publish, publish a book, paperback, Kindle, EPUB, cover wrap, spine, bleed, ISBN, ASIN, KDP Select, DRM, proof, errata, KDP dry run, publicar en KDP, autopublicar | on-demand |
 | [[content-scheduler]] | Plan and queue content calendar from vault insights | content calendar, schedule posts, publishing plan | weekly (Monday) |
 | [[email-drafter]] | Draft professional emails matching voice + context | email, draft email, follow up, outreach, reply to | on-demand |
 | [[brochure-builder]] | Branded print collateral from content — acquires the brand from guidelines, a URL, or proposes one; never fabricates a fact | brochure, one-pager, leaflet, flyer, collateral, sell sheet, datasheet | on-demand |
@@ -159,7 +159,7 @@ The session says which hat it chose and why, so the operator can correct it, and
 | [[onboarding-aios]] | Standing AIOS orientation companion — knows the org/repo/CHEATSHEET/FORTRESS/USER.md map, self-update loop, semantic invocation for "lost" moments | I'm lost, where do I start, what is this, how does this work, what should I try next, what am I missing, onboarding, getting started, day N, compound effect, AIOS guide | on-demand (anytime) |
 | [[aios-feedback]] | Operator-side twin of bug-triager — turns an observation about AIOS into ONE scrubbed, de-duplicated GitHub issue on the right repo; files only after an explicit yes | report a bug, file an issue, this is broken, papercut, upstream, feature request, reportar, abrir un issue, esto no funciona | on-demand |
 | [[decision-journaler]] | Proactive Decision Journal — inversion + pre-mortem + tradeoff scoring | decision, deciding, dilemma, weighing, pre-mortem | on-demand |
-| [[crisis-mode]] | Heavy-day emergency handler — stabilize, triage, sequence response, route to specialist, bridge to growth-companion when stable | emergency, crisis, urgent, panic, fire, breach, lawsuit, threat | on-demand |
+| [[crisis-mode]] | Heavy-day emergency handler — stabilize, triage, sequence response, route to specialist, bridge to growth-companion when stable | emergency, crisis, urgent, panic, on fire, breach, lawsuit, threat | on-demand |
 
 ---
 

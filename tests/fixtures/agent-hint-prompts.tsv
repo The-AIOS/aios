@@ -24,3 +24,18 @@ security-engineer	run a threat model on the new upload endpoint before we ship i
 -	Read /Users/op/.aios/bus-payloads/aios-canonical-1796686301226.md and follow the full instructions inside it
 -	<pasted_content id="a1">From aios-security@mini (17:47): reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a1">
 accountant	<pasted_content id="a2">reconcile the bookkeeping and the bank statement before the cut</pasted_content id="a2">
+-	before merging we should dry run and test the update, then we decide when we are ready to merge and release the new tag
+kdp-publisher	do a KDP dry run on the paperback before I upload it
+financial-modeler	hazme un modelo financiero para mi startup con flujo de caja a cinco años
+financial-modeler	monte um modelo financeiro com fluxo de caixa para a minha empresa
+accountant	necesito revisar la contabilidad y el estado de resultados de octubre
+lawyer	revisa este contrato y el acuerdo de confidencialidad antes de firmar
+invoice-tracker	quais clientes estão com pagamento pendente e qual fatura venceu este mês
+proposal-writer	prepara una propuesta comercial y la cotización para el cliente nuevo
+lead-generator	encuentra clientes potenciales para nuestro producto en Monterrey
+crm-updater	pon al día el embudo de ventas con lo que cerramos esta semana
+-	gracias, eso es todo por hoy, nos vemos mañana temprano
+-	list every cron job and flag the ones that miss the cache on every single fire
+-	which scheduled task fires more often than once an hour
+-	add a test that checks the webhook fires twice
+crisis-mode	everything is on fire today, the client is furious and the launch broke

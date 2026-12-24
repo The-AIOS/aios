@@ -4,7 +4,7 @@ tags:
   - command
   - onboarding
 description: First-touch interview for a freshly-cloned AIOS vault. Walks the new operator through USER.md, declared context, bundle install choices, MCP setup, and optional Anthropic plugins. Run once, immediately after `git clone`.
-allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*)
+allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*), Bash(UV_CACHE_DIR=* uv run ~/aios/hooks/install/connector-readiness.py*)
 argument-hint: "(no arguments — fully interactive)"
 ---
 
@@ -24,7 +24,7 @@ A guided conversation — ~5 minutes to working, deeper setup on request — tha
 
 ## When to use
 
-Immediately after the first clone of an AIOS vault — turns the freshly-cloned template into the operator's personalized vault. A guided conversation, not a form. Opens by offering a **~5-minute Core** (identity, declared context, a light INTENT.md, then the operator's first `/today`) or the **full tour** (Core plus a walk through the agents that already shipped, companies and shared workspaces, the AIOS Glass panel for a code editor, and a guided orientation). Core runs Steps 0-3, 3.5 (one yes/no about the global instructions file), **8 silently**, 10, 11 — Step 10 fires the first `/today`, Step 11 then offers connectors one service at a time. Depth Steps 4, 5, 8.5, 9 are offered on request, at any point, including weeks later. Nothing is removed; the timing moved. Run once; re-runnable to revisit any section.
+Immediately after the first clone of an AIOS vault — turns the freshly-cloned template into the operator's personalized vault. A guided conversation, not a form. Opens by offering a **~5-minute Core** (identity, declared context, a light INTENT.md, then the operator's first `/today`) or the **full tour** (Core plus a walk through the agents that already shipped, companies and shared workspaces, the AIOS Glass panel for a code editor, and a guided orientation). Core runs Steps 0-3, 3.5 (one yes/no about the global instructions file), 3.6 (where AIOS runs: everywhere or its folder only), **8 silently**, 10, 11 — Step 10 fires the first `/today`, Step 11 then offers connectors one service at a time. Depth Steps 4, 5, 8.5, 9 are offered on request, at any point, including weeks later. Nothing is removed; the timing moved. Run once; re-runnable to revisit any section.
 
 
 ## Detection
@@ -145,7 +145,7 @@ decide — so it is never a question and never appears in the Step 11 list:
 ```bash
 # Idempotent: skip if already registered. No tokens, no prompts, no output the operator must read.
 claude mcp list 2>/dev/null | grep -q '^obsidian:' \
-  || claude mcp add obsidian -- npx -y @mauricio.wolff/mcp-obsidian@0.8.2 "$INSTALL_PATH/vault" 2>/dev/null \
+  || claude mcp add obsidian -- npx -y @bitbonsai/mcpvault@0.19.0 "$INSTALL_PATH/vault" 2>/dev/null \
   || true
 ```
 
@@ -279,7 +279,7 @@ WAIT for their answer.
 
 | Tier | Steps | Feels like |
 |---|---|---|
-| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **8 (silent; one question if role plugins fit)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
+| **Core** (default) | Pre-step → 0 → **1 (trimmed)** → 2 → **3-light** → **3.5 (one question)** → **3.6 (one question)** → **8 (silent; one question if role plugins fit)** → 10 → **11 (connectors)** | ~5 minutes of questions, then the system working on their real day |
 | **Depth** (on request, any time) | Core **plus** 4 · 5 · 8.5 · 9 | The full orientation walk |
 
 > **Why Step 8 is in Core and Steps 8.5 / 9 are not — the line is "do the operator's hands have to move?", not importance.** Step 8 declares in its own text that *"plugins are NOT optional in cold-start"* and installs a recommended set **without asking**, so parking it behind an opt-in tier did not defer it — it **deleted it** for every operator who chose the quick start, which is the exact failure this whole change exists to avoid. It needs nothing from the operator, so it belongs in Core, silently, like the vault-bridge registration in the Pre-step.
@@ -461,7 +461,33 @@ changes. Add them?
 
 Recommend yes. On yes, act exactly as the template says (create the file when there is none; otherwise
 insert the block under its first heading and change nothing else; write with the Edit or Write tool). On
-no, move on and do not ask again during setup. Then go to the next step of your tier (Core: Step 8; Depth: Step 4).
+no, move on and do not ask again during setup. Then go to Step 3.6.
+
+### Step 3.6 — Where AIOS runs (one question, both tiers)
+
+Setup wired AIOS's hooks, status line and skills into Claude Code's **global** settings, so they are
+present in every Claude session on this machine, not only in the vault. Skip this step when `USER.md`
+§ Settings already has a `Where AIOS runs` value other than the template's. Otherwise ask once, in plain
+words:
+
+```
+One more choice about the rest of your computer. Right now AIOS's
+safety labels (which mark text from email or the web as not yours),
+the date stamp and its skills help in every Claude session, in any
+folder. I can keep them inside your vault instead, so other projects
+never see them. The trade: sessions outside the vault then lose the
+labels and the date stamp. Keep them everywhere, or keep AIOS inside
+its own folder?
+```
+
+Recommend **everywhere**, and say why in one line: the labels protect every session. Record the answer
+as the `Where AIOS runs` line in `USER.md` § Settings (`everywhere` or `AIOS folder only`). On **AIOS
+folder only**, run `python3 ~/aios/hooks/install/install-settings.py` (Windows: the interpreter SETUP
+§ 10's probe picks), show the operator its lines (`+ add` into the AIOS folder's settings, `- remove`
+from the global file), then run it again with `--apply`; then `bash ~/aios/skills/setup.sh` (Windows:
+`powershell -NoProfile -ExecutionPolicy Bypass -File ~/aios/skills/setup.ps1`). Both read the setting
+you just recorded. `SECURITY.md` § What runs outside the AIOS folder has the full table if they ask.
+Then go to the next step of your tier (Core: Step 8; Depth: Step 4).
 
 ### Step 4 — Agent bundles (informational — all 6 ship by default)
 
@@ -731,7 +757,29 @@ of is not a gap in their setup.
 user interfaces. Otherwise it stays available via `/aios:mcps-setup` and is never mentioned — asking
 every operator *"do you build user interfaces?"* spends a question on a `no` roughly 95% of the time.
 
+**When the connectors are done, say what still can't fully run.** `/aios:mcps-setup` ends with the
+readiness check (its step 5). If the operator skipped every connector, or you left that flow early,
+run it yourself before the close:
+
+```bash
+UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py
+```
+
+Relay it in one or two plain lines, never as a list of errors: *"/today will plan without your
+calendar until Google Workspace is connected. Everything else is ready."* An operator who said no to
+a connector chose that; name what it costs once, and move on.
+
 **And close by re-opening the door to Depth:**
+
+**Setup is complete at the first real result, not when the files are in place (#390).** Before the closing message, read the evidence:
+
+```bash
+python3 ~/aios/hooks/context/setup-state.py --json
+```
+
+- **`planned_day: true`:** the first `/aios:today` wrote a planned day that names its sources. Open the closing message with *"Setup complete: your first day is planned."*
+- **`planned_day: false`** (the first `/today` didn't run, or its note has no sources line): open it with *"Almost done: run `/aios:today` to plan your first day; that's what finishes setup."* Never say "set up" before a day is planned.
+- `personalized` is the App's own gate (`about_me.md` written, plus a named primary or a remote of your own). Steps 1–2 produced it long before this point, so the App's buttons are already on. Nothing here changes it.
 
 ```
 That's you set up. From tomorrow the rhythm is just:
@@ -743,7 +791,8 @@ Two things still waiting whenever you want them, no rush:
     code editor, and a proper walk through the whole map.
     Say "show me the full tour" any time, today or next month.
   • More connectors — /aios:mcps-setup adds any of the others,
-    one at a time, same as we just did.
+    one at a time, same as we just did. To see what still
+    can't fully run, just ask "what can't run yet?"
 
 I'll check in with you in a week to see what's actually been useful.
 

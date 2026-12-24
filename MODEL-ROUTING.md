@@ -22,8 +22,8 @@ work, not by importance** — "important" is what tempts you to the top rung for
 | `spawn --tier` | Model | Use it for | Effort to start from |
 |---|---|---|---|
 | `frontier` | Claude Fable 5.2 | Your hardest problems: long-running agents in production, code migration, multi-step reasoning, and tasks needing creative thinking and full autonomy | `high` (`xhigh`/`max` for the hardest runs) |
-| `judgment` **(default)** | Claude Opus 5.5 | Reasoning-intensive work — legal, financial analysis, research, other complex domains — and production coding | `high` |
-| `scale` | Claude Sonnet 5.5 | General-purpose workloads at scale, across coding and knowledge work | `medium` |
+| `judgment` **(default)** | Claude Opus 5.6 | Reasoning-intensive work — legal, financial analysis, research, other complex domains — and production coding | `high` |
+| `scale` | Claude Sonnet 5.6 | General-purpose workloads at scale, across coding and knowledge work | `medium` |
 | `fast` | Claude Haiku 5.5 | High-frequency, latency-sensitive tasks; sub-agents inside an orchestration | `low` |
 
 **Effort is the second knob, and for current models it is the one to turn first.** Claude 5-generation models always reason before replying, so *"think carefully"* in a prompt only adds latency; to get more or less thinking, change effort: `claude --effort low|medium|high|xhigh|max` (checked against the installed binary, not assumed). The column above is where to start, not a rule. For a spawned worker, `spawn --effort <level>` (Windows: `-Effort`); for a subagent, the Agent tool's `effort` parameter; inside a session, `/effort`. Omitted, a worker runs at the binary's default.

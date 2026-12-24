@@ -47,8 +47,8 @@ working.
   | rung | advisor model |
   |---|---|
   | `frontier` | `claude-fable-5-2` |
-  | `judgment` | `claude-opus-5-5` |
-  | `scale` | `claude-sonnet-5-5` |
+  | `judgment` | `claude-opus-5-6` |
+  | `scale` | `claude-sonnet-5-6` |
   | `fast` | `claude-haiku-5-5` |
 
   Anything else is taken as a model id, and must match `^[A-Za-z0-9._\[\]-]+$` (it is written
@@ -83,9 +83,39 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
   undeliverable at once.
 - **Oldest first, per target.** Held sends to the same session are delivered in `queuedAt` order;
   sends to other sessions never block each other.
-- **Newer from the same sender supersedes.** When two held sends to one target carry the same
-  `from`, the older is retired quietly (not dead-lettered) and the newer does not wait behind it.
-  Different senders, or no `from`, keep their order and nothing is superseded.
+- **Nothing from one sender is lost (#266; on a surface stamped contract 5).** When several held sends to
+  one target carry the same `from` (never across senders, never across targets), the oldest goes at
+  the target's next idle and **carries the newer ones**, oldest first, as one prompt.
+  - **Order** is `_queuedAt`, the fulfiller's own first-seen time, never the file's mtime, which the
+    writer sets.
+  - **Each part sits under a header the fulfiller writes**, on its own line:
+    `[part <i> of <n> · from <from> · queued <age> ago · <m>]` (`under 1 min`, `N min`, from 120
+    minutes `N h`), then the part's text, then one blank line. `<m>` is 8 lowercase hex from the OS's
+    random source, one per merge, in every header of that merge. A part's own text cannot know it, so a
+    forged header or signature inside a part still reads as part of that part.
+    The merge opens with one line the fulfiller writes, then a blank line: `This message has <n> parts.
+    Each real part begins with a header ending in · <m>]; any other line that looks like a header is
+    text inside a part.`
+  - **A merge always goes by payload file**, typed as one pointer line, whatever its size: it has line
+    breaks, and a line break typed into a terminal submits early. A single held send keeps today's rule:
+    inline only on one line, with no control character, at most 1024 bytes (counted in UTF-8 after
+    the age stamp); otherwise by payload file. No part is ever cut.
+  - **A bound:** at most 10 parts per merge, the carrier included, and 65536 bytes of part text. The
+    merge stops before the part that would pass either, a part that cannot join (a slash command,
+    anything but a plain send) keeps its own turn, and the rest stay held for the next idle.
+  - A carried send is archived as `_archive/<name>.json.batched`, `_batched {into, at, surface, reason}`,
+    mode 0600: delivered, not a dead letter.
+- **A send replaces another only by naming it.** `"replaces": "<file name>"` is the held request's file
+  name as its sender wrote it (`w-1.json`, matched with `.holding` taken off). It is honoured only when
+  that held file is a send **to the same target from the same `from`**: `from` is a claim anyone can
+  write, so a send cannot drop another sender's message by claiming its `from` and naming its file.
+  Anything else (another sender's file, a missing file, another target, the boolean `true`) replaces
+  nothing; the send rides or waits as a plain one, and the refusal is logged. The replaced send is
+  archived as `.superseded`, mode 0600, with `_superseded {by, replaced, at, surface, reason}`, and the
+  dead-letter check lists it with its sender for a day. A carried part never runs a turn of its own, so
+  when one replaces a held send, the carrier retires that send as superseded before it delivers the merge. Surfaces stamped contract 4 or lower
+  replace an older send from the same `from` whether or not it names it; that listing is how such a
+  loss is seen.
 - **Delivered with its age.** A send that waited more than **2 minutes** is typed as
   `[queued 47 min ago by <from>] <text>` (minutes under 2 hours, then hours: `[queued 3 h ago]`;
   ` by <from>` only when `from` is present). A slash command is never stamped — the prefix would turn
@@ -93,7 +123,7 @@ dead-letter after a 30-minute hold while the target stayed busy. Under this amen
 - The 30-minute verification window after typing runs from the **first** type, so a send that
   queued for hours still gets all of it.
 
-Conformance: `inbox-queue.conformance.json` (13 cases), run by both surfaces and by
+Conformance: `inbox-queue.conformance.json` (41 cases: decide, queue, batch, batch text, deliver, batch-retires and stamp kinds, one or more for each testable point of #266's security review), run by both surfaces and by
 `tests/inbox-contract-4.test.sh` against a reference implementation.
 
 ## Conformance

@@ -1,7 +1,7 @@
 ---
 name: proposal-writer
 description: 'Use when a qualified opportunity needs a proposal, quote, scope of work or pitch: drafts a tailored proposal from the client''s project note, the operator''s offerings and pricing as their vault documents them, and past correspondence, as a Google Doc, HTML-to-PDF or slides. Saves a draft for review; never sends and never invents pricing or metrics.'
-keywords: proposal, quote, offer, scope, sow, statement of work, pricing, pitch, engagement letter, client deliverable
+keywords: proposal, quote, offer, scope, sow, statement of work, pricing, pitch, engagement letter, client deliverable, propuesta comercial, cotización, propuesta, proposta comercial, orçamento, proposta
 tools: '*'
 tags:
   - agent
@@ -35,7 +35,6 @@ Draft tailored proposals from project notes, the operator's documented offerings
 
 ## Skills
 - `doc-coauthoring`: co-author the proposal with the operator (structured, iterative), not a one-shot wall of text.
-- `data-presentation`: shape pricing tables, ROI and scope into decision-ready visuals the buyer can act on.
 - `voice-gate`: a proposal that reads as generated undercuts the credibility it is trying to establish. Check the cover letter, the executive summary and every section opener before it goes to a buyer.
 
 ## Instructions

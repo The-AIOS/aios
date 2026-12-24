@@ -58,7 +58,7 @@ audits
 Bash
 behavioural
 business.md
-cd ~/aios && ~/aios/hooks/vault/aios-commit -m "Session {date}: {brief description}" -- "vault/…" …
+~/aios/hooks/vault/aios-commit -C ~/aios -m "Session {date}: {brief description}" -- "vault/…" …
 class:
 claude
 claude --remote-control

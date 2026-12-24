@@ -75,9 +75,14 @@ then continues only work the user had explicitly approved.
 Dry-run: pass `--dry-run` to skip kills + respawns but still write markers.
 Useful for verifying the fix before the next real swap fires.
 """
+# launchd starts the watcher with the system PATH, so on a Mac this can run on /usr/bin/python3 (3.9),
+# where `dict | None` in a signature stops the file from loading.
+from __future__ import annotations
+
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -469,13 +474,20 @@ def session_id_from_pid(pid: int, info: dict) -> str:
     return os.path.basename(candidates[0][1]).replace(".jsonl", "")
 
 
+def _file_safe(name: str) -> str:
+    """A session can be renamed to anything, so every character of the name that is not in
+    [A-Za-z0-9_-] becomes "-" in a file name (#628): a "/" would point into a folder that
+    does not exist."""
+    return re.sub(r"[^A-Za-z0-9_-]", "-", name)
+
+
 def write_swap_marker(name: str, session_id: str, cwd: str) -> str:
     """Write a pre-swap snapshot to the private run dir so the resumed session can
     reconcile filesystem vs. transcript state. Always returns the marker
     path (even on partial failure — the file is cheap and helpful even if
     git fields are blank)."""
     ts = time.strftime("%Y%m%dT%H%M%S")
-    path = os.path.join(_run_dir(), f"swap-marker-{name}-{ts}.json")
+    path = os.path.join(_run_dir(), f"swap-marker-{_file_safe(name)}-{ts}.json")
     marker = {
         "kill_time": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
         "name": name,
@@ -591,10 +603,25 @@ def _write_prompt_to_tempfile(name: str, prompt: str) -> str:
     Mirrors the spawn-wrapper fix in ~/.zshrc (Apr 22) where `$task`
     always goes to ~/.aios/run/spawn-task-$name.md and only a fixed bootstrap
     prompt is interpolated. Same class of bug, same fix."""
-    path = os.path.join(_run_dir(), f"resume-prompt-{name}.md")
+    path = os.path.join(_run_dir(), f"resume-prompt-{_file_safe(name)}.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write(prompt + "\n")
     return path
+
+
+def _respawn_command(name: str, cwd: str, bootstrap: str, session_id: str) -> str:
+    """The shell line a respawned tab runs, each value quoted for the shell."""
+    return "cd {} && _claude_with_respawn {} {} {}".format(
+        shlex.quote(cwd), shlex.quote(name), shlex.quote(bootstrap), shlex.quote(session_id))
+
+
+def _osascript_args(lines: list, *argv: str) -> list:
+    """osascript running `lines` inside `on run argv`, with `argv` passed as arguments: the
+    values never become script text, so no quote or backslash in them can change it."""
+    cmd = ["osascript", "-e", "on run argv"]
+    for line in lines:
+        cmd += ["-e", line]
+    return cmd + ["-e", "end run", "--", *argv]
 
 
 def respawn_in_terminal(name: str, cwd: str, prompt: str, session_id: str) -> tuple[bool, str]:
@@ -607,14 +634,10 @@ def respawn_in_terminal(name: str, cwd: str, prompt: str, session_id: str) -> tu
     swap would open ANOTHER new tab — tab proliferation."""
     prompt_file = _write_prompt_to_tempfile(name, prompt)
     bootstrap = f"Read {prompt_file} and follow the instructions inside."
-    inner = (
-        f'cd "{cwd}" && '
-        f'_claude_with_respawn "{name}" "{bootstrap}" "{session_id}"'
-    )
-    outer = f'tell application "Terminal" to do script "{inner.replace(chr(34), chr(92) + chr(34))}"'
+    inner = _respawn_command(name, cwd, bootstrap, session_id)
     try:
         r = subprocess.run(
-            ["osascript", "-e", outer],
+            _osascript_args(['tell application "Terminal" to do script (item 1 of argv)'], inner),
             capture_output=True, text=True, timeout=10,
         )
         if r.returncode == 0:
@@ -640,13 +663,11 @@ def respawn_in_ide(ide_app: str, name: str, cwd: str, prompt: str, session_id: s
     the wrapper (plain `claude`, manual `--resume`, etc.)."""
     prompt_file = _write_prompt_to_tempfile(name, prompt)
     bootstrap = f"Read {prompt_file} and follow the instructions inside."
-    # The command typed into the new IDE terminal tab — bootstrap has no
-    # apostrophes / parens / special chars, so single-quote wrapping is safe.
-    inner = (
-        f"cd '{cwd}' && "
-        f"_claude_with_respawn '{name}' '{bootstrap}' '{session_id}'"
-    )
+    # The command typed into the new IDE terminal tab. The name and the command reach
+    # the script as arguments (items 1 and 2 of argv), never inside it.
+    inner = _respawn_command(name, cwd, bootstrap, session_id)
     script = f'''
+      on run argv
         tell application "{ide_app}" to activate
         delay 0.5
         tell application "System Events"
@@ -661,18 +682,19 @@ def respawn_in_ide(ide_app: str, name: str, cwd: str, prompt: str, session_id: s
             delay 0.5
             keystroke return
             delay 0.3
-            keystroke "{name}"
+            keystroke (item 1 of argv)
             keystroke return
             delay 1
-            keystroke "{inner}"
+            keystroke (item 2 of argv)
             delay 0.3
             keystroke return
           end tell
         end tell
+      end run
     '''
     try:
         r = subprocess.run(
-            ["osascript", "-e", script],
+            ["osascript", "-e", script, "--", name, inner],
             capture_output=True, text=True, timeout=15,
         )
         if r.returncode == 0:

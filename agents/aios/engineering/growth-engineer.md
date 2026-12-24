@@ -31,7 +31,6 @@ Take a product that has **already been built and shipped** and iterate on it to 
 ## Skills
 Lean on these registered skills as the work calls for them:
 - `team-archetypes` — confirm this is genuinely the **Grower** posture (product is *built + shipped*); if it's pre-PMF churn, the posture is Prototyper and the agent is `technical-cofounder` instead
-- `data-presentation` — turn funnel/cohort/retention data into a clear narrative + the metric that matters, not a dashboard dump
 - `writing-plans` — spec each growth experiment (hypothesis → metric → success criteria) before running it
 - `prompt-engineering-patterns` — when the growth lever is an LLM-powered product surface
 

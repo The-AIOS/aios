@@ -2,7 +2,9 @@ name: checks — the run summary says what to fix
 
 on:
   pull_request:
-    branches: [main]
+    # A shipment's PRs go into its release branch, then the release branch into main: both are
+    # checked. With [main] alone, a PR opened into release/<version> got no run at all.
+    branches: [main, 'release/**']
   push:
     branches: [main]
   workflow_dispatch:
@@ -1168,12 +1170,23 @@ jobs:
         # Uses a fake `security`, so it never touches a real Keychain.
         run: bash tests/claude-identity-isolated-capture.test.sh
 
+      - name: two accounts with one email are told apart by organization
+        # A fabricated HOME and a stand-in `security`: a pair keyed email#organizationUuid captures,
+        # switches and restores without one overwriting the other; unique emails are unchanged (#322).
+        run: bash tests/identity-same-email-orgs.test.sh
+
       - name: a rotation the live session never adopted is detected
         # The autopilot leans on Claude Code re-reading the credential store on
         # its next API request. That was measured, not promised — if an update
         # removed it the failure would be mute: swap succeeds, log says rotated,
         # session keeps burning the capped account. This is the only sensor.
         run: bash tests/adoption-detector.test.sh
+
+      - name: a session the client forked after an account change is reported once, with its old name
+        run: bash tests/branched-session.test.sh
+
+      - name: a session name reaches AppleScript as an argument, never as script text
+        run: bash tests/applescript-args.test.sh
 
       - name: every workflow expression names a real context
         # THE ONE CHECK THAT CANNOT SAVE ITSELF, kept here anyway for the case where the file is
@@ -1190,12 +1203,43 @@ jobs:
         # produces the downgrade on the same inputs.
         run: bash tests/update-local-ahead.test.sh
 
+      - name: the defense switch merges into Claude Code's settings and never claims a level not in force
+        # defenses.py under a scratch HOME: Standard, Raised, custom on a missing rule or a project
+        # override, the operator's own rules kept, a lost ledger, the update's lower/restore/recover, the
+        # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
+        run: bash tests/defenses.test.sh
+
+      - name: setup is complete at the first planned day, and the App's gate does not move
+        # setup-state.py against fixture vaults: personalized computed as the App does (about_me
+        # written, a named primary or an own remote), planned_day only for a /today note that names
+        # its sources, output limited to booleans and a date; plus a guard that the interview still
+        # writes the gate's evidence before the first /today. (#390)
+        run: bash tests/setup-state.test.sh
+
+      - name: /aios:update carries an edit across a file canonical moved, only when asked
+        # A move left the operator's change at a deleted path or in a backup, where no later
+        # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:
+        # nothing is written unasked, no conflict marker reaches the vault, an unattended run holds
+        # the pair in its own record, and a mutant without the stub check fails the copy case. (#362)
+        run: bash tests/update-moved-carry.test.sh
+
+      - name: an update applies only a release signed by a key the vault already trusts
+        # verify-release.py against fixture upstreams with throwaway SSH keys: a good signature,
+        # unsigned, another key, a release adding its own key, rotation, a renamed tag, a stored hash
+        # off the default branch, namespaces, valid-before, lightweight tags; plus two mutants. (#348)
+        run: bash tests/verify-release.test.sh
+
       - name: /aios:update fails closed when a measurement did not run
         # Hash helpers without shasum, the order-preserving .gitignore carry, the merge that refuses an unreadable canonical, a missing layer dir surfacing as drift — each old shape runs beside the new one.
         run: bash tests/update-measure-fail-closed.test.sh
       - name: /aios:update locks its clone, compares whole skill folders, anchors reconcile filters
         # Lock, filter chain and residue sweep are extracted from the spec and run; each old shape runs beside the new one.
         run: bash tests/update-clone-lock-skills-filters-sweep.test.sh
+      - name: /aios:update's reconcile lists a framework file missing from the vault, with the clone inside the vault
+        # #568: Step 6.5 runs as written with HOME set to a fixture, in bash and zsh; a vault-only file is still dropped.
+        run: |
+          command -v zsh >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+          bash tests/update-reconcile-clone-side.test.sh
       - name: commits and the secret scanner fail closed
         # The commit message is scanned, a missing scanner refuses, a NUL byte does not hide a token, and a --vault sweep that cannot read the repo refuses — each reproduced against the previous hooks when the base commit is available.
         run: bash tests/commit-scan-fail-closed.test.sh
@@ -1203,6 +1247,10 @@ jobs:
         # Tool results from email, chat, docs, web and Forum, and prompts the spawn inbox typed,
         # each get one line of context saying they are not the operator's words. Never blocks.
         run: bash tests/provenance.test.sh
+
+      - name: notes saved from outside content keep their label
+        # Scratch root and marker folder: stamp, merge and stickiness, the read-back label, the floor mark and the observed/ gate (#350).
+        run: bash tests/provenance-persists.test.sh
       - name: /close-session asks before it writes the block, and says None for empty fields
         # Questions gathered before the committed block, step 8 verify-only, the --auto exception covering every observed write, one rule for empty fields — with mutated copies proving each check can fail.
         run: bash tests/close-session-order-and-fields.test.sh
@@ -1741,6 +1789,12 @@ jobs:
         # stopped the run (#316). Step 2 also runs here against a read-only clone.
         run: bash tests/update-sandbox-writes.test.sh
 
+      - name: /aios:update runs each computer's own steps, from a record kept on that computer
+        # On a vault shared by two computers, the one that ran the update committed hash= and the
+        # other read "current", so its settings, wrappers and plugin cache stayed a release behind
+        # (#587). Step 2.1's block runs here against a fixture: no record, at HEAD, lagging, unresolvable.
+        run: bash tests/update-machine-record.test.sh
+
       - name: no find is rooted at a bare ~/aios, which may be a symlink
         # find lists only the link itself, so a search there finds nothing and says nothing (#319).
         run: bash tests/find-symlink-root.test.sh
@@ -1761,6 +1815,9 @@ jobs:
 
       - name: a session's open threads are triaged by close-day, never carried by default (#337)
         run: bash tests/session-threads-not-carries.test.sh
+
+      - name: a deferred item stays silent until its date, then comes back once (#341)
+        run: bash tests/quiet-until.test.sh
 
       - name: the cookie import keeps only each site's own domains, owner-only
         run: bash tests/cookie-import-domain.test.sh
@@ -1866,6 +1923,11 @@ jobs:
         # the faster one's block. The control replays that pattern and requires it to lose
         # blocks; the main case races six creators and requires all six blocks to land.
         run: bash tests/note-append-create-if-missing.test.sh
+
+      - name: connector readiness lists what can't fully run, from each command's declared connectors
+        # A fake `claude` on PATH and HOME inside the test's temp folder: only Connected counts, a
+        # missing required connector reads "can't run yet", ~/.claude.json is never written (#312).
+        run: bash tests/connector-readiness.test.sh
 
       - name: note-append --before reads a block path that contains backslashes
         # The block path used to reach awk through -v, which escape-processes it, so a
@@ -2074,6 +2136,16 @@ jobs:
         # A sandboxed session cannot write ~/.cache/uv, so a bare uv run dies before running and prints nothing — indistinguishable from a check that passed.
         run: bash tests/commands-uv-cache-dir.test.sh
 
+      - name: the financial-modeling skill's own tests build every example model
+        # skills/aios/financial-modeling/tests/test_models.py builds the example models and checks the
+        # statements, the text cells and the Google Sheets lock script. Nothing ran it, so a change to
+        # build_model.py could break a model with every check green (#543). openpyxl is pinned as the
+        # skill pins it; the cache is the runner's, as a session's is its vault's .aios-run/.
+        working-directory: skills/aios/financial-modeling
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv run --with openpyxl==3.1.5 python tests/test_models.py
+
       - name: context hooks never match on a per-vault filename
         # A filename in a comment is an example; a filename in code is a matcher, and
         # matchers go stale -- both context folders vary per vault. This linter tokenizes
@@ -2135,11 +2207,29 @@ jobs:
         # local/export (which hide the failure); its own test proves it refuses each form. (#509)
         run: python3 tests/lint-mktemp-guard.py && bash tests/lint-mktemp-guard.test.sh
 
+      - name: every rm target in a command spec that starts with a variable is guarded
+        # Claude Code refuses an rm whose target starts with a variable ("$V/$f" is "/..." when
+        # V is empty), and that refusal needs a person, so an unattended update skipped the step.
+        # ${V:?} stops the shell on an empty value and is accepted. Its own test proves the
+        # lint refuses each form. (#602)
+        run: python3 tests/lint-rm-variable-target.py && bash tests/lint-rm-variable-target.test.sh
+
+      - name: every hook run by its name has its exec bit and a shebang
+        # hooks/git/* and the extensionless hooks are run by name; a script added from Windows
+        # lands as 100644 and does nothing on Linux or macOS. Library scripts run through an
+        # interpreter stay 100644 on purpose. Its own test proves each form. (#362)
+        run: python3 tests/lint-exec-bits.py && bash tests/lint-exec-bits.test.sh
+
       - name: every text-mode file read/write in hooks/ names its encoding
         # Without encoding=, Python uses the locale: UTF-8 here on ubuntu, cp1252 on a stock
         # Windows install -- so this class cannot show up in CI except through a lint.
         # It also reads the Python a hooks/ document shows (```python blocks, python3 - <<'PY' heredocs). (#512)
         run: python3 tests/lint-text-encoding.py
+
+      - name: files a session loads name a capability by its inbox contract, never by an App or Glass version
+        # CLAUDE.md, skills/ and plugins/aios/commands/. A session can read the contract its surface stamps,
+        # never the App's version; versions belong in the CHANGELOG's pairs: line. (#579)
+        run: python3 tests/lint-surface-versions.py --self-test && python3 tests/lint-surface-versions.py
 
       - name: hooks/.gitattributes alone gives every hook script an LF checkout (it ships to vaults)
         run: bash tests/hooks-gitattributes.test.sh
@@ -2156,11 +2246,25 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: a folder-only install keeps AIOS out of the global settings, and SECURITY.md lists every wired hook
+        # Scratch HOME and root: --scope project moves the AIOS hooks into the folder's own settings and skills, keeps the operator's own entries; a hook the table does not list fails (#358).
+        run: bash tests/install-scope.test.sh
+
+      - name: secret-shaped values in tool output are replaced before the session sees them
+        # Fake values built at run time: connector, Read and Bash shapes keep their keys; every secret-scan.sh pattern is redacted; never breaks a tool call (#356).
+        run: bash tests/redact-output.test.sh
+
       - name: SETUP's sparse-checkout leaves tests/ out of an operator clone, reversibly
         run: bash tests/operator-clone-slim.test.sh
 
       - name: inbox contract 4 — fixture parses; advisor rungs agree across spec, fixture and both wrappers
         run: bash tests/inbox-contract-4.test.sh
+
+      - name: inbox contract 5 (the open verb) — every fixture case passes a reference of the spec's checks
+        # Any session can ask a surface to open a file, so the decision is written once as thirteen
+        # ordered checks (inbox-contract-5.md) and once as a fixture both surfaces run. This holds
+        # the two together, and a control proves the reference can fail.
+        run: bash tests/inbox-contract-5.test.sh
 
       - name: every .ps1 is ASCII or carries a BOM (Windows PowerShell 5.1 reads BOM-less files as ANSI)
         run: bash tests/ps1-encoding.test.sh
