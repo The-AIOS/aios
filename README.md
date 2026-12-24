@@ -220,7 +220,7 @@ If the [30-second version at the top](#get-started-the-30-second-version) was en
 
 - **The AIOS App** — a desktop app for macOS, Windows and Linux. Four steps, each verified, nothing to type. If you would rather not open a terminal, start here: [releases](https://github.com/The-AIOS/aios-app/releases).
 - **A terminal** — if you already live in one, or you want to watch every command. The rest of this section is that path.
-- **The Claude app** — open its **Code** tab, start a **Local** session, and paste the sentence below. We keep the folder it starts with; setup makes `~/aios` itself. It needs a paid Claude plan. The app runs on macOS, Windows and Linux (beta, Ubuntu and Debian); so far we have seen this setup go through on a Mac.
+- **The Claude app** — open its **Code** tab, start a **Local** session, and paste the sentence below. If it already shows a folder, keep it; setup makes `~/aios` itself. It needs a paid Claude plan. The app runs on macOS, Windows and Linux (beta, Ubuntu and Debian); so far we have seen this setup go through on a Mac.
 
 Whichever you pick, you land in the same conversation and the same vault; the AIOS App simply runs Stage 1's commands for you, in a terminal you can watch.
 
