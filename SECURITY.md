@@ -51,7 +51,8 @@ For the rest, isolate the whole agent: [`FORTRESS.md`](./FORTRESS.md) rungs 3 to
 - **Your vault's history goes to the git host you chose** (a private repository you own, which is still a copy on that host's servers).
 - **Web searches and page fetches** go to the search and web services a session calls. **Optional other models** (the text bridge in `hooks/pipeline/openrouter.py`) receive only the text sent to them, and only if you set them up.
 - **Any tool that can send can be told to send.** A session that can email, post or run `curl` can carry what it read anywhere, if something it read instructs it to. See prompt injection, below.
-- **What stays with you:** AIOS has no server of its own and sends no telemetry, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
+- **The weekly count, if you turn it on.** The AIOS App, from version 0.21.0, can send one ping a week that says an install ran. It is off until you turn it on, and you can change it anytime in the App's Settings. The [privacy policy](https://www.the-aios.com/privacy) lists what it sends. The framework on its own has no count.
+- **What stays with you:** the framework has no server of its own and no telemetry, and it never sends your credentials anywhere by design. Tokens sit on your disk, readable by whatever runs as you.
 
 To remove AIOS completely, see [§ Uninstall](#uninstall). To check whether your terminal commands run sandboxed, run `/sandbox` in Claude Code.
 
@@ -245,7 +246,7 @@ Two of the original six were invisible to that lint until this section was first
 These are the controls you inherit without configuring anything — worth knowing, because most of them are invisible when they work.
 
 - **Secret-shaped values in tool output are replaced before a session sees them** (`hooks/security/redact-output.py`, #356): a key or token a session reads by accident, in a file or a command's output, reaches neither the model nor the transcript; the session sees `[REDACTED: looks like …]`. It is a heuristic, not a boundary: it knows the shapes in the commit scanner's pattern list, and a secret in any other shape, or one a tool splits or encodes, passes.
-- **AIOS never sends your credentials anywhere.** It has no backend of its own and no telemetry of your vault. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
+- **AIOS never sends your credentials anywhere.** The framework has no server of its own and no telemetry. A session that reads a token file does send it to Anthropic as model input, like anything else it reads; § [What leaves your machine](#what-leaves-your-machine) lists every channel.
 - **Live session cookies are gitignored** (`.gitignore:41`) — they cannot be committed by accident, which is the realistic way such a file leaks.
 - **Credential-leak checks run in CI** on every change, plus a personalization guard that fails the build if operator-specific content reaches canonical.
 - **Vendored MCPs record their upstream** in a `.upstream-sync` file (repo, commit, date), so what was taken and when is auditable.
