@@ -86,7 +86,7 @@
 
 **The image tool checks pictures before it calls Google** (#658). A reference image must really be a PNG, JPEG or WebP, up to 20 MB. A new picture is saved only under a picture's name, and can replace another picture, never a file of another kind or a link.
 
-**If you turned on `follow=signed`,** `/aios:update` applies a release only when its tag carries exactly one signature, and that signature is SSH, the kind AIOS releases use (#656). Otherwise it applies nothing and says so.
+**If you turned on `follow=signed`,** `/aios:update` applies a release only when its tag carries exactly one signature, and that signature is SSH (#656). Otherwise it applies nothing and says so. No AIOS release is signed yet, so for now this setting applies nothing.
 
 **`SECURITY.md` says more about what leaves your machine** (#633): the App's optional weekly count, where updates and packages come from, and the sites some pages load fonts or scripts from.
 
