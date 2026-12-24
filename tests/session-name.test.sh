@@ -174,6 +174,34 @@ True True") ok "a session name with / spaces and quotes gets its prompt file and
   esac
 fi
 
+# The watcher runs these files with whatever Python claude-identity.sh found, which under launchd can be
+# the system's 3.9. There an `X | None` annotation stops the file from loading, unless annotations are
+# not evaluated. Read from the source, so it is checked on every Python; loaded too where one older than
+# 3.10 is installed (a Mac's /usr/bin/python3).
+if [ -n "$PYR" ]; then
+  got=$("$PYR" - hooks/claude-identity/*.py <<'PY' 2>&1 | tr -d '\r'
+import ast, sys
+print(len(sys.argv) - 1 > 5)
+for f in sys.argv[1:]:
+    t = ast.parse(open(f, encoding="utf-8").read())
+    if any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and any(a.name == "annotations" for a in n.names) for n in t.body):
+        continue
+    for n in ast.walk(t):
+        for a in (getattr(n, "annotation", None), getattr(n, "returns", None)):
+            if a is not None and any(isinstance(x, ast.BinOp) and isinstance(x.op, ast.BitOr) for x in ast.walk(a)):
+                print(f"{f}:{a.lineno}")
+PY
+)
+  [ "$got" = True ] && ok "no watcher file needs Python 3.10 to load" || no "a watcher file will not load on Python 3.9" "$got"
+fi
+if [ -x /usr/bin/python3 ] && /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info >= (3, 10))' 2>/dev/null; then
+  mkdir -p "$T/old-python/sessions"
+  got=$(CLAUDE_CONFIG_DIR="$T/old-python" AIOS_RUN_DIR="$T/old-python/run" /usr/bin/python3 -B -c '
+import importlib.util
+s = importlib.util.spec_from_file_location("r", "hooks/claude-identity/_resume.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print("loaded")' 2>&1 | tail -1)
+  [ "$got" = loaded ] && ok "_resume.py loads on the system's older Python" || no "_resume.py does not load on the system's older Python" "$got"
+fi
+
 # The reader is found through a symlink too (abspath would look beside the link and the resume
 # would silently go back to launch names).
 if [ -n "$PYR" ] && ln -s "$PWD/hooks/claude-identity/_resume.py" "$T/linked_resume.py" 2>/dev/null; then
