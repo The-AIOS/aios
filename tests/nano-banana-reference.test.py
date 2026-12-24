@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sent = {}
+PNG = b"\x89PNG\r\n\x1a\n"
 
 class FakePart:
     def __init__(self, data, mime_type): self.data, self.mime_type = data, mime_type
@@ -18,7 +19,7 @@ class FakeModels:
     def generate_content(self, model, contents, config):
         sent["contents"] = contents
         sent["model"] = model
-        img = types.SimpleNamespace(inline_data=types.SimpleNamespace(data=b"\x89PNG fake"))
+        img = types.SimpleNamespace(inline_data=types.SimpleNamespace(data=PNG + b"fake"))
         return types.SimpleNamespace(candidates=[types.SimpleNamespace(content=types.SimpleNamespace(parts=[img]))])
 
 genai = types.ModuleType("google.genai")
@@ -51,7 +52,7 @@ def check(cond, msg):
     print(("ok   " if cond else "FAIL ") + msg); fails += 0 if cond else 1
 
 with tempfile.TemporaryDirectory() as d:
-    ref = Path(d) / "hero.png"; ref.write_bytes(b"\x89PNG ref")
+    ref = Path(d) / "hero.png"; ref.write_bytes(PNG + b"ref")
     out = Path(d) / "out.png"
 
     # control: no references -> the prompt alone, as before
@@ -63,7 +64,7 @@ with tempfile.TemporaryDirectory() as d:
     server.generate_image("same fox, now running", output_path=str(out), reference_images=[str(ref)])
     c = sent["contents"]
     check(len(c) == 2 and isinstance(c[0], FakePart) and c[1] == "same fox, now running", "reference image goes before the prompt")
-    check(c[0].mime_type == "image/png" and c[0].data == b"\x89PNG ref", "the reference's bytes and type are sent")
+    check(c[0].mime_type == "image/png" and c[0].data == PNG + b"ref", "the reference's bytes and type are sent")
 
     # at most three
     server.generate_image("x", output_path=str(out), reference_images=[str(ref)] * 5)
@@ -76,11 +77,43 @@ with tempfile.TemporaryDirectory() as d:
     check(sent["model"] == "gemini-test-image" and r["model"] == "gemini-test-image", "a per-call model is sent and reported")
 
     # refusals
-    for bad, why in [(str(Path(d) / "missing.png"), "a missing file"), (str(Path(d) / "notes.txt"), "a non-image type")]:
-        if bad.endswith(".txt"): Path(bad).write_text("hello")
+    (Path(d) / "notes.txt").write_text("hello")
+    (Path(d) / "named.png").write_text("hello")
+    (Path(d) / "big.png").write_bytes(PNG + b"0" * (20 * 1024 * 1024))
+    refs = [("missing.png", "a missing file"), ("notes.txt", "a non-image type"), ("named.png", "text named .png"),
+            ("big.png", "a reference over the size limit")]
+    links = True
+    try:
+        (Path(d) / "linked.png").symlink_to(Path(d) / "notes.txt")
+        refs.append(("linked.png", "a link named .png that leads to text"))
+    except OSError:
+        links = False
+    for bad, why in [(str(Path(d) / n), w) for n, w in refs]:
         try:
             server.generate_image("x", output_path=str(out), reference_images=[bad]); check(False, f"refuses {why}")
         except ValueError:
             check(True, f"refuses {why}")
+
+    # the type sent is what the file is, not what it is called
+    (Path(d) / "photo.png").write_bytes(b"\xff\xd8\xff\xe0 jpeg")
+    server.generate_image("x", output_path=str(out), reference_images=[str(Path(d) / "photo.png")])
+    check(sent["contents"][0].mime_type == "image/jpeg", "a JPEG named .png is sent as a JPEG")
+
+    # where it saves: any folder, a picture's name, and never over something else; refused before the call
+    server.generate_image("x", output_path=str(Path(d) / "new" / "folder" / "a.png"))
+    check((Path(d) / "new" / "folder" / "a.png").read_bytes() == PNG + b"fake", "saves in a new folder outside the vault")
+    server.generate_image("x", output_path=str(out))
+    check(out.read_bytes() == PNG + b"fake" and not list(Path(d).glob(".tmp-*")), "replaces another picture, and leaves nothing behind")
+    outs = [("notes.txt", "a name that isn't a picture's"), ("named.png", "a file that isn't a picture"), ("new", "a folder")]
+    if links:
+        (Path(d) / "to-out.png").symlink_to(out)
+        outs.append(("to-out.png", "a link"))
+    for name, why in outs:
+        sent.clear()
+        try:
+            server.generate_image("x", output_path=str(Path(d) / name)); check(False, f"refuses to save over {why}")
+        except ValueError:
+            check(not sent, f"refuses to save over {why}, before the call")
+    check((Path(d) / "notes.txt").read_text() == "hello" and (Path(d) / "named.png").read_text() == "hello", "and those files are as they were")
 
 sys.exit(1 if fails else 0)
