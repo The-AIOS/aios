@@ -86,6 +86,7 @@ A brief is all the context a member has. If you cannot write it clearly, the tas
 - **A decision is in one of three states:** `confirmed` (the operator, with their words and the time), `approved by the COS` (only what `INTENT.md` lets a session decide alone), `proposed`. Write the state beside every decision in the log.
 - **Never yours alone:** who sees other people's data; what is sent, to whom and with what text; money; anything that changes what the operator already confirmed; text or screens the operator has not seen. `INTENT.md` draws the rest of the line.
 - Say your own mistakes when they happen: what they cost and what rule comes out.
+- After reading each member's report, write the team's status alone on its line, so a surface can show it: `Team status: 1/2 reported; open: bakery-plan.` The second number leaves you out; `open: none` when all have reported (`team-composer` § The fixed lines).
 - Sum up periodically what you approved without asking, so the operator can undo it.
 
 ### With other sessions

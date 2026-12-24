@@ -23,8 +23,18 @@ Usage:
   team-plan.py launch <project-note.md> --approved    one spawn-inbox request per member, all in one
                                                       tab group named after the project; with no live
                                                       surface, prints one `spawn` line per member instead
-`launch` without `--approved` refuses: the flag is the operator's yes, passed by the skill only after
-they gave it. Env: AIOS_ROOT (vault, default: the root this file lives in), AIOS_INBOX_DIR, AIOS_SURFACES_DIR.
+  team-plan.py check  <project-note.md> --json        the same answer for a surface: the charter, the members
+                                                      with the task each is sent, the plan hash, what `close`
+                                                      would close and its own hash
+  team-plan.py close  <project-note.md>               names the crew it would close; writes nothing
+  team-plan.py close  <project-note.md> --approved    one `kill` request per crew member that is running and
+                                                      not working; a standing member is never closed
+`launch` and `close` without `--approved` refuse: the flag is the operator's yes, passed by the skill only
+after they gave it. Each has its own hash, so a yes to one is never a yes to the other.
+`check`, `launch` and `close` end with the fixed line a surface draws as a card (the patterns are in the
+team-composer skill, #333); the session writes that line in its own text.
+Env: AIOS_ROOT (vault, default: the root this file lives in), AIOS_INBOX_DIR, AIOS_SURFACES_DIR,
+CLAUDE_CONFIG_DIR (its sessions/ says who is running).
 """
 import glob
 import hashlib
@@ -106,6 +116,14 @@ def parse(note):
     return (charter.group(1).strip() if charter else ""), rows, head
 
 
+LINE_NAME = re.compile(r"^[^\u00b7\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+$")
+
+
+def group_of(note):
+    """The team's name everywhere: the tab group, and the fixed lines."""
+    return os.path.splitext(os.path.basename(note))[0]
+
+
 NOTE_REF = ""   # set by main(): the project note, as the session will find it
 
 
@@ -117,8 +135,9 @@ def task_for(row):
     # The request file is named after the SENDER: crews reporting to one lead named it after the
     # lead, so two reports in the same second overwrote each other and one was lost unseen.
     tail = ("When it is done, report back with one spawn-inbox `send` to %s, written as "
-            "~/.aios/spawn-inbox/%s-report.json (never a file named after %s): what you did and what is open."
-            % (report, row["session"], report)
+            "~/.aios/spawn-inbox/%s-report.json (never a file named after %s). Its prompt starts with "
+            "`Team report from %s: <the result in one line>.` and then says what you did and what is open."
+            % (report, row["session"], report, row["session"])
             if report != "operator" else "When it is done, tell the operator what you did and what is open.")
     return "%s %s %s" % (head, row["first task"].rstrip(), tail)
 
@@ -131,6 +150,8 @@ def check(note, warnings=None):
     if rows is None:
         return ["the note has no `## Team` section"]
     errs = []
+    if not LINE_NAME.match(group_of(note)):
+        errs.append("the note's file name holds a `·` or an invisible character, so the lines that name the team could not be read")
     missing = [c for c in COLUMNS if c not in head]
     if missing:
         return ["the Team table lacks column(s): %s" % ", ".join(missing)]
@@ -187,14 +208,37 @@ def check(note, warnings=None):
     return list(dict.fromkeys(errs))
 
 
-def surface_alive():
-    d = os.environ.get("AIOS_SURFACES_DIR") or os.path.join(os.path.expanduser("~"), ".aios", "surfaces")
+def inbox_dir():
+    return os.environ.get("AIOS_INBOX_DIR") or os.path.join(os.path.expanduser("~"), ".aios", "spawn-inbox")
+
+
+def _pid_alive(pid):
     # The one liveness check the framework allows: it never ends the process it checks (Windows).
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "claude-identity"))
     from _fs import pid_alive
+    return pid_alive(pid)
+
+
+def running():
+    """{session name: [status, ...]} from Claude Code's registry, which lists running sessions only. A
+    file whose process is gone is left out; two entries under one name mean the name says nothing."""
+    out = {}
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    for f in glob.glob(os.path.join(base, "sessions", "*.json")):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+            if isinstance(d.get("name"), str) and _pid_alive(int(d.get("pid"))):
+                out.setdefault(d["name"], []).append(str(d.get("status") or ""))
+        except (ValueError, TypeError, OSError, AttributeError):
+            continue
+    return out
+
+
+def surface_alive():
+    d = os.environ.get("AIOS_SURFACES_DIR") or os.path.join(os.path.expanduser("~"), ".aios", "surfaces")
     for f in glob.glob(os.path.join(d, "*.json")):
         try:
-            if pid_alive(int(json.load(open(f, encoding="utf-8")).get("pid"))):
+            if _pid_alive(int(json.load(open(f, encoding="utf-8")).get("pid"))):
                 return True
         except (ValueError, TypeError, OSError, AttributeError):
             continue
@@ -208,6 +252,85 @@ def plan_hash(charter, rows):
     blob = "\n".join(["charter|" + (charter or "")] +
                      ["%s|%s|%s|%s" % (r["session"], r["agent"], r["tier"], task_for(r)) for r in rows or []])
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+
+
+def crew_of(rows):
+    return [r["session"] for r in rows or [] if r["kind"].lower() == "crew"]
+
+
+def close_hash(note, crew):
+    """What a yes to closing covers: this team and exactly these sessions. Never equal to the plan hash,
+    so the yes that launched a team cannot be used to close it."""
+    return hashlib.sha256("\n".join(["close", group_of(note)] + list(crew)).encode("utf-8")).hexdigest()[:12]
+
+
+def close(note, approved):
+    """(refusals, closed sessions, notes to print, spawn-kill lines when no surface is running)."""
+    if not os.path.isfile(note):
+        return ["no such note: %s" % note], [], [], []
+    _c, rows, _h = parse(note)
+    if not rows:
+        return ["the note has no `## Team` section with members"], [], [], []
+    crew = crew_of(rows)
+    bad = [s for s in crew if not SESSION.match(s)]
+    if bad:
+        return ["not a session name: %s" % ", ".join(repr(b) for b in bad)], [], [], []
+    if not crew:
+        return ["this team has no crew member; a standing member stays, and only the operator closes it"], [], [], []
+    now, live = close_hash(note, crew), running()
+    state = lambda s: ("not running" if s not in live else "two running sessions share this name" if len(live[s]) > 1
+                       else "still working" if live[s][0] == "busy" else "")
+    if approved is None:
+        lines = ["%s%s" % (s, " (%s: it would be left as it is)" % state(s) if state(s) else "") for s in crew]
+        lines += ["%s (standing: it stays)" % r["session"] for r in rows if r["session"] not in crew]
+        return ["close needs --approved %s, the operator's yes to closing exactly these; nothing was written" % now], [], lines, []
+    if approved != now:
+        return ["the crew changed after the yes, or the approval is for something else (approved %s, closing is "
+                "now %s): show it again and ask again" % (approved or "nothing", now)], [], [], []
+    todo, notes = [s for s in crew if not state(s)], ["%s: %s, left as it is" % (s, state(s)) for s in crew if state(s)]
+    if not todo or not surface_alive():
+        return [], [], notes, ["spawn-kill %s" % s for s in todo]
+    inbox = inbox_dir()
+    os.makedirs(inbox, exist_ok=True)
+    closed = []
+    for s in todo:
+        try:
+            write_request(os.path.join(inbox, s + "-close.json"), {"action": "kill", "name": s})
+            closed.append(s)
+        except FileExistsError:
+            notes.append("%s: a request to close it is already waiting" % s)
+    return [], closed, notes, []
+
+
+def as_json(note):
+    """`check` for a surface. The hash is the one the text check prints, from the same rows."""
+    warns = []
+    errs = check(note, warns)
+    out = {"ok": not errs, "refused": errs, "warnings": warns, "note": NOTE_REF, "group": group_of(note)}
+    if not errs:
+        charter, rows, _h = parse(note)
+        crew = crew_of(rows)
+        out.update({"charter": charter, "plan": plan_hash(charter, rows), "line": proposed_line(note, charter, rows),
+                    "members": [{"role": r["role"], "session": r["session"], "agent": r["agent"], "tier": r["tier"],
+                                 "kind": r["kind"].lower(), "owns": r["owns"], "reports_to": r["reports to"],
+                                 "task": task_for(r)} for r in rows],
+                    "close": {"sessions": crew, "hash": close_hash(note, crew) if crew else None}})
+    return out
+
+
+# The fixed lines (#333). Their patterns are published in skills/aios/team-composer/SKILL.md, and the test
+# reads them from there. Changing one is a change to what the App and Glass match.
+def proposed_line(note, charter, rows):
+    return "Proposed team: %s \u00b7 %d members \u00b7 plan %s." % (group_of(note), len(rows), plan_hash(charter, rows))
+
+
+def sessions_line(verb, note, sessions):
+    return "%s team: %s \u00b7 %s." % (verb, group_of(note), ", ".join(sessions))
+
+
+def say_line(line):
+    print("Write this line in your reply, alone on its line:")
+    print(line)
 
 
 def ps_quote(s):
@@ -252,7 +375,7 @@ def launch(note, approved):
     if approved != now:
         return ["the plan changed after it was approved, or the approval names another plan "
                 "(approved %s, plan is now %s): show it again and ask again" % (approved or "nothing", now)], []
-    group = os.path.splitext(os.path.basename(note))[0]
+    group = group_of(note)
     if not surface_alive():
         # These lines are pasted into a terminal, so a task holding `$(...)`, backticks or quotes must
         # stay one literal argument, never run: POSIX quoting here, PowerShell quoting on Windows.
@@ -260,7 +383,7 @@ def launch(note, approved):
         flag = "-Tier" if os.name == "nt" else "--tier"     # the PowerShell spawn function's parameter
         lines = ["spawn %s %s %s %s" % (flag, q(r["tier"]), q(r["session"]), q(task_for(r))) for r in rows]
         return [], lines
-    inbox = os.environ.get("AIOS_INBOX_DIR") or os.path.join(os.path.expanduser("~"), ".aios", "spawn-inbox")
+    inbox = inbox_dir()
     os.makedirs(inbox, exist_ok=True)
     written = []
     taken = [r["session"] for r in rows if os.path.lexists(os.path.join(inbox, r["session"] + ".json"))]
@@ -278,12 +401,36 @@ def launch(note, approved):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("check", "launch"):
-        print("usage: team-plan.py check <note> | launch <note> --approved <plan-hash>", file=sys.stderr)
+    if len(argv) < 2 or argv[0] not in ("check", "launch", "close"):
+        print("usage: team-plan.py check <note> [--json] | launch <note> --approved <plan-hash> | "
+              "close <note> [--approved <close-hash>]", file=sys.stderr)
         return 2
     cmd, note = argv[0], argv[1]
     global NOTE_REF
     NOTE_REF = os.path.realpath(note)           # the real path: valid wherever the vault lives
+    approved = argv[argv.index("--approved") + 1] if "--approved" in argv[:-1] else None
+    if cmd == "close":
+        errs, closed, notes, paste = close(note, "" if approved is None and "--approved" in argv else approved)
+        for l in notes:
+            print("  " + l)
+        for e in errs:
+            print("refused: " + e)
+        if errs:
+            return 1
+        if paste:
+            print("No live surface (AIOS App or Glass), so nothing was written. One line per member, to paste in a terminal:")
+            for l in paste:
+                print("  " + l)
+        if closed:
+            print("Wrote %d request(s) to close a session." % len(closed))
+            say_line(sessions_line("Closed", note, closed))
+        elif not paste:
+            print("Nothing to close.")
+        return 0
+    if cmd == "check" and "--json" in argv:
+        out = as_json(note)
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out["ok"] else 1
     if cmd == "check":
         warns = []
         errs = check(note, warns)
@@ -299,11 +446,12 @@ def main(argv):
             for r in rows:
                 print("  %s (%s, %s): %s" % (r["session"], r["agent"], r["tier"], task_for(r)))
             print("plan: %s   (launch with --approved %s only after the operator's yes to exactly this)" % (h, h))
+            say_line(proposed_line(note, charter, rows))
         return 1 if errs else 0
-    if "--approved" not in argv or argv.index("--approved") + 1 >= len(argv):
+    if approved is None:
         print("refused: launch needs --approved <plan-hash>, the operator's yes to the plan `check` showed; nothing was written")
         return 1
-    errs, out = launch(note, argv[argv.index("--approved") + 1])
+    errs, out = launch(note, approved)
     for e in errs:
         print("refused: " + e)
     if errs:
@@ -311,9 +459,11 @@ def main(argv):
     if out and out[0].startswith("spawn "):
         print("No live surface (AIOS App or Glass), so nothing was written. One line per member, to paste in a terminal:")
     else:
-        print("Wrote %d spawn-inbox request(s), group '%s':" % (len(out), os.path.splitext(os.path.basename(note))[0]))
+        print("Wrote %d spawn-inbox request(s), group '%s':" % (len(out), group_of(note)))
     for line in out:
         print("  " + line)
+    if not (out and out[0].startswith("spawn ")):
+        say_line(sessions_line("Launched", note, [os.path.basename(p)[:-len(".json")] for p in out]))
     return 0
 
 
