@@ -150,6 +150,35 @@ step bash >/dev/null; got=$(cat "$V/.aios-run/update-self-running")
 ! has "$got" plugins/aios/commands/update.md && ok "the same with CRLF line endings (a Windows checkout)" || no "CRLF read as a different update.md: '$got'"
 cp "$T/u.vault" "$V/plugins/aios/commands/update.md"
 mv "$T/sr.away" "$V/hooks/install/self-running.py"
+# Windows (#644): Python's text stdout ends every line with CRLF there. The script itself must write LF…
+cat > "$T/win.py" <<'PY'
+import runpy, sys
+# Windows only while the script sets its streams up: the rest of it would call schtasks.
+real, setup = sys.platform, sys.stderr.reconfigure
+def done(**k): sys.platform = real; setup(**k)
+sys.stderr.reconfigure = done
+sys.platform = "win32"; sys.stdout.reconfigure(newline="\r\n"); sys.argv = sys.argv[1:]
+if sys.argv[0] == "-c": sys.platform = real; exec(sys.argv[1], {"__name__": "__main__"}); sys.exit()
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+cr(){ LC_ALL=C grep -c $'\r' "$1"; }
+HOME="$T/home" python3 "$T/win.py" "$H" classify --vault "$V" --changed "$V/.aios-run/update-files" > "$T/win.out"
+[ -s "$T/win.out" ] && [ "$(cr "$T/win.out")" = 0 ] && ok "on Windows the list has no carriage return" || no "the list has $(cr "$T/win.out") line(s) ending in CRLF, of $(grep -c . "$T/win.out")"
+sed 's/, newline="\\n")/)/' "$H" > "$T/old-sr.py"
+HOME="$T/home" python3 "$T/win.py" "$T/old-sr.py" classify --vault "$V" --changed "$V/.aios-run/update-files" > "$T/win.old"
+[ "$(cr "$T/win.old")" -gt 0 ] && ok "control: the script as it was before does write them here" || no "control: this harness never writes CRLF, so the case above proves nothing"
+# …and the block must hold with an older script installed, whose list still has them.
+mkdir -p "$T/winbin"; REALPY=$(command -v python3)
+printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$REALPY" "$T/win.py" > "$T/winbin/python3"; chmod +x "$T/winbin/python3"
+cp "$T/old-sr.py" "$V/hooks/install/self-running.py"
+cp "$U/plugins/aios/commands/update.md" "$V/plugins/aios/commands/update.md"   # already applied by this run
+for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  out=$(PATH="$T/winbin:$PATH" step $sh); SRF="$V/.aios-run/update-self-running"
+  [ "$(cr "$SRF")" = 0 ] && grep -xF hooks/context/_prov_lib.py "$SRF" >/dev/null && ! printf '%s' "$out" | grep -F "fixed list" >/dev/null && ok "$sh: with an older script on Windows, a held path still matches as a whole line" || no "$sh: the held list cannot be compared: $(od -c "$SRF" | head -3)"
+  ! grep -F plugins/aios/commands/update.md "$SRF" >/dev/null && printf '%s' "$out" | grep -F "already this update's" >/dev/null && ok "$sh: and an update.md this run already applied leaves the list" || no "$sh: an already-applied update.md stayed held: $out"
+done
+cp "$H" "$V/hooks/install/self-running.py"; cp "$T/u.vault" "$V/plugins/aios/commands/update.md"
 # Nothing that runs by itself changed: nothing held, so an unattended update applies as it always did.
 printf '%s\n' README.md docs/guide.md plugins/aios/commands/today.md > "$V/.aios-run/update-files"
 step bash >/dev/null
