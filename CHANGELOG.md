@@ -61,7 +61,7 @@
 
 ## 2026-12-24 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
-`hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · AIOS App 0.22.0 · AIOS Glass 0.7.1
+`hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · [#672](https://github.com/The-AIOS/aios/issues/672) · AIOS App 0.22.0 · AIOS Glass 0.7.1
 `pairs: aios-app ≥ 0.22.0 · aios-glass ≥ 0.7.1`
 
 > **What you can now do.** Say *"give my AIOS a face"*: your primary session gets an animated portrait in the App's sidebar that shows what it is doing. Say `/aios:card` and what you'd like to keep an eye on: a card with your own information appears in the sidebar. Staff a project and get a lead that runs the team and leaves the work to its members, see the plan, the launch and each report as cards in the App from version 0.22.0, and close the crew with one yes when it's done.
@@ -87,6 +87,8 @@
 **The image tool checks pictures before it calls Google** (#658). A reference image must really be a PNG, JPEG or WebP, up to 20 MB. A new picture is saved only under a picture's name, and can replace another picture, never a file of another kind or a link.
 
 **If you turned on `follow=signed`,** `/aios:update` applies a release only when its tag carries exactly one signature, and that signature is SSH (#656). Otherwise it applies nothing and says so. No AIOS release is signed yet, so for now this setting applies nothing.
+
+**Changing your defenses doesn't change who can open your settings file** (#672). On macOS and Linux, `/aios:defenses`, and an update that lowers and raises them, write `~/.claude/settings.json` back with the same file permissions. If a change can't be saved, your settings stay as they were before it.
 
 **`SECURITY.md` says more about what leaves your machine** (#633): the App's optional weekly count, where updates and packages come from, and the sites some pages load fonts or scripts from.
 

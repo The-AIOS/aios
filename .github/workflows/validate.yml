@@ -1213,6 +1213,9 @@ jobs:
         # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
         run: bash tests/defenses.test.sh
 
+      - name: a change of the defenses keeps the settings file's permissions (#672)
+        run: bash tests/defenses-settings-mode.test.sh
+
       - name: setup is complete at the first planned day, and the App's gate does not move
         # setup-state.py against fixture vaults: personalized computed as the App does (about_me
         # written, a named primary or an own remote), planned_day only for a /today note that names
@@ -2697,6 +2700,9 @@ jobs:
       - name: one file or folder gets one answer, on a Windows disk
         shell: bash
         run: bash tests/same-path.test.sh
+      - name: a change of the defenses is written whole, or not at all, on Windows (#672)
+        shell: bash
+        run: bash tests/defenses-settings-mode.test.sh
 
   connector_windows:
     # Canonical-contract check: skipped when this repo is a FORK or PRIVATE (both are operator vaults; SETUP's clone-and-push path makes a private non-fork).
