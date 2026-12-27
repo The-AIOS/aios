@@ -88,7 +88,7 @@
 
 **If you turned on `follow=signed`,** `/aios:update` applies a release only when its tag carries exactly one signature, and that signature is SSH (#656). Otherwise it applies nothing and says so. No AIOS release is signed yet, so for now this setting applies nothing.
 
-**Changing your defenses keeps your settings file's permissions** (#672). `/aios:defenses`, and an update that lowers and raises them, write `~/.claude/settings.json` back with the permissions it had. If the change can't be saved, your settings stay as they were.
+**Changing your defenses doesn't change who can open your settings file** (#672). On macOS and Linux, `/aios:defenses`, and an update that lowers and raises them, write `~/.claude/settings.json` back with the same file permissions. If a change can't be saved, your settings stay as they were before it.
 
 **`SECURITY.md` says more about what leaves your machine** (#633): the App's optional weekly count, where updates and packages come from, and the sites some pages load fonts or scripts from.
 
