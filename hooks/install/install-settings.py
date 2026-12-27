@@ -195,6 +195,7 @@ def write_json(real, data):
         os.makedirs(os.path.dirname(real), exist_ok=True)
         if os.path.exists(real):
             backup = real + ".bak-aios-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+            os.close(os.open(backup, os.O_WRONLY | os.O_CREAT, 0o600))    # owner-only while it is copied; copy2 sets its mode
             shutil.copy2(real, backup)
         # Keep the file's permissions: settings.json can hold tokens and is often 0600. A temp file is
         # created with the default umask (typically 0644), so without this the replace would loosen it.

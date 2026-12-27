@@ -267,6 +267,7 @@ def write(data):
             mode = stat.S_IMODE(os.stat(real).st_mode)
             stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
             backup = real + ".aios-defenses-" + stamp + ".bak"
+            os.close(os.open(backup, os.O_WRONLY | os.O_CREAT, 0o600))    # owner-only while it is copied; copy2 sets its mode
             shutil.copy2(real, backup)
         # mkstemp: owner-only from the start, and a name of its own for each run
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real), prefix=os.path.basename(real) + ".aios-defenses.", suffix=".tmp")

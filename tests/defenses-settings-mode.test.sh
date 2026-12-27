@@ -3,14 +3,14 @@
 #
 # hooks/install/defenses.py, write(): a change of the defenses keeps the settings file's permissions, each run
 # writes through a temp file of its own that only the owner can open, and an error leaves the settings as they
-# were with nothing beside them (#672). Runs on Windows too, where the permission checks don't apply and the
-# rest does. Throwaway folders only.
+# were with nothing beside them. The backup is created 0600 too, here and in install-settings.py (#672).
+# Runs on Windows too, where the permission checks don't apply and the rest does. Throwaway folders only.
 # Usage: bash tests/defenses-settings-mode.test.sh [repo-root]. Written for bash 3.2.
 set -u
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 T="$(mktemp -d "${TMPDIR:-/tmp}/dfm.XXXXXX")" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 ${PYBIN:-python3} - "$ROOT" "$T" <<'PY'
-import importlib.util, json, os, stat, sys
+import importlib.util, json, os, shutil, stat, sys
 from pathlib import Path
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -25,9 +25,14 @@ def check(what, cond, detail=""):
     print(("  ok   " if cond else "  FAIL ") + what + (f"\n       {detail}" if detail and not cond else ""))
 
 
-spec = importlib.util.spec_from_file_location("defenses", str(ROOT / "hooks" / "install" / "defenses.py"))
-df = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(df)
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), str(ROOT / "hooks" / "install" / (name + ".py")))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+df, ins = load("defenses"), load("install-settings")
 OLD, NEW = {"env": {"A": "old"}}, {"env": {"A": "new"}, "note": "ñ"}
 
 
@@ -108,6 +113,24 @@ if POSIX:
     finally:
         json.dump = dump
     check("the temp file is 0600 while it is being written", seen == [0o600], str(seen))
+    # The backup too: copy2 fills it, then calls copystat, which sets the mode. Both programs that write the settings.
+    for name, write in (("defenses.py", lambda f: df.write(NEW)), ("install-settings.py", lambda f: ins.write_json(str(f), NEW))):
+        for m in (0o600, 0o644):
+            f = fresh("backup-%s-%o" % (name, m), m)
+            seen, copystat = [], shutil.copystat
+
+            def look_first(src, dst, **k):
+                seen.append((mode(dst), read(Path(dst)) == OLD))
+                return copystat(src, dst, **k)
+            shutil.copystat = look_first
+            try:
+                write(f)
+            finally:
+                shutil.copystat = copystat
+            baks = [p for p in f.parent.iterdir() if p != f]
+            check("%s: the backup of a %04o file is 0600 while it is copied, then %04o" % (name, m, m),
+                  seen == [(0o600, True)] and len(baks) == 1 and mode(baks[0]) == m and mode(f) == m and read(f) == NEW,
+                  "%s %s" % (seen, names(f)))
 
 f = fresh("own-name", 0o600)
 with Seen() as s:
