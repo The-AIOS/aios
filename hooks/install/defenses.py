@@ -59,6 +59,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 if sys.platform == "win32":
     # newline: a shell step compares these lines, and a text stdout here would end each one with CRLF (#644).
@@ -255,17 +256,34 @@ def drop(d, key):
 
 
 def write(data):
-    """Back up, write atomically (through a link, to the file it points at), read back."""
+    """Back up, write atomically (through a link, to the file it points at) keeping the file's mode, read back.
+    An error before the new file is in place leaves the settings as they were and nothing beside them."""
     real = os.path.realpath(SETTINGS)
     os.makedirs(os.path.dirname(real), exist_ok=True)
-    if os.path.exists(real):
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        shutil.copy2(real, real + ".aios-defenses-" + stamp + ".bak")
-    tmp = real + ".aios-defenses.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, real)
+    backup = tmp = None
+    try:
+        mode = 0o600                                       # a file that didn't exist; one that did keeps its own
+        if os.path.exists(real):
+            mode = stat.S_IMODE(os.stat(real).st_mode)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = real + ".aios-defenses-" + stamp + ".bak"
+            shutil.copy2(real, backup)
+        # mkstemp: owner-only from the start, and a name of its own for each run
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real), prefix=os.path.basename(real) + ".aios-defenses.", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        os.chmod(tmp, mode)
+        os.replace(tmp, real)
+    except BaseException:
+        for leftover in (tmp, backup):
+            try:
+                if leftover and os.path.exists(leftover):
+                    os.chmod(leftover, 0o600)              # Windows doesn't remove a read-only file
+                    os.remove(leftover)
+            except OSError:
+                pass
+        raise
     if load(SETTINGS) != data:
         sys.exit("defenses: the settings did not read back as written (%s); a backup sits beside it" % real)
 
