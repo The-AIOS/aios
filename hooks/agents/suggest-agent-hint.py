@@ -28,6 +28,8 @@ if sys.platform == "win32":
 
 ROOT = os.environ.get("AIOS_ROOT") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # hooks/agents/ -> root
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "context"))
+from _same_path import inside  # noqa: E402
 LINK = re.compile(r"^\[\[([a-z0-9-]+)\]\]$")
 # A name is printed into the session's context, and a mounted company's agent files come from outside
 # the vault, so a name must be a short kebab-case word: at most four parts and 40 characters (the
@@ -260,9 +262,7 @@ def main():
     # Only inside the vault, as Hook E: a session in another repo (a client's, say) must not be pointed
     # at an agent that would pull the operator's voice and context into it.
     cwd = data.get("cwd") or os.getcwd()
-    root = os.path.normcase(os.path.realpath(ROOT))      # case-insensitive on Windows, as Hook E
-    here = os.path.normcase(os.path.realpath(cwd))
-    if here != root and not here.startswith(root + os.sep):
+    if not inside(cwd, ROOT):
         return 0
     # A spawned worker picks its own hat from its name at start (CLAUDE.md § Identity step 2): until
     # its first wearing line exists, a hint would steer it off that hat. Headless runs get nothing.

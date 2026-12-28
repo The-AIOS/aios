@@ -32,6 +32,7 @@ Say `/aios:{name}` or just describe what you need. Claude matches intent to comm
 | `/aios:prospect` | Mine the vault for opportunities nobody has named (business, products, offerings) — four blind lenses, a completeness critic, a ranked argued menu | Monthly or quarterly, after a burst (launch, conference, run of client calls) | Ranked menu at `vault/00 - notes/reflections/prospects/` — never commits; offers `lead-generator` for the top pick |
 | `/aios:uninstall` | Remove AIOS from this machine, guided: it inventories what is present, shows every removal and runs each only on your yes, backs up the vault before touching it, and ends with the providers you must revoke yourself | When you want out, or to check what AIOS added |
 | `/aios:defenses` | How protected your AIOS is, **Standard** or **Raised**, read from Claude Code's live settings and never claimed when it isn't fully in force. Raised runs shell commands in Claude Code's sandbox, hides the files where your connectors keep their keys, and protects the code that runs outside the sandbox. With the AIOS's own connectors, Claude asks before it sends email or shares files from your Google account, or posts in Slack or the Forum. Claude's own file and web tools stay outside the sandbox and can read and change files. Standard is right for every day; raise when you want commands limited in every session for a while; for one thing you don't trust, use `/aios:protected`. Raising and lowering both list what you get and what you give up, looked up on your own computer, then ask. `--status` only looks, `--raised` and `--standard` go straight to that choice, `--dry-run` shows what would change. |
+| `/aios:card` | **Your own card in the App's sidebar.** Say what you'd like to keep an eye on: it brings ideas from your own projects and day, puts a first version in the sidebar within minutes, and changes it until it's right. If you say yes, it's refreshed with your daily plan and your day close. The same command changes a card or removes it |
 | `/aios:protected` | **One session for something you don't trust**, a file or a project from someone you don't know, while your other sessions keep everything. Commands there have no internet and can't open your AIOS, past conversations, or the usual files where keys are kept; it has no connectors and can't message other sessions. Commands can still read your other files, a key kept in one of them included, and what Claude reads goes to Claude. Open it with the App's **Open a protected session**, or in a new terminal window: `python3 ~/aios/hooks/install/defenses.py --protected-session --open`. Tested on macOS, not yet on Linux or WSL2. Not on Windows itself. |
 | `/aios:role-report` | Period report based on your role pillars | Monthly or quarterly | HTML + PDF at `vault/03 - export/reports/role/` |
 | `/aios:today` | Generate today's daily plan from full vault context | Every morning | Daily note at `vault/01 - calendar/{YYYY-MM}/{YYYY-MM-DD}.md` |
@@ -70,6 +71,7 @@ Say `spawn {name}` to launch a named tab dedicated to that role, or `/agent {nam
 | `consultant` | Strategic advisory, frameworks, recommendations | strategy |
 | `content-scheduler` | Plan and queue content calendar from vault insights | communication |
 | `content-writer` | Draft posts for LinkedIn, X, Substack in your voice | communication |
+| `cos` | A team's chief of staff: hands out the work, decides what runs when, checks what each member brings back and talks to you. Doesn't build | strategy |
 | `crm-updater` | Sync deal updates into the pipeline USER.md names | sales |
 | `financial-modeler` | Co-build a bottom-up financial model from an interview (Google Sheet or Excel), test-drive it, run the monthly update | finance-legal |
 | `kdp-publisher` | Take a finished book to live Amazon KDP listings: pre-flight the files, fill the answer sheet, name the irreversible decisions; a dry run uploads nothing | communication |
@@ -123,7 +125,8 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `right-context` | `skills/aios/` | "How much of the operator's context does this task actually need?" |
 | `watch-video` | `skills/aios/` | "Watch this video / listen to this recording and tell me…" — comprehension only; `/aios:ingest` is the filing path |
 | `suggest-agent` | `skills/aios/` | "Is there an agent for this?" — suggests the one agent that fits a request, in one fixed line, and opens it or wears it only on your yes |
-| `team-composer` | `skills/aios/` | "Staff this project" — one sentence becomes a team plan in the project note (charter, members, owners, one chief of staff, a tier each), launched only on your yes |
+| `team-composer` | `skills/aios/` | "Staff this project" — one sentence becomes a team plan in the project note (charter, members, owners, one chief of staff who coordinates and does not build, a tier each), launched only on your yes |
+| `avatar` | `skills/aios/` | "Give my AIOS a face" — an animated portrait of your primary session in the AIOS App's sidebar, made in three questions with the image tool or as a drawing, turned on and off with one yes |
 | `boards` | `skills/aios/` | "Put this on my sidebar" — build, update or remove a static card in the AIOS App's sidebar (`~/.aios/boards/<name>/index.html`, App 0.15.0+) |
 | `systematic-debugging` | `skills/superpowers/` | "Help me debug this systematically" |
 | `test-driven-development` | `skills/superpowers/` | "Let's write tests first" |
@@ -185,7 +188,7 @@ Skills auto-load — you don't invoke them by name. Describe what you want and C
 | `pci-compliance` | `skills/aios/` | "Audit this for PCI compliance" |
 | `security-audit` | `skills/cloudflare/` | "Security-review this codebase" (guidance); "Run a full security audit" (full run, fans out subagents) |
 
-**Source folders:** `skills/aios/` (AIOS-built — 32 skills) · `skills/anthropic/` (vendored from `anthropics/skills` — 11 skills) · `skills/superpowers/` (vendored from `obra/superpowers` — 14 skills) · `skills/cloudflare/` (vendored from `cloudflare/security-audit-skill` — 1 skill) · `skills/custom/` (your own — survives `/aios:update`). Total bundled: 58. Browse `skills/_index.md` for the full registry.
+**Source folders:** `skills/aios/` (AIOS-built — 33 skills) · `skills/anthropic/` (vendored from `anthropics/skills` — 11 skills) · `skills/superpowers/` (vendored from `obra/superpowers` — 14 skills) · `skills/cloudflare/` (vendored from `cloudflare/security-audit-skill` — 1 skill) · `skills/custom/` (your own — survives `/aios:update`). Total bundled: 59. Browse `skills/_index.md` for the full registry.
 
 **Marketplace skills** (NOT in `skills/`, install via `/plugin install`): `canvas-design`/`docx`/`pdf`/`pptx`/`xlsx` (via `document-skills` plugin) · the `/code-review` command (via `code-review@claude-plugins-official`) · `defuddle` (via Anthropic skills marketplace) · `superpowers` full marketplace (`obra/superpowers-marketplace`).
 
@@ -216,9 +219,9 @@ The 10 bundled MCP servers — each connects Claude to a real tool you use. Auto
 
 These run independently from the terminal — no command or skill required.
 
-### `claude-identity` — multi-account quota autopilot (macOS, Linux, Windows)
+### `claude-identity` — switch between your own Claude accounts (macOS, Linux, Windows)
 
-Rotates between two or more Anthropic accounts when the 5h or 7d rate limit nears the cap, A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
+If you have more than one Claude account of your own, the AIOS can switch between them. It switches when the 5-hour or 7-day limit is nearly reached. A scheduled watcher (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) checks every 30 minutes. Running sessions are not restarted, so transcripts continue uninterrupted; they are expected to take the new account on their next request. After a rotation the watcher checks that per session and names any session the API answered after the rotation that still reports the previous account; restart only those. Restarting every session on a switch is opt-in (`CLAUDE_AUTOSWAP_RESPAWN=1`).
 
 ```bash
 ~/aios/hooks/claude-identity/claude-identity.sh whoami    # current + next in rotation
@@ -259,8 +262,8 @@ uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-day   # for /c
 Lists the commands that can't fully run with the connectors you have: which **can't run yet** (a required connector is missing) and which **run, but without** something (an optional one is missing). Each command names its connectors in its own frontmatter (`connectors:` → `required` / `optional`). It tests each connector with `claude mcp list`, so a registered server that fails to start counts as not connected. Runs at the end of `/aios:mcps-setup`; read-only.
 
 ```bash
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py          # live check
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py --json   # the same, as JSON
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py          # live check
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py --json   # the same, as JSON
 ```
 
 ### `inject-datetime` — UserPromptSubmit hook (real clock in every prompt)

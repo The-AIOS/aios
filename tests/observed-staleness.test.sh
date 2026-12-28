@@ -116,9 +116,9 @@ after=$(cat "$T/stale/patterns.md" | cksum)
 [ "$before" = "$after" ] && ok "files are byte-identical after a run" || no "the hook modified a file"
 
 echo "── the commands call the hook, through uv ──"
-grep -q 'uv run ~/aios/hooks/vault/observed-staleness.py' plugins/aios/commands/today.md \
+grep -qF 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/observed-staleness.py' plugins/aios/commands/today.md \
   && ok "today.md runs the hook through uv" || no "today.md does not run the hook"
-grep -q 'uv run ~/aios/hooks/vault/observed-staleness.py' plugins/aios/commands/close-day.md \
+grep -qF 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/observed-staleness.py' plugins/aios/commands/close-day.md \
   && ok "close-day.md runs the hook through uv" || no "close-day.md does not run the hook"
 grep -q 'python3 ~/aios/hooks/vault/observed-staleness.py' plugins/aios/commands/*.md \
   && no "a command runs the hook through python3" "on Windows that name runs nothing, silently" || ok "no command calls it through python3"

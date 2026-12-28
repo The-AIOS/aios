@@ -37,6 +37,11 @@ Operator said *"set up my AI-OS from this repo"* or similar. You're the executor
    > **Branch this on how they arrived — an App operator has almost all of it already.** The AIOS App installs the toolchain as part of its own guided steps, so walking a full OS-specific prerequisites block at an App operator is a wall of checks that will all pass, in the first minute, before anything has been shown to work. Derive the surface the way `/aios:cold-start-interview`'s Pre-step does — a liveness-checked walk of your own process ancestry against `~/.aios/surfaces/*.json` (never a file-presence or install-path test; both report confidently wrong answers). Then:
    >
    > - **Arrived through the App** → assume the toolchain is present and **verify silently** rather than interrogating: one check, and speak only about what is actually missing. **Check the Obsidian desktop app specifically — and note that you are verifying a claim, not filling a gap.** The App's own first phase is described to the operator as installing *"Homebrew, the toolchain, Obsidian and Claude Code"*, so Obsidian is something it already tried to do. It is nonetheless the one prerequisite that has needed a **manual** install in the field — reported on two separate operator installs — because it is a GUI application whose cask install can fail in ways the rest of the toolchain does not, and **a failed attempt looks identical to a successful one from the next step's point of view.** That is precisely why it is worth one cheap check here rather than trusting the phase that claimed it: everything else on the list has come pre-satisfied on this path, and this one has not, twice.
+   > - **Arrived through the Claude app** (its **Code** tab; `echo "$CLAUDE_CODE_ENTRYPOINT"` starts with `claude-desktop`) → the same one offer, before any prerequisite check, in words that fit where they are: *"The AIOS App is the simplest way to run this: a desktop app that installs what's needed and keeps your vault, sessions and daily rituals in one window. Would you like that, or shall we carry on here in the Claude app? You can add it later either way."* They choose the App → give the same link and stop before cloning, as below. They stay → walk the full block, with two differences:
+   >   - **Don't send them to an editor.** The Claude app already runs their sessions, so the execution-surface check asks for nothing more.
+   >   - **Where the block says to open a new terminal, they restart the Claude app instead**: quit it, open it again, and pick this session in the sidebar. Ask for it only when a tool you just installed isn't found.
+   >
+   >   Not sure where they are? Take the terminal branch.
    > - **Arrived through a terminal** → **before any prerequisite check, make one offer.** The AIOS App is the simplest way to run the AIOS: a desktop app for macOS, Windows and Linux that installs Claude Code and the toolchain with them, and opens their vault, sessions and rituals in one window. Ask whether they want that, or prefer to continue here in the terminal. Say the door stays open either way: the App can be added later, and it uses an existing `~/aios` checkout instead of cloning again (step 2).
    >   - **They choose the App** → give them https://github.com/The-AIOS/aios-app/releases/latest and **stop here, before cloning.** The App creates `~/aios` and starts its own setup session, so anything done here would be done twice.
    >   - **They choose the terminal** → the full block applies; walk it. At the execution-surface check, recommend the App over the IDE and Glass unless they also write code in an editor.
@@ -71,6 +76,7 @@ Operator said *"set up my AI-OS from this repo"* or similar. You're the executor
      > **GitHub is never a gate.** It buys one thing — an off-machine backup of the vault — and nothing in setup, the interview or the daily rituals needs it. A login that fails, an account the operator doesn't have, or a `gh repo create` that errors: all of them take the fallback in step 2 and setup **continues**. Do not retry a failed login more than once, and do not stop the flow to troubleshoot it.
    - **`github: gh not installed`** → say nothing now; treat it exactly like a declined login. Step 2 takes the no-GitHub fallback and setup carries on local-only. Offer the GitHub CLI later, alongside the backup warning — never as a blocker.
    - **`needs: add-dir <path>`** → *"Type `/add-dir <path>` so I can write your Claude settings, then type **done** so I carry on."* **The second half is not politeness.** `/add-dir` is handled by Claude Code itself and never reaches you, so after it succeeds you get no turn: a real install sat at an empty prompt under *"Added … as a working directory"*, with the session having promised to continue *"once the /add-dir is in"*. You cannot see that it happened; only a message from them wakes you. Never word it as *"once that's in, I'll…"* without telling them to send that message. Steps 3, 5 and 8 all write under `~/.claude` (skills, plugin, hooks), and your file tools are scoped to the directory the session started in — which on the App path is always `~/aios`. Give the **resolved absolute path** the probe printed (`C:/Users/<name>/.claude` on Windows), never `~`. Do **not** work around a refused read with a shell command: that reaches a file the operator's settings kept you out of, and you then have to confess it.
+     **In the Claude app**, give them the button beside the command: *"Click **+** next to the message box, choose **Add folder**, and pick `<path>`. (Or type `/add-dir <path>`.) Then type **done** so I carry on."* The folder's name starts with a dot, so a Mac hides it: in the window that opens, `Cmd+Shift+G` lets them paste the path.
    - **Neither is needed until later**, so do not wait on them. The clone (step 2) needs no login, and the private repo is created at the end of step 2 only if `gh auth status` passes by then.
 2. Clone to `~/aios` (default) and create private GitHub repo `{username}/aios` (or whatever the operator names it) — see "The Setup" §1 below
    > **Before `gh repo create`, check the name is really free.** GitHub keeps a renamed repo's old name as a redirect, so `gh repo view {username}/aios` can answer with a *different* repo, and creating `aios` then would silently break the operator's old links to it. Ask GitHub for the name it resolves to: `gh repo view "$u/aios" --json name -q .name` — **empty** → free, create it · **`aios`** → a repo with that name already exists: ask whether to use it or pick another name · **anything else** → `aios` is an old name of that repo: ask, plainly (*"`aios` is an old name of your `{that}` repo, and creating it would break that link. Use `aios-vault` instead?"*). Never pick for them in either of the last two cases.
@@ -87,6 +93,7 @@ Operator said *"set up my AI-OS from this repo"* or similar. You're the executor
    ```
    > **Why this is not optional.** `.aios-update` is what tells the operator the framework has moved on. Until now it was only ever written by `/aios:update` — which a fresh setup never runs — so every newcomer finished setup with the update surface reporting *"no config"* / *"not tracked yet"*, `/today` unable to notice a canonical release, and no way to know they were behind except by being told. A brand-new install is exactly the moment we know the hash for certain, so record it then. `repo=` is the FRAMEWORK upstream over HTTPS (it is public and only ever read, so no SSH key or login is needed), deliberately not the operator's own vault remote: the question it answers is "has the framework moved", not "have I pushed". Confirm afterwards with `cat ~/aios/.aios-update` — the hash must be a real 40-character commit, since a placeholder reads as "you are behind" forever.
 5. **Register the AIOS plugin** — `claude plugin marketplace add ~/aios && claude plugin install aios@the-aios`. This was missing from this list, and `/aios:today` cannot exist without it: the rituals ARE the plugin's commands, so a setup that skips this ends with an operator whose first instruction fails.
+   > **First check that the `claude` command answers**, silently: `command -v claude || ls ~/.local/bin/claude`. The Claude app runs its own copy of Claude Code and doesn't add the command, so someone who arrived there may not have it. The command answers → say nothing and go on. **Only `~/.local/bin/claude` is there** → use that full path in both plugin commands above. Nothing found → say it in one sentence, *"One more piece: Claude's command-line tool, which the AIOS uses to add its daily commands. I'm installing it now; a window may ask you to allow it."*, and run the Claude Code CLI line from their system's "Prerequisites" block yourself. Then use its full path too (`~/.local/bin/claude`; on Windows `%USERPROFILE%\.local\bin\claude.exe`): this session won't see the new command yet. In both of these cases, also add `~/.local/bin` to the `PATH`, as the `claude: command not found` row further down says, tell them so in one sentence, and take nothing else from what the installer prints. This step needs no sign-in to it.
    > ⚠️ **The commands you just installed are NOT live in this session, and step 10 depends on them.**
    > A plugin's commands are registered at session START, so the session that installs the plugin is
    > the one session in which `/aios:cold-start-interview` does not exist. Observed on a real first
@@ -211,7 +218,10 @@ brew install --cask obsidian
 
 # 5. Claude Code CLI — native installer (self-contained binary, no npm, no optional deps)
 curl -fsSL https://claude.ai/install.sh | bash
-#    Then OPEN A NEW TERMINAL — the installer writes PATH into your shell rc.
+#    It puts `claude` in ~/.local/bin and leaves your PATH alone, so add that folder (once is enough):
+grep -qsF 'export PATH="$HOME/.local/bin:$PATH"' ~/.zshrc || printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> ~/.zshrc
+#    (That is for zsh, the Mac's own default. On bash, use ~/.bash_profile instead.)
+#    Then OPEN A NEW TERMINAL.
 
 # 6. Verify before moving on — this must print a version number, not an error
 claude --version
@@ -258,6 +268,9 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned    # type Y
 # 6. Claude Code CLI — Windows uses the PowerShell installer, NOT the bash one
 powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"
 #    Downloads the native claude.exe (win32-x64 or win32-arm64) and registers the launcher.
+#    It puts claude.exe in .local\bin in your user folder and leaves your PATH alone, so add that folder:
+$bin = "$env:USERPROFILE\.local\bin"; $path = [Environment]::GetEnvironmentVariable('PATH', 'User')
+if (($path -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('PATH', "$path;$bin".TrimStart(';'), 'User') }
 #    Then CLOSE this PowerShell and open a fresh one again.
 
 # 7. Verify before moving on — this must print a version number, not an error
@@ -285,7 +298,10 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 # 3. Claude Code CLI — native installer. NO sudo: the installer refuses it on purpose,
 #    because a root-owned binary in /root/.local/bin is not on your PATH.
 curl -fsSL https://claude.ai/install.sh | bash
-#    Then OPEN A NEW TERMINAL — the installer writes PATH into your shell rc.
+#    It puts `claude` in ~/.local/bin and leaves your PATH alone, so add that folder (once is enough):
+grep -qsF 'export PATH="$HOME/.local/bin:$PATH"' ~/.bashrc || printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> ~/.bashrc
+#    (That is for bash. On zsh, use ~/.zshrc instead.)
+#    Then OPEN A NEW TERMINAL.
 
 # 4. Verify before moving on — this must print a version number, not an error
 claude --version
@@ -316,6 +332,8 @@ Open any terminal with Claude Code and say:
 ```
 Set up my AI-OS from https://github.com/The-AIOS/aios
 ```
+
+Or paste the same line in the Claude app: open its **Code** tab and start a **Local** session. If it already shows a folder, keep it; setup makes `~/aios` itself. It needs a paid Claude plan. The app runs on macOS, Windows and Linux (beta, Ubuntu and Debian); so far we have seen this setup go through on a Mac.
 
 Claude reads this file and walks you through the full onboarding — clone → install → personalize → orient → optional company + collaboration → first daily plan. Each step is interactive; you confirm decisions, Claude executes.
 
@@ -675,6 +693,27 @@ Labels **inform** the model; they are not a lock. A send, create or share return
 }
 ```
 
+**Hook V — the avatar, only on a computer where someone turned a face on.** `hooks/avatar/avatar-board.py` redraws the primary session's card in the App as it thinks, works, waits or needs you. It isn't part of the setup: `hooks/avatar/avatar-setup.py on <session>` adds these four entries and `off` takes them out, the `avatar` skill runs both, and the installer keeps them only while this computer's choice (`~/.aios/avatar.json`) is on. Every other session stops there, unless you asked for the card to show your other sessions too. It always exits 0, prints nothing, and keeps neither your message nor what a tool was given.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook thinking", "timeout": 5 } ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook working", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook waiting", "timeout": 5 } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f ~/aios/hooks/avatar/avatar-board.py ] || python3 ~/aios/hooks/avatar/avatar-board.py hook notify", "timeout": 5 } ] }
+    ]
+  }
+}
+```
+
 **On Windows — the same hooks, in the form that actually runs there.** Two names in the blocks above do not exist on a stock Windows install, and a setup session will otherwise find that out by trial:
 
 - **`pwsh`** is PowerShell 7, which the Windows prerequisites above never install. Use **`powershell`** (Windows PowerShell 5.1, present on every Windows 10/11) for these hooks — `inject-datetime.ps1`, `skills/setup.ps1` and `install-wrappers.ps1` all parse and run under 5.1. *(The spawn-wrapper installer is the one exception to "always `powershell`": it writes the profile of the PowerShell that runs it, so on a machine that has PowerShell 7 it runs under `pwsh` — see §9.)*
@@ -727,6 +766,27 @@ Write **absolute paths with forward slashes** (resolve them once with `cygpath -
 }
 ```
 
+Hook V there, on a computer with a face:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook thinking", "timeout": 5 } ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook working", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook waiting", "timeout": 5 } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "[ ! -f \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" ] || python \"C:/Users/<you>/aios/hooks/avatar/avatar-board.py\" hook notify", "timeout": 5 } ] }
+    ]
+  }
+}
+```
+
 The `statusLine` is one program (behind the same missing-file guard as the hooks), with the same absolute path as the hooks instead of `$HOME/aios`, so it still works when the framework lives somewhere else, and the interpreter the probe printed. It used to be `bash -c 'tee >(…claude-identity.sh cache …) | python …context-monitor.py'`: two programs and a bash start on every render, which costs seconds on Windows and made typing lag. `install-settings.py` replaces that exact old form for you; a status line you wrote yourself is left alone.
 
 **Verify hooks A + B fired:** open a fresh Claude Code session, type *"what's today's date?"* — Claude should reply with the actual current date (proves the UserPromptSubmit hook ran). Check the statusLine at the bottom of the terminal — it should show context usage + quota state (proves the statusLine command ran).
@@ -735,13 +795,13 @@ The `statusLine` is one program (behind the same missing-file guard as the hooks
 
 If either hook silently failed: re-read the settings.json and confirm the `hooks.UserPromptSubmit` array + `statusLine.command` are exactly as above. Common gotcha: an existing settings.json with `hooks: {}` empty object — merge the array in, don't replace the empty value at the wrong nesting level.
 
-### 11. Quota autopilot — split: install now, capture later (macOS + Linux, ≥ 2 accounts)
+### 11. Quota autopilot — split: install now, capture later (macOS, Linux and Windows, ≥ 2 accounts)
 
 **Why this is split.** The autopilot has two install phases. The first is file-system-only (drop the plist, load the launchd agent) — safe to do during setup. The second is the **account-capture dance** (login → capture identity → logout → switch → repeat) — that one cycles Claude's auth, and running it during setup would interrupt the very session that's setting things up. So we ALWAYS defer capture to the operator's first `/today`, where it's a deliberate task with no other in-flight work to disrupt.
 
 **During setup, ask the operator one question:**
 
-> *"Do you use (or plan to use) more than one Anthropic account to manage the 5h/7d rate limits? (yes / no — single account)"*
+> *"Do you have more than one Claude account of your own? (yes / no, one account)"*
 
 - **If no** → skip the rest of §11 entirely. The spawn wrapper (§9) + universal hooks (§10) still work — they're not multi-account-dependent.
 
@@ -921,7 +981,7 @@ OS-specific debugging fixes documented as the team hit them. Cross-reference if 
 | Terminal in Obsidian doesn't work | polyipseity plugin incompatible | Use VS Code or Antigravity terminal instead. Uninstall the plugin. |
 | Atlassian auth doesn't open popup | VS Code OAuth popup blocked | Authenticate at claude.ai → Settings → Connectors → Atlassian. VS Code detects it after. *(Skip if you don't use Jira/Confluence.)* |
 
-**Skip on Windows:** Quota autopilot (above) supports macOS and Linux — single-account use works fine on Windows without it.
+**Quota autopilot on Windows:** supported, with its own installer. § 11 has the steps and what hasn't been tested there yet. With one account, skip it.
 
 ### macOS
 
@@ -929,7 +989,7 @@ Brew handles dependencies cleanly. One gotcha, and it matters because **two diff
 
 | Symptom | Which failure | Fix |
 |---|---|---|
-| `claude: command not found` | **Not on `$PATH`.** The binary exists, your shell can't see it. | Open a new terminal first (the installer writes PATH into your rc). Still missing → add `~/.local/bin` to `$PATH`. |
+| `claude: command not found` | **Not on `$PATH`.** The binary exists, your shell can't see it. | The installer leaves `$PATH` alone: run the line right after it in your system's [Prerequisites](#prerequisites) block, then open a new terminal. |
 | `claude` runs but says **`native binary not installed`** | **The binary was never downloaded.** Only reachable via the old `npm install -g` route, when npm ran with `--omit=optional` or `--ignore-scripts`. | Re-install with the native installer: `curl -fsSL https://claude.ai/install.sh \| bash`. Do **not** chase the `install.cjs` command the error suggests — it assumes a local install, and even resolved via `npm root -g` it cannot help, because the platform package is not on disk. |
 
 **The one-line check that separates them** — run it before trying anything else:

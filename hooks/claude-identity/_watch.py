@@ -1192,6 +1192,19 @@ RC_RETRY_DELAYS = (0, 360, 900, 3600)
 # is disconnected now (a restart or resume under the same name, a disconnect that left no
 # record). Only a loss after that moment, give or take the registry's lag, is acted on.
 RC_STALE_LOSS_SECS = 120
+# ── a second look after an account change (#590) ─────────────────────────────
+# A change starts the record of who is attached afresh, so a session the reconnect did not
+# bring back is in no record at all. rc-reconnect may have skipped it ("already sent",
+# because several changes came within minutes), or its command may have been lost to the
+# next change. So each change notes the sessions it is reconnecting. One still without
+# Remote Control when rc-reconnect's 5-minute record of it ends gets one more try, and one
+# still without it after that is reported once, by name, and dropped from the list.
+RC_CHECK_FILE = os.path.join(CONFIG_DIR, "rc-reconnect.check.json")
+RC_SENT_FILE = os.path.join(CONFIG_DIR, "rc-reconnect.sent.json")   # rc-reconnect's; only read here
+RC_RESEND_SECS = 300                     # how long rc-reconnect will not send again (its own default)
+RC_CHECK_MARGIN_SECS = 10                # past that edge, or the try would be skipped as "already sent"
+RC_CHECK_AFTER_SECS = 150                # never while the change's own run can still be going
+RC_CHECK_REPORT_SECS = 300               # after the second try, before saying the session is still down
 RC_TAIL_BYTES = 262144                   # the last events are at the end; never read a whole transcript
 RC_DISCONNECTED = "Remote Control disconnected"
 RC_DROP_PREFIX = RC_DISCONNECTED + " — "
@@ -1506,9 +1519,13 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
             for n in [n for n in rec if n not in live]:
                 rec.pop(n)
             save(rec)
+            again = _second_look(rec, live, stamp)
             if due:
                 _start_rc(self_path, due, 1, f"drop without an account change; re-attach {','.join(due)}",
                           f"Remote Control dropped (not an account change) — re-attach started for {', '.join(due)}")
+            if again:
+                _start_rc(self_path, again, 1, f"still without Remote Control after the account change; second try {','.join(again)}",
+                          f"still without Remote Control after the account change — second try started for {', '.join(again)}")
             return
         # Record BEFORE acting. If the fan-out fails we do not want the next
         # tick — seconds later — to try again forever; a missed reconnect is
@@ -1516,9 +1533,13 @@ def reconnect_if_account_changed(self_path: str, switched_to: str = "") -> None:
         os.lseek(fd, 0, os.SEEK_SET)
         os.ftruncate(fd, 0)
         os.write(fd, email.encode())
-        targets = sorted(set(rec) | set(now))
+        # A session the last change dropped and nothing has brought back yet is in neither set.
+        owed = [n for n, c in _load_json(RC_CHECK_FILE).items() if _same_session(c, live.get(n))]
+        targets = sorted(set(rec) | set(now) | set(owed))
         save({n: stamp for n in now})          # the new account starts its own record
         _save_retry({})                        # drops counted on the old account are moot
+        _save_check({} if not previous else
+                    {n: {"sid": str(live[n].get("sessionId") or ""), "at": stamp} for n in targets if n in live})
         if not previous:
             return  # first run: adopt, do not act
 
@@ -1536,6 +1557,60 @@ def _save_retry(state: dict) -> None:
         write_json_atomic(RC_RETRY_FILE, state)
     except Exception as e:
         log(f"rc retry state not saved: {type(e).__name__}: {e}")
+
+
+def _save_check(state: dict) -> None:
+    try:
+        if state or os.path.exists(RC_CHECK_FILE):
+            write_json_atomic(RC_CHECK_FILE, state)
+    except Exception as e:
+        log(f"rc second-look list not saved: {type(e).__name__}: {e}")
+
+
+def _same_session(check, entry) -> bool:
+    """Is this live registry entry the session the list noted, and not another under its name?"""
+    return (isinstance(check, dict) and isinstance(entry, dict)
+            and str(entry.get("sessionId") or "") == str(check.get("sid") or ""))
+
+
+def _second_look(rec: dict, live: dict, now: int) -> list:
+    """Names of sessions an account change left without Remote Control that are due their one
+    second try. Reports, once, those still without it after that try.
+
+    A session seen attached since the change is in `rec` and leaves the list: whatever
+    happens to it next is an ordinary loss, which _drops_due handles."""
+    loaded = _load_json(RC_CHECK_FILE)
+    if not loaded:
+        return []
+    sent, keep, due = _load_json(RC_SENT_FILE), {}, []
+    for n, c in sorted(loaded.items()):
+        if n in rec or not _same_session(c, live.get(n)):
+            continue
+        at = c.get("at") if isinstance(c.get("at"), (int, float)) else 0
+        path = transcript_path(str(c.get("sid") or ""))
+        kind, key, _ = last_rc_event(path) if path else ("unknown", "", "")
+        if kind in ("deliberate", "logged-out") and (_iso_epoch(key) or 0) >= at - RC_STALE_LOSS_SECS:
+            log(f"Remote Control: {n} lost it ({kind}) after the account change — not reconnected")
+            if kind == "logged-out":
+                notify(f"{n} lost Remote Control: the session is logged out (run /login there)")
+            continue
+        tried = c.get("tried")
+        if not isinstance(tried, (int, float)):
+            s = sent.get(n)
+            s_at = s.get("at") if isinstance(s, dict) and isinstance(s.get("at"), (int, float)) else 0
+            if now >= max(at + RC_CHECK_AFTER_SECS, s_at + RC_RESEND_SECS + RC_CHECK_MARGIN_SECS):
+                due.append(n)
+                c = dict(c, tried=now)
+        elif now >= tried + RC_CHECK_REPORT_SECS:
+            msg = (f"Remote Control: {n} is still disconnected after a second try; run /remote-control there "
+                   f"(on Claude Code before 2.1.347: /remote-control {n})")
+            log(msg)
+            notify(msg)
+            continue
+        keep[n] = c
+    if keep != loaded:   # as with the retries: most ticks change nothing
+        _save_check(keep)
+    return due
 
 
 def _drops_due(rec: dict, dropped: dict, now: int) -> list:

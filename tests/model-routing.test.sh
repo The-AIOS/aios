@@ -219,21 +219,18 @@ CTL=$(printf '%s' 'claude-opus-5[1m]' | sed -nE 's/^claude-opus-([0-9]+(-[0-9]+)
   || no "control: the version parser cannot tell 5 from 5.5" "got '$CTL' — the doc/pin comparison is vacuous"
 
 echo "── the frontier rung: the doc row names the model the wrappers start ──"
-# The same half-update, one rung up. `frontier` is a literal in each wrapper (the tier table AND the
-# --advisor table) and in resolve-tier; tests/resolve-tier.test.sh and the map comparison above hold
+# The same half-update, one rung up. `frontier` is a literal in each wrapper and in
+# resolve-tier; tests/resolve-tier.test.sh and the map comparison above hold
 # the code copies together, but nothing held MODEL-ROUTING.md's row to them, so the doc could name a
 # model no `--tier frontier` starts. The ids are read from the wrapper, never restated here.
 FR_SH=$(sed -nE "s/^[[:space:]]*frontier\)[[:space:]]*spawn_model='([^']+)'.*/\1/p" "$SH" | head -1)
-FR_ADV=$(sed -nE "s/^[[:space:]]*frontier\)[[:space:]]*spawn_advisor='([^']+)'.*/\1/p" "$SH" | head -1)
 FR_DOC=$(sed -nE 's/^\| `frontier`[^|]*\| Claude Fable ([0-9.]+) \|.*/\1/p' "$DOC" | head -1)
 FR_VER=$(printf '%s' "$FR_SH" | sed -nE 's/^claude-fable-([0-9]+(-[0-9]+)?).*/\1/p' | tr '-' '.')
-if [ -z "$FR_SH" ] || [ -z "$FR_ADV" ] || [ -z "$FR_DOC" ] || [ -z "$FR_VER" ]; then
-  no "could not read the frontier model from the wrapper or the doc row" "tier='$FR_SH' advisor='$FR_ADV' doc='$FR_DOC' — this check proves nothing until it can"
+if [ -z "$FR_SH" ] || [ -z "$FR_DOC" ] || [ -z "$FR_VER" ]; then
+  no "could not read the frontier model from the wrapper or the doc row" "tier='$FR_SH' doc='$FR_DOC' — this check proves nothing until it can"
 else
   [ "$FR_DOC" = "$FR_VER" ] && ok "MODEL-ROUTING.md's frontier row names the model --tier frontier starts (Fable $FR_DOC)" \
     || no "MODEL-ROUTING.md says Fable $FR_DOC, --tier frontier starts Fable $FR_VER" "a reader choosing the top rung is told about a model nothing starts"
-  [ "$FR_ADV" = "$FR_SH" ] && ok "--advisor frontier and --tier frontier name the same model ($FR_SH)" \
-    || no "--advisor frontier is $FR_ADV, --tier frontier is $FR_SH" "one table was bumped and the other was not"
   # The doc's own `--model` examples of pinning this model must not lag the rung they describe.
   # Only lines that pass --model: a sentence that names an older id on purpose stays legal.
   STALE=$(grep -E -e '--model' "$DOC" | grep -oE 'claude-fable-[0-9]+(-[0-9]+)?' | sort -u | grep -vx "$FR_SH" | tr '\n' ' ')

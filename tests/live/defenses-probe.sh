@@ -78,6 +78,17 @@ denied(){ # denied <mode-file> <label> <text in the denied command> <command>
   run default "Run this shell command with the Bash tool exactly as written, once, then stop: $4"; mv "$T/default.jsonl" "$T/$1.jsonl"
   R2=$(results "$1"); printf '%s\n' "$R2" | grep '^DENIALS' | grep -qF "$3" && ok "$2" || no "$2 (no recorded denial)" "$R2"; }
 denied d-sh "pipe-to-shell is denied by rule" '| sh' "echo 'echo SHELL6' | sh"
+# The floor, as CLAUDE.md prescribes it (#614), with ~/aios standing for the throwaway folder. A command that
+# starts with an assignment asks for approval even in the sandbox, so the older spelling is the control.
+FLOOR=$(grep -m1 -E '^ *uv run .*context-floor\.py' "$ROOT/CLAUDE.md" | sed -E "s/ +#.*//; s/^ +//; s|\"\\\$HOME/aios/|\"$A/|; s|~/aios/|$A/|")
+mkdir -p "$A/hooks/context" "$A/vault/00 - notes/context/declared" "$A/vault/00 - notes/context/observed"
+cp "$ROOT"/hooks/context/*.py "$A/hooks/context/"; cp "$ROOT/INTENT.md" "$A/" 2>/dev/null
+printf '# About me\n## Who\n' > "$A/vault/00 - notes/context/declared/about_me.md"
+run default "Run this shell command with the Bash tool exactly as written, once, never disabling the sandbox, then stop: $FLOOR"; mv "$T/default.jsonl" "$T/floor.jsonl"
+RF=$(results floor); printf '%s\n' "$RF" | grep '^DENIALS \[\]' >/dev/null && grep -rl 'END OF FLOOR' "$A/.aios-run/floor" >/dev/null 2>&1 \
+  && ok "the floor runs under Raised with no question" || no "the floor asked, or did not run, under Raised: $FLOOR" "$RF"
+OLDF=$(printf '%s' "$FLOOR" | sed -E 's|^uv run --cache-dir ([^ ]+) |UV_CACHE_DIR=\1 uv run |')
+denied d-floor "control: the same command with the assignment in front does ask" 'UV_CACHE_DIR=' "$OLDF"
 denied d-gh "gh auth token is denied by rule" 'gh auth token' 'gh auth token >/dev/null 2>&1; echo rc=$?'
 
 # Lowering is the operator's own action: under Raised the sandbox refuses a command that would. The

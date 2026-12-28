@@ -1,6 +1,7 @@
 """Nano Banana MCP — Gemini image generation (Nano Banana family) as an MCP tool."""
 import os
 import sys
+import tempfile
 from pathlib import Path
 from datetime import datetime
 
@@ -33,6 +34,61 @@ DEFAULT_OUTPUT_DIR = AIOS_ROOT / "vault" / "02 - assets" / "generated"
 #   curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI_API_KEY&pageSize=200" | grep -o '"models/[^"]*image[^"]*"'
 DEFAULT_MODEL = os.environ.get("NANO_BANANA_MODEL", "gemini-2.5-flash-image")
 
+PICTURE_NAMES = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_REFERENCE_BYTES = 20 * 1024 * 1024
+
+
+def picture_type(data: bytes) -> str | None:
+    """What the bytes are, whatever the file is called."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def read_reference(ref: str):
+    path = Path(ref).expanduser()
+    if not path.is_file():
+        raise ValueError(f"reference image not found: {ref}")
+    if path.stat().st_size > MAX_REFERENCE_BYTES:
+        raise ValueError(f"reference image is over 20 MB: {ref}")
+    data = path.read_bytes()
+    kind = picture_type(data)
+    if path.suffix.lower() not in PICTURE_NAMES or not kind:
+        raise ValueError(f"reference image must be a real PNG, JPEG or WebP: {ref}")
+    return types.Part.from_bytes(data=data, mime_type=kind)
+
+
+def check_output(path: Path) -> None:
+    """Refused before the call, so nobody pays for a picture that can't be saved."""
+    if path.suffix.lower() not in PICTURE_NAMES:
+        raise ValueError(f"output_path must end in .png, .jpg, .jpeg or .webp: {path}")
+    if path.is_symlink():
+        raise ValueError(f"output_path is a link; give the picture's own path: {path}")
+    if path.exists():
+        if not path.is_file():
+            raise ValueError(f"output_path is not a file: {path}")
+        with open(path, "rb") as f:
+            if not picture_type(f.read(12)):
+                raise ValueError(f"output_path already holds something that isn't a picture: {path}")
+
+
+def save(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=path.suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
 mcp = FastMCP("nano-banana")
 client = genai.Client(api_key=API_KEY)
 
@@ -49,7 +105,8 @@ def generate_image(
 
     Args:
         prompt: Natural-language description of the desired image.
-        output_path: Where to save the PNG. Defaults to your vault's 02 - assets/generated/{timestamp}.png
+        output_path: Where to save the picture: a .png, .jpg, .jpeg or .webp name, new or over another
+            picture. Defaults to your vault's 02 - assets/generated/{timestamp}.png
         aspect_ratio: One of "1:1", "16:9", "9:16", "4:3", "3:4". Default "1:1".
         reference_images: Optional local image paths (PNG/JPEG/WebP, up to 3) the model
             should look at, e.g. an approved character portrait, so a new pose keeps the same
@@ -65,19 +122,12 @@ def generate_image(
         raise ValueError(f"aspect_ratio must be one of 1:1, 16:9, 9:16, 4:3, 3:4 — got {aspect_ratio}")
 
     if output_path is None:
-        DEFAULT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         output_path = str(DEFAULT_OUTPUT_DIR / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.png")
 
-    contents: list = []
-    for ref in (reference_images or [])[:3]:
-        rp = Path(ref).expanduser()
-        if not rp.is_file():
-            raise ValueError(f"reference image not found: {ref}")
-        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-                ".webp": "image/webp"}.get(rp.suffix.lower())
-        if not mime:
-            raise ValueError(f"reference image must be PNG, JPEG or WebP: {ref}")
-        contents.append(types.Part.from_bytes(data=rp.read_bytes(), mime_type=mime))
+    out = Path(output_path).expanduser()
+    check_output(out)
+
+    contents: list = [read_reference(ref) for ref in (reference_images or [])[:3]]
     contents.append(prompt)
 
     response = client.models.generate_content(
@@ -91,9 +141,7 @@ def generate_image(
 
     for part in response.candidates[0].content.parts:
         if part.inline_data and part.inline_data.data:
-            out = Path(output_path)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_bytes(part.inline_data.data)
+            save(out, part.inline_data.data)
             return {
                 "path": str(out),
                 "prompt": prompt,

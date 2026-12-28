@@ -98,10 +98,87 @@ case_tagline(){ new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K
 mutant "reading the keyring from the release itself lets a self-vouching release through" '"%s:%s" % (stored, KEYRING)' '"HEAD:%s" % KEYRING' case_selfvouch
 mutant "without the tag-name check a renamed tag gets through" 'if tagline != name:' 'if False:' case_tagline
 
+# 15. One SSH signature and nothing else. The stand-in program answers "good" to any other kind of
+# signature, and is set for all of them, so only the verifier's own rules refuse these tags.
+cat > "$T/yes-gpg" <<'SH'
+#!/bin/sh
+cat >/dev/null
+printf '\n[GNUPG:] NEWSIG\n[GNUPG:] GOODSIG AAAAAAAAAAAAAAAA t\n[GNUPG:] VALIDSIG AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n[GNUPG:] TRUST_ULTIMATE 0 pgp\n'
+SH
+chmod +x "$T/yes-gpg"
+printf '[gpg]\n\tprogram = %s\n[gpg "openpgp"]\n\tprogram = %s\n[gpg "x509"]\n\tprogram = %s\n' "$T/yes-gpg" "$T/yes-gpg" "$T/yes-gpg" > "$T/yes.cfg"
+block(){ printf -- '-----BEGIN %s-----\n\nAAAA\n-----END %s-----\n' "$1" "$1"; }
+tagged(){ # tagged <block kind>...: v0.1.0 one commit past the keyring; "good" is a real signature by the trusted key
+  new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K1"; S=$(commit keyring); echo s > "$W/s"; commit one >/dev/null
+  if [ "$1" = good ]; then stag v0.1.0 k1; git -C "$W" cat-file tag v0.1.0 > "$T/tag"; shift
+  else printf 'object %s\ntype commit\ntag v0.1.0\ntagger t <t@example.com> 1700000000 +0000\n\nAIOS v0.1.0\n' "$(git -C "$W" rev-parse HEAD)" > "$T/tag"; fi
+  for k in "$@"; do block "$k" >> "$T/tag"; done
+  git -C "$W" update-ref refs/tags/v0.1.0 "$(git -C "$W" hash-object -t tag -w --stdin < "$T/tag")"
+  git -C "$W" push -qf origin refs/tags/v0.1.0 2>/dev/null; clone; }
+yes_run(){ OUT=$(GIT_CONFIG_GLOBAL="$T/yes.cfg" python3 "$1" "$T/C" "$S" 2>&1); RC=$?; }
+git_says_yes(){ GIT_CONFIG_GLOBAL="$T/yes.cfg" git -C "$T/C" verify-tag refs/tags/v0.1.0 >/dev/null 2>&1; }
+strip(){ # strip <out> <python expression on s>...: the verifier without one part, refused if nothing changed
+  python3 - "$VR" "$@" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+for rule in sys.argv[3:]:
+    new = s.replace("if blocks != [", "if False and blocks != [") if rule == "count" else s.replace('"-c", "%s=false"' % rule, '"-c", "x.y=false"')
+    if new == s: sys.exit("nothing to strip for " + rule)
+    s = new
+open(sys.argv[2], "w", encoding="utf-8").write(s)
+PY
+}
+P3="gpg.program gpg.openpgp.program gpg.x509.program"
+strip "$T/vr-nocount.py" count && strip "$T/vr-noprog.py" $P3 && strip "$T/vr-neither.py" count $P3 \
+  && strip "$T/vr-nox509.py" count gpg.x509.program && strip "$T/vr-nopgp.py" count gpg.program gpg.openpgp.program \
+  || no "MUTANT could not be built: a part of the signature rule is gone"
+tagged good; yes_run "$VR"; expect "control: one SSH signature by the trusted key verifies here" 0 verified v0.1.0
+tagged "PGP SIGNATURE"; git_says_yes && ok "control: git itself accepts the stand-in's answer" || no "control: the stand-in never says yes, so the cases below prove nothing"
+for kind in "PGP SIGNATURE" "PGP MESSAGE" "SIGNED MESSAGE" "good PGP SIGNATURE" "good SSH SIGNATURE"; do
+  case "$kind" in good*) tagged good "${kind#good }" ;; *) tagged "$kind" ;; esac
+  yes_run "$VR"; expect "a tag with ($kind) is refused" 2 refused v0.1.0
+  [ "$kind" = "good SSH SIGNATURE" ] && continue      # ssh-keygen refuses it whatever the settings are
+  yes_run "$T/vr-nocount.py"; expect "  ... by the program settings alone" 2 refused v0.1.0
+  yes_run "$T/vr-noprog.py"; expect "  ... by the signature count alone" 2 refused v0.1.0
+  yes_run "$T/vr-neither.py"; [ "$RC" = 0 ] && ok "  ... MUTANT: with neither, it gets through" || no "  ... MUTANT survived: with neither, it is still refused" "rc=$RC $OUT"
+done
+tagged "SIGNED MESSAGE"; yes_run "$T/vr-nox509.py"; [ "$RC" = 0 ] && ok "MUTANT: the x509 setting is what stops an x509 tag" || no "MUTANT survived: x509 setting" "rc=$RC $OUT"
+tagged "PGP SIGNATURE"; yes_run "$T/vr-nopgp.py"; [ "$RC" = 0 ] && ok "MUTANT: the PGP settings are what stop a PGP tag" || no "MUTANT survived: PGP settings" "rc=$RC $OUT"
+
 # The spec uses it the way the design says.
 U="$ROOT/plugins/aios/commands/update.md"
 grep -q 'python3 "$HOME/aios/hooks/install/verify-release.py" "$CLONE"' "$U" && ok "update.md runs the installed verifier, not the clone's copy" || no "update.md does not run the installed verifier"
 grep -q 'the release verifier failed (exit $RC)' "$U" && ok "update.md treats a crashed verifier as refused" || no "a crashed verifier is not treated as refused"
 grep -q 'git -C "$CLONE" checkout -q --detach "$COMMIT"' "$U" && ok "update.md applies exactly the verified commit, detached" || no "update.md does not detach to the verified commit"
+# On Windows a text stdout ends the line with CRLF, and the commit is its last field (#644): git refuses
+# "<commit>\r", so nothing would be applied. The step runs as written, with the verifier as it is and as
+# it was before the fix (an older one may be the installed copy). The stand-in python3 gives stdout
+# Windows' line ending, and says it is Windows only while the script sets its streams up.
+BLK=$(awk '/^\*\*Which commit this run applies/{f=1} f && /^```bash$/{g=1; next} g && /^```$/{exit} g' "$U")
+[ -n "$BLK" ] || no "could not extract the step that picks the commit"
+mkdir -p "$T/wb" "$T/H/aios/.aios-run" "$T/H/aios/hooks/install"
+cat > "$T/win.py" <<'PY'
+import runpy, subprocess, sys, tempfile   # both read the real platform when first imported
+real, setup = sys.platform, sys.stderr.reconfigure
+def done(**k): sys.platform = real; setup(**k)
+sys.stderr.reconfigure = done
+sys.stdout.reconfigure(newline="\r\n"); sys.argv = sys.argv[1:]
+if "win32" in open(sys.argv[0], encoding="utf-8").read(): sys.platform = "win32"
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v python3)" "$T/win.py" > "$T/wb/python3"; chmod +x "$T/wb/python3"
+new_upstream; ring "$W/.github/release-keys/allowed_signers" "$K1"; S=$(commit keyring)
+echo w > "$W/w"; REL=$(commit one); stag v0.1.0 k1; echo x > "$W/x"; commit after >/dev/null; clone
+VC="$T/H/aios/.aios-run/update-check"; rm -rf "$VC"; cp -R "$T/C" "$VC"; HEAD0=$(git -C "$VC" rev-parse HEAD)
+sed '/^if sys.platform == "win32":$/,/^$/d' "$VR" > "$T/vr-old.py"
+OUT=$(PATH="$T/wb:$PATH" python3 "$VR" "$T/C" "$S")
+case "$OUT" in *$'\r'*) no "the verifier still ends its line with CRLF on Windows" ;; verified*"$REL") ok "on Windows the verifier's line has no carriage return" ;; *) no "the verifier gave no verdict in this harness" "$OUT" ;; esac
+PATH="$T/wb:$PATH" python3 "$T/vr-old.py" "$T/C" "$S" | LC_ALL=C grep $'\r' >/dev/null && ok "control: without the guard it does" || no "control: this harness never writes CRLF, so the cases here prove nothing"
+for v in "$VR" "$T/vr-old.py"; do for sh in bash zsh; do
+  command -v $sh >/dev/null || continue
+  cp "$v" "$T/H/aios/hooks/install/verify-release.py"; git -C "$VC" checkout -q --detach "$HEAD0"
+  OUT=$(HOME="$T/H" PATH="$T/wb:$PATH" $sh -c "$(printf '%s\n' "$BLK" | sed "s/{stored_hash}/$S/")" 2>&1); RC=$?
+  [ "$RC" = 0 ] && [ "$(git -C "$VC" rev-parse HEAD)" = "$REL" ] && ok "$sh: on Windows the step stands at the verified release ($(basename "$v"))" || no "$sh: on Windows the step does not reach the verified release ($(basename "$v"))" "rc=$RC $OUT"
+done; done
 printf '\n-- %d passed, %d failed --\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

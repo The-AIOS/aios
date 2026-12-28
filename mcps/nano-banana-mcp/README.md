@@ -8,7 +8,8 @@ Single tool: `generate_image(prompt, output_path?, aspect_ratio?, reference_imag
 
 - **Model:** `gemini-2.5-flash-image` by default (Nano Banana, released Aug 2025). Set `NANO_BANANA_MODEL` in the server's env to use a newer image model, or pass `model` per call
 - **Aspect ratios:** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`
-- **Output:** PNG, saved to `output_path` (default: `~/aios/vault/02 - assets/generated/{timestamp}.png`)
+- **Output:** PNG, saved to `output_path` (default: `~/aios/vault/02 - assets/generated/{timestamp}.png`). The name must end in `.png`, `.jpg`, `.jpeg` or `.webp`. It can replace another picture, never a file of another kind or a link.
+- **Reference images:** real PNG, JPEG or WebP files, up to 20 MB each
 
 ## Keeping a character the same: `reference_images`
 

@@ -28,6 +28,8 @@ Set up my AI-OS from https://github.com/The-AIOS/aios
 
 Claude first offers the [AIOS App](https://github.com/The-AIOS/aios-app/releases/latest), the simplest way to run it: a desktop app for macOS, Windows and Linux that installs Claude Code and the toolchain with you. Prefer the terminal? Say so, and Claude reads [SETUP.md](./SETUP.md), clones the framework, and then talks you through the rest — a guided conversation rather than an install. You are asked for your name and little else before you see it work; the connectors (calendar, Slack, repos) are offered afterwards, once you have something to connect them to.
 
+**Prefer the Claude app to a terminal?** Paste the same line in its **Code** tab; [what it needs](#the-canonical-setup-sequence) is under *pick a door*.
+
 **Don't have Claude Code yet?** → [SETUP.md → Prerequisites](./SETUP.md#prerequisites) for OS-specific install (~5-20 min). Then come back and run the line above.
 
 **Want the deeper "what is this and why?" before installing?** → keep reading, or read the full **[Operating Manual](https://www.the-aios.com/#manual)** — 21 sections from first principles to 24/7 containment, online or as a PDF.
@@ -46,7 +48,7 @@ The AIOS turns AI into a team — a legal you, an accountant you, a marketing yo
 
 For anyone navigating AI-overwhelming days — senior executives, builders, founders, operators. AI alone multiplies confusion. The AIOS gives you the structure (prompt, context, intent, collaboration) where clarity emerges, then allows you to amplify yourself and your team with AI co-workers.
 
-If you want to make the most of AI without losing what makes you irreplaceable — and without IP/PII risk — **this is for you**.
+If you want to make the most of AI without losing what makes you irreplaceable, **this is for you**.
 
 ---
 
@@ -174,7 +176,7 @@ Equally true for [`/aios:collaborate`](./plugins/aios/commands/collaborate.md) �
 │   └── <company>/           ← company-distributed
 ├── hooks/                   ← Pipeline scripts + statusLine + UserPromptSubmit
 │   ├── *.{py,sh,ps1}        ← framework: pipeline-executor, markitdown, inject-datetime
-│   ├── claude-identity/     ← framework: quota autopilot (multi-account rotation, macOS)
+│   ├── claude-identity/     ← framework: switch between your own Claude accounts (macOS, Linux, Windows)
 │   ├── custom/              ← your personal extensions
 │   └── <company>/           ← company-distributed
 ├── mcps/                    ← Vendored MCP servers
@@ -214,12 +216,13 @@ If the [30-second version at the top](#get-started-the-30-second-version) was en
 
 **You type one sentence. Your Claude session does the rest and asks you when it needs something from you.** There is no second command to remember — `SETUP.md` hands off to the interview itself, so what looks like two stages below is one continuous conversation from your side.
 
-**First, pick a door.** Two exist, and this page used to describe only one:
+**First, pick a door.** There are three:
 
 - **The AIOS App** — a desktop app for macOS, Windows and Linux. Four steps, each verified, nothing to type. If you would rather not open a terminal, start here: [releases](https://github.com/The-AIOS/aios-app/releases).
 - **A terminal** — if you already live in one, or you want to watch every command. The rest of this section is that path.
+- **The Claude app** — open its **Code** tab, start a **Local** session, and paste the sentence below. If it already shows a folder, keep it; setup makes `~/aios` itself. It needs a paid Claude plan. The app runs on macOS, Windows and Linux (beta, Ubuntu and Debian); so far we have seen this setup go through on a Mac.
 
-Either way you land in the same conversation and the same vault; the App simply runs Stage 1's commands for you, in a terminal you can watch.
+Whichever you pick, you land in the same conversation and the same vault; the AIOS App simply runs Stage 1's commands for you, in a terminal you can watch.
 
 **Stage 1 — the install (~5 min, Claude working, you mostly watching).** Open any terminal with Claude Code installed and say: *"Set up my AI-OS from `https://github.com/The-AIOS/aios`"*. Claude clones the framework, registers the one connector the vault itself needs, and wires up your tools. It does not ask you which services you use — that comes later, in Step 2, after you have seen the system run.
 
@@ -233,7 +236,7 @@ See [SETUP.md](./SETUP.md) for prerequisites + the canonical setup flow · [STAR
 
 ## What's inside
 
-Once set up, your vault comes with **28 commands, task agents across 7 bundles, bundled skills across 4 source folders, bundled MCPs, and standalone tools** — all accessible by describing what you need. See [TOOLS.md](./TOOLS.md) for the full menu.
+Once set up, your vault comes with **29 commands, task agents across 7 bundles, bundled skills across 4 source folders, bundled MCPs, and standalone tools** — all accessible by describing what you need. See [TOOLS.md](./TOOLS.md) for the full menu.
 
 The 10 bundled MCPs (Obsidian, Google Workspace, Slack, Atlassian, NotebookLM, Playwright, Nano Banana, PDF Generator, Spotify DJ, Stitch) authenticate independently of your Anthropic OAuth grant, survive account switches, and live in the vault — policy: **local over remote**. See [`mcps/_index.md`](./mcps/_index.md) for the canonical list, auth requirements, and add-a-new-MCP pattern.
 

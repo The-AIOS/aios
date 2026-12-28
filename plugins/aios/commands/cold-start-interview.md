@@ -4,7 +4,7 @@ tags:
   - command
   - onboarding
 description: First-touch interview for a freshly-cloned AIOS vault. Walks the new operator through USER.md, declared context, bundle install choices, MCP setup, and optional Anthropic plugins. Run once, immediately after `git clone`.
-allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*), Bash(UV_CACHE_DIR=* uv run ~/aios/hooks/install/connector-readiness.py*)
+allowed-tools: mcp__obsidian__*, Read, Write, Edit, Bash(git:*), Bash(gh:*), Bash(npx:*), Bash(claude:*), Bash(ls:*), Bash(cat:*), Bash(stat:*), Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py)
 argument-hint: "(no arguments — fully interactive)"
 ---
 
@@ -762,7 +762,7 @@ readiness check (its step 5). If the operator skipped every connector, or you le
 run it yourself before the close:
 
 ```bash
-UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/install/connector-readiness.py
+uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py
 ```
 
 Relay it in one or two plain lines, never as a list of errors: *"/today will plan without your

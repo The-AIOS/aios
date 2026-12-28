@@ -568,6 +568,81 @@ chk "probe: the NEW r1 (never attached) is NOT reconnected" "$(fired)" "0"
 rm -f "$CLAUDE_CONFIG_DIR/sessions/r1.json"; trigger; clear_reqs
 trigger   # learn both before the concurrency cases
 
+echo "== 8n. several account changes within minutes: one second look, one report (#590) =="
+# The real rc-reconnect. Two sessions drop with the first change and stay down; a third comes
+# back. The clock is moved by backdating the two records, never by waiting five minutes.
+for f in "$CLAUDE_CONFIG_DIR"/sessions/*.json; do rm -f "$f"; done
+rm -f "$CLAUDE_CONFIG_DIR"/rc-reconnect.{sent,check,retry}.json "$CLAUDE_CONFIG_DIR/rc-reconnect.log"; clear_reqs
+CHECK="$CLAUDE_CONFIG_DIR/rc-reconnect.check.json"
+rtick() {   # one tick with the real script, then wait for the run it started to finish
+  local n0 n1 i=0; n0=$(grep -c '^rc-reconnect: [0-9]* session' "$CLAUDE_CONFIG_DIR/rc-reconnect.log" 2>/dev/null || true)
+  AIOS_RC_RESEND_SECS=300 $PYBIN -c "
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('w', sys.argv[1])
+w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
+w.RC_WAIT_DROP_SECS = 1; real = w._start_rc
+w._start_rc = lambda *a: (print('started'), real(*a))
+w.reconnect_if_account_changed(sys.argv[1])
+" "$REALDIR/_watch.py" > "$FIX/rtick.out" 2>>"$FIX/trigger.err"
+  grep -q started "$FIX/rtick.out" || return 0
+  while [ "$i" -lt 300 ]; do n1=$(grep -c '^rc-reconnect: [0-9]* session' "$CLAUDE_CONFIG_DIR/rc-reconnect.log" 2>/dev/null || true)
+    [ "${n1:-0}" -gt "${n0:-0}" ] && return 0; sleep 0.1; i=$((i+1)); done
+  bad "the run a tick started did not finish in 30 s"; }
+ago() { $PYBIN -c "
+import json,os,sys
+for p in sys.argv[2:]:
+    if not os.path.exists(p): continue
+    d=json.load(open(p))
+    for r in d.values():
+        for k in ('at','tried'):
+            if k in r: r[k]-=int(sys.argv[1])
+    json.dump(d,open(p,'w'))
+" "$1" "$CHECK" "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"; }
+owes() { $PYBIN -c "
+import json,sys,os; p=sys.argv[1]; print(' '.join(sorted(json.load(open(p)))) if os.path.exists(p) else '')" "$CHECK"; }
+for s in k1 k2 k3 k4; do mksession "$s" "$LIVE_PID" "idle"; done
+rtick                                                       # learn all four
+for s in k1 k2 k3 k4; do mksession "$s" "$LIVE_PID" "idle" no; done
+set_account "k-a@example.com"; rtick
+clear_reqs; ago 40; set_account "k-b@example.com"; rtick    # nobody is back yet: still targets
+chk "a second change still targets the sessions the first one dropped" "$(nreq k1)$(nreq k2)$(nreq k3)$(nreq k4)" "1111"
+# The third change: the command went out for this account seconds before the session dropped again.
+clear_reqs; ago 40; set_account "k-c@example.com"
+$PYBIN -c "
+import json,sys,time,hashlib
+k=hashlib.sha256(b'k-c@example.com').hexdigest()[:16]
+json.dump({n:{'at':int(time.time())-20,'seat':k} for n in ('k1','k2','k3','k4')}, open(sys.argv[1],'w'))
+" "$CLAUDE_CONFIG_DIR/rc-reconnect.sent.json"
+rtick
+chk "the third change skips them all as already sent" "$(reqs)" "0"
+mksession "k3" "$LIVE_PID" "idle"                           # k3 comes back inside the window
+event k4 deliberate now                                     # k4's operator turned it off
+rtick; chk "inside the window nothing is sent" "$(reqs)" "0"
+chk "a session that came back, and one turned off by hand, leave the list" "$(owes)" "k1 k2"
+ago 200; rtick; chk "still inside the window: nothing" "$(reqs)" "0"
+ago 100; rtick
+chk "the window over: each session still down gets the command once" "$(nreq k1)$(nreq k2)$(nreq k3)$(nreq k4)" "1100"
+clear_reqs; rtick; ago 200; rtick; chk "and not again on later ticks" "$(reqs)" "0"
+mksession "k2" "$LIVE_PID" "idle"                           # the second try brings k2 back
+rtick; L0=$(grep -c 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log" || true)
+ago 110; rtick; ago 400; rtick; rtick
+chk "one report, once" "$(( $(grep -c 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log") - L0 ))" "1"
+case "$(grep 'still disconnected after a second try' "$CLAUDE_CONFIG_DIR/quota-watch.log" | tail -1)" in
+  *"Remote Control: k1 is still"*) ok "it names the session that stayed down" ;; *) bad "the report does not name k1" ;; esac
+chk "nothing is sent after the report" "$(reqs)" "0"
+chk "and the list is empty" "$(owes)" ""
+# Another session under a listed name is not the one that dropped.
+set_account "k-d@example.com"; mksession "k2" "$LIVE_PID" "idle" no; rtick; clear_reqs
+$PYBIN -c "
+import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['sessionId']='sid-other'; json.dump(d,open(p,'w'))" "$CLAUDE_CONFIG_DIR/sessions/k2.json"
+ago 400; rtick; chk "a new session under the name is never sent the command" "$(nreq k2)" "0"
+# The watcher's window must be the script's, or the second try lands inside it and is skipped.
+chk "the watcher and rc-reconnect agree on the window" \
+  "$(sed -n 's/^RC_RESEND_SECS = \([0-9]*\).*/\1/p' "$WATCH")" "$(sed -n 's/.*AIOS_RC_RESEND_SECS:-\([0-9]*\)}.*/\1/p' "$SCRIPT")"
+for s in k1 k2 k3 k4; do rm -f "$CLAUDE_CONFIG_DIR/sessions/$s.json" "$TX/sid-$s.jsonl"; done
+rm -f "$CLAUDE_CONFIG_DIR"/rc-reconnect.{sent,check,retry}.json; clear_reqs
+mksession "alpha" "$LIVE_PID" "idle"; mksession "beta" "$LIVE_PID" "busy"
+
 echo "== 9. CONCURRENCY: one change seen by 8 observers =="
 N=8
 rm -f "$FIX/fired.log"

@@ -366,10 +366,10 @@ OUT="$(AIOS_ROOT="$V" $PYBIN "$H" cache 2>&1)"; RC=$?
 [ $RC -eq 0 ] && ok "\$AIOS_ROOT is honoured when --vault is absent" || no "\$AIOS_ROOT ignored (rc=$RC)" "$OUT"
 OUT="$(AIOS_ROOT="$TMP/no-such-vault" $PYBIN "$H" --vault "$V" cache 2>&1)"; RC=$?
 [ $RC -eq 0 ] && ok "--vault wins over \$AIOS_ROOT" || no "--vault did not override the environment (rc=$RC)" "$OUT"
-if grep -E 'hooks/context/recall\.py' hooks/_index.md | grep -F 'UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run' >/dev/null; then
+if grep -E 'hooks/context/recall\.py' hooks/_index.md | grep -F 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/recall.py' >/dev/null; then
   ok "hooks/_index.md documents the sandbox-safe uv invocation"
 else
-  no "hooks/_index.md lacks the 'UV_CACHE_DIR=... uv run' invocation for recall.py"
+  no "hooks/_index.md lacks the 'uv run --cache-dir ...' invocation for recall.py"
 fi
 grep -F 'tests/recall.test.sh' hooks/_index.md >/dev/null && ok "hooks/_index.md names this test as its guard" || no "hooks/_index.md does not name tests/recall.test.sh"
 if command -v uv >/dev/null 2>&1; then
@@ -381,12 +381,12 @@ fi
 # Opt-in: nothing runs it. The floor may NAME it in one line of text, so sessions learn it
 # exists (a tool nobody knows about is never used), but no hook imports or calls it.
 if grep -rn 'recall' hooks/context/floor-at-start.py hooks/install/install-settings.py >/dev/null 2>&1 \
-   || grep -n 'recall' hooks/context/context-floor.py | grep -vE '^[0-9]+:[[:space:]]*(w\(|.uv run ~/aios/hooks/context/recall\.py|#)' | grep -q .; then
+   || grep -n 'recall' hooks/context/context-floor.py | grep -vE '^[0-9]+:[[:space:]]*(w\(|.~/aios/hooks/context/recall\.py|#)' | grep -q .; then
   no "recall.py is called from the floor or a session hook" "it is opt-in by contract: named, never run"
 else
   ok "opt-in: no hook imports or calls it"
 fi
-if $PYBIN hooks/context/context-floor.py --print "$V" 2>/dev/null | grep -F 'uv run ~/aios/hooks/context/recall.py "<words>"' >/dev/null; then
+if $PYBIN hooks/context/context-floor.py --print "$V" 2>/dev/null | grep -F 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/recall.py "<words>"' >/dev/null; then
   ok "the floor names recall.py once, where every session reads"
 else
   no "the floor does not name recall.py" "a tool no session knows about is never used"

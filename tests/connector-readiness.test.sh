@@ -198,9 +198,9 @@ assert "google-workspace" in r["/aios:7plan"].get("optional", {})
 echo "── 8. setup runs it ──"
 for f in mcps-setup cold-start-interview; do
   C="$REPO/plugins/aios/commands/$f.md"
-  awk '/^```bash/{b=1;next} /^```/{b=0} b' "$C" | grep -F 'uv run ~/aios/hooks/install/connector-readiness.py' | grep -F 'UV_CACHE_DIR=' >/dev/null \
-    && ok "$f runs the check (through uv, with UV_CACHE_DIR)" || no "$f does not run the check"
-  awk 'NR==1&&/^---/{f=1;next} f&&/^---/{exit} f' "$C" | grep -F 'hooks/install/connector-readiness.py' >/dev/null \
+  awk '/^```bash/{b=1;next} /^```/{b=0} b' "$C" | grep -F 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py' >/dev/null \
+    && ok "$f runs the check (through uv, with --cache-dir)" || no "$f does not run the check"
+  awk 'NR==1&&/^---/{f=1;next} f&&/^---/{exit} f' "$C" | grep -F 'Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/install/connector-readiness.py)' >/dev/null \
     && ok "$f allows it in allowed-tools" || no "$f allowed-tools does not permit the check"
 done
 

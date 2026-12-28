@@ -149,7 +149,7 @@ grep -qF 'sources["google_tasks_list"], quiet_hidden(today_str)' hooks/pipeline/
 
 # ── C. the commands prescribe the store ─────────────────────────────────────────────────────
 C=plugins/aios/commands
-RUN='UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/vault/quiet-until.py'
+RUN='uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/quiet-until.py'
 grep -qF "$RUN release)\` — **deferred items whose date has come**" $C/today.md \
   && ok "C1. /today runs release in its bootstrap batch" || no "C1. /today does not run release"
 grep -qF "$RUN list\` once, before the carry extraction" $C/today.md \

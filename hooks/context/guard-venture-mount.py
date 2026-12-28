@@ -31,8 +31,31 @@ for _stream in (sys.stdout, sys.stderr):
         except (ValueError, OSError):
             pass  # a wrapped or redirected stream that cannot be reconfigured
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))
+from _same_path import same_name  # noqa: E402
+
 GUARDED_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
-MOUNT_SEGMENT = "/context/ventures/"
+
+
+def venture_folder(path):
+    """The outermost `context/ventures/{v}` that holds `path`, or None."""
+    here, found = path, None
+    while True:
+        ventures = os.path.dirname(here)
+        context, name = os.path.split(ventures)
+        if not name:
+            return found
+        if same_name(name, "ventures", context) and same_name(os.path.basename(context), "context", os.path.dirname(context)):
+            found = here
+        here = ventures
+
+
+def marker_of(venture_dir):
+    """The `.{venture}-sync` file (or any `.*-sync`) that says this folder is a mount, or None."""
+    own = os.path.join(venture_dir, ".{}-sync".format(os.path.basename(venture_dir)))
+    if os.path.isfile(own):
+        return own
+    return next(iter(glob.glob(os.path.join(glob.escape(venture_dir), ".*-sync"))), None)
 
 
 def allow():
@@ -54,24 +77,16 @@ def main():
     if not path:
         allow()
 
-    norm = os.path.abspath(os.path.expanduser(path)).replace(os.sep, "/")
-    idx = norm.find(MOUNT_SEGMENT)
-    if idx == -1:
-        allow()  # not under any ventures/ mount tree -> fine (incl. the source repo itself)
-
-    rest = norm[idx + len(MOUNT_SEGMENT):]
-    venture = rest.split("/")[0] if rest else ""
-    if not venture:
-        allow()
-    venture_dir = norm[:idx + len(MOUNT_SEGMENT)] + venture
-
-    # Authoritative signal: a `.{venture}-sync` marker (or any `.*-sync`) in the venture folder.
-    marker = os.path.join(venture_dir, ".{}-sync".format(venture))
-    if not os.path.isfile(marker):
-        fallback = glob.glob(os.path.join(venture_dir, ".*-sync"))
-        if not fallback:
-            allow()  # ventures/ folder with no sync marker -> vault-native -> allow
-        marker = fallback[0]
+    given = os.path.abspath(os.path.expanduser(path))
+    marker = venture = None
+    for p in (given, os.path.realpath(given)):
+        venture_dir = venture_folder(p)
+        marker = venture_dir and marker_of(venture_dir)
+        if marker:
+            venture = os.path.basename(venture_dir)
+            break
+    if not marker:
+        allow()  # not under any ventures/ mount tree (incl. the source repo itself), or vault-native
 
     repo = "(see marker file)"
     try:

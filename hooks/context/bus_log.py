@@ -31,6 +31,9 @@ for _stream in (sys.stdout, sys.stderr):
         except (ValueError, OSError):
             pass
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__)))
+from _same_path import inside  # noqa: E402
+
 LOG = os.environ.get("AIOS_BUS_LOG") or os.path.expanduser("~/.aios/bus-sent.jsonl")
 INBOX = os.path.expanduser("~/.aios/spawn-inbox")
 KEEP_SECONDS = 14 * 86400
@@ -94,9 +97,12 @@ def record(req, via):
 
 def in_inbox(path, inbox=None, pathmod=os.path):
     """normcase+normpath both sides: on Windows expanduser gives C:\\Users\\x/.aios/spawn-inbox
-    (mixed separators), so a plain startswith never matched and NOTHING was fingerprinted there."""
+    (mixed separators), so a plain startswith never matched and NOTHING was fingerprinted there.
+    Then the folders themselves are compared (_same_path)."""
     box = pathmod.normcase(pathmod.normpath(inbox or INBOX))
-    return pathmod.normcase(pathmod.normpath(path)).startswith(box + pathmod.sep)
+    if pathmod.normcase(pathmod.normpath(path)).startswith(box + pathmod.sep):
+        return True
+    return pathmod is os.path and inside(path, inbox or INBOX)
 
 
 def is_bus_prompt(text):

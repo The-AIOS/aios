@@ -31,7 +31,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 # The ratchet. Raise it DELIBERATELY, in the PR that needs the room, never to get green.
-CEILING=93399
+CEILING=48700
+# -44699 (v0.8.28, #639): every rule kept with its reason in one line; the stories and measurements moved to
+# docs/why-these-rules.md, which a session reads before changing a rule. The ceiling is the file plus a stated
+# margin of about 1,000 B, and stays under the 50,000 B at which /aios:housekeeping flags any CLAUDE.md.
 # +164 (v0.8.25, #341): § Live daily-note ledger records a deferral the turn it is spoken; a deferral said only in
 # chat is the one case no command can catch, so the rule has to reach every session.
 # -1903 (v0.8.22, #447): § Documentation map, a catalogue of the root docs, moved to docs/documentation-map.md

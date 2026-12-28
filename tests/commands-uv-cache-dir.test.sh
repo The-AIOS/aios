@@ -5,22 +5,25 @@
 # `uv` insists on ~/.cache/uv. A sandboxed Bash tool may write the vault and
 # $TMPDIR only, so a bare `uv run` dies before running anything — and a hook
 # that prints nothing reads exactly like a hook that found nothing. CLAUDE.md
-# answers this with UV_CACHE_DIR, and tests/context-floor-invocation.test.sh
+# answers this with --cache-dir, and tests/context-floor-invocation.test.sh
 # holds the floor to it. The commands drifted: /aios:housekeeping prescribed
 # the prefix for one bucket and dropped it two buckets later (Bucket 30's
 # context-load-audit, Bucket 31's context-rungs), and /aios:close-day did the
 # same for the two route-insight excisions.
 #
+# The cache is a flag, not `UV_CACHE_DIR=…` in front (#614): Claude Code asks for
+# approval on a command that starts with an assignment, even inside the sandbox.
+#
 # Three checks:
 #   1. SCAN — no fenced command line in plugins/aios/commands/*.md starts with a
-#      bare `uv run`. One exemption: a command whose allowed-tools frontmatter
+#      bare `uv run`, and no framework text puts the assignment in front. One exemption: a command whose allowed-tools frontmatter
 #      pins that exact bare invocation (`Bash(uv run <script>:*)`) — prefixing
 #      it would stop matching its own permission, which is a different fix.
 #   2. MUTANT — the scan must flag a copy of housekeeping.md with the prefix
 #      stripped back off, or check 1 passes vacuously.
 #   3. RUN — the route-insight line close-day prescribes is extracted and run
 #      against a HOME whose cache cannot be written, with a CONTROL that strips
-#      UV_CACHE_DIR and must produce nothing, fail naming the default cache
+#      --cache-dir and must produce nothing, fail naming the default cache
 #      folder, and run once ~/.cache is made writable. Same mechanism
 #      and caveats as context-floor-invocation (env -u, XDG_CACHE_HOME cleared).
 # ─────────────────────────────────────────────────────────────────────────────
@@ -32,7 +35,7 @@ ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ $# -gt 1 ] && printf '       %s\n' "$2"; return 0; }
 sk(){ SKIP=$((SKIP+1)); printf '  skip %s\n' "$1"; }
 
-echo "== commands: uv run carries UV_CACHE_DIR =="
+echo "== commands: uv run carries --cache-dir =="
 
 # Prints "file:line: text" for each bare `uv run` inside a fenced block that the
 # file's allowed-tools does not pin. Empty output = clean.
@@ -49,6 +52,7 @@ bare_uv_runs() {
     /^[[:space:]]*```/ { fence = !fence; next }
     fence && /^[[:space:]]*uv run / {
       line = $0; sub(/^[[:space:]]*/, "", line)
+      if (index(line, "uv run --cache-dir \"$HOME/aios/.aios-run/uv-cache\" ") == 1) next
       split(line, w, " "); cmd = "uv run " w[3]
       if (index(pinned, "|" cmd "|") == 0) printf "%s:%d: %s\n", FILENAME, FNR, line
     }
@@ -79,15 +83,26 @@ if [ -z "$tmp_cache" ]; then
 else
   no "a prescription still puts the uv cache in \$TMPDIR, which macOS purges file by file (#253)" "$(printf '%s' "$tmp_cache" | head -3)"
 fi
-grep -qF 'UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/context/context-floor.py' CLAUDE.md \
+grep -qF 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-floor.py' CLAUDE.md \
   && ok "CLAUDE.md prescribes the floor with the cache in .aios-run/" \
   || no "CLAUDE.md's floor command does not use the .aios-run/ cache"
+
+# No assignment in front, anywhere a session reads a command (#614). CHANGELOG.md keeps the commands
+# older entries named, and tests/ may set the variable for their own runs.
+prefixed(){ grep -rnE 'UV_CACHE_DIR=[^`]*uv run' "$@" 2>/dev/null; }
+hits=$(prefixed CLAUDE.md AGENTS.md SETUP.md TOOLS.md README.md MODEL-ROUTING.md docs templates plugins agents hooks skills)
+[ -z "$hits" ] && ok "no prescription puts UV_CACHE_DIR= in front of uv run (#614)" \
+  || no "a prescription starts with an assignment, so it asks for approval in the sandbox" "$(printf '%s' "$hits" | cut -c1-160 | head -3)"
+# A permission rule names the whole command. A * between uv run and the script allows any other script too.
+hits=$(grep -rnE 'Bash\(uv run --cache-dir [^)]*\*' plugins 2>/dev/null)
+[ -z "$hits" ] && ok "no allowed-tools rule for uv run carries a wildcard" \
+  || no "an allowed-tools rule for uv run is wider than its command" "$(printf '%s' "$hits" | cut -c1-200 | head -3)"
 
 TMP="$(mktemp -d)" || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 # ── 2. mutant: the scan must catch the old shape ─────────────────────────────
 mkdir -p "$TMP/mut"
-sed 's|UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/hooks/context/context-rungs.py|uv run ~/aios/hooks/context/context-rungs.py|' \
+sed 's|uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-rungs.py|uv run ~/aios/hooks/context/context-rungs.py|' \
   plugins/aios/commands/housekeeping.md > "$TMP/mut/housekeeping.md"
 if cmp -s plugins/aios/commands/housekeeping.md "$TMP/mut/housekeeping.md"; then
   no "MUTANT: could not reproduce the old housekeeping line" "the prefixed context-rungs call is gone from the spec"
@@ -97,6 +112,9 @@ else
   no "MUTANT: the scan missed a bare 'uv run' — check 1 proves nothing"
 fi
 
+printf 'run `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/x.py`\n' > "$TMP/mut/old.md"
+[ -n "$(prefixed "$TMP/mut/old.md")" ] && ok "MUTANT: the scan flags the assignment form" || no "MUTANT: the scan missed the assignment form"
+
 # ── 3. RUN the prescribed route-insight line ─────────────────────────────────
 if ! command -v uv >/dev/null 2>&1; then
   sk "uv not installed — the execution half cannot run here"
@@ -104,17 +122,17 @@ if ! command -v uv >/dev/null 2>&1; then
   [ "$FAIL" -eq 0 ]; exit $?
 fi
 
-line=$(grep -m1 'uv run ~/aios/hooks/vault/route-insight.py' plugins/aios/commands/close-day.md | sed 's/^[[:space:]]*//')
+line=$(grep -m1 '^ *uv run .*~/aios/hooks/vault/route-insight.py' plugins/aios/commands/close-day.md | sed 's/^[[:space:]]*//')
 # `~/aios/` becomes "$AIOS_REPO"/ — expanded by the child shell from its environment, quoted, so
 # a checkout path with spaces stays one argument. Splicing $REPO into the program text would not.
 inv=$(printf '%s' "$line" | sed 's|\(route-insight\.py\).*|\1|; s|~/aios/|"$AIOS_REPO"/|')
 case "$inv" in
-  UV_CACHE_DIR=*) ok "close-day prescribes route-insight with UV_CACHE_DIR" ;;
-  *) no "close-day prescribes route-insight without UV_CACHE_DIR" "$line" ;;
+  'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" '*) ok "close-day prescribes route-insight with --cache-dir" ;;
+  *) no "close-day prescribes route-insight without --cache-dir" "$line" ;;
 esac
 
 FAKE="$TMP/home"; mkdir -p "$FAKE/.cache"; chmod 500 "$FAKE/.cache"
-bare=$(printf '%s' "$inv" | sed 's|^UV_CACHE_DIR=[^ ]* ||')
+bare=$(printf '%s' "$inv" | sed 's|^uv run --cache-dir [^ ]* |uv run |')
 
 out_ctl="$TMP/ctl.out"
 env -u UV_CACHE_DIR -u XDG_CACHE_HOME AIOS_REPO="$REPO" HOME="$FAKE" TMPDIR="$TMP" sh -c "$bare --help" >"$out_ctl" 2>"$TMP/ctl.err"

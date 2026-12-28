@@ -86,6 +86,9 @@
 #     sent the command in the last 5 minutes FOR THE SAME ACCOUNT is not sent it again.
 #     Keyed by account because another account change is another drop, which needs the
 #     command again however recent the last one was.
+# A session skipped for that record, or whose command never took, is not forgotten: after an
+# account change the watcher looks at it again when the 5 minutes end, tries once more, and
+# reports it by name if it is still down (#590, _second_look in _watch.py).
 #
 # ============================================================================
 # USAGE

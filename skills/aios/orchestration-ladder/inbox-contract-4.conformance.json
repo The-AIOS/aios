@@ -96,7 +96,7 @@
       }
     },
     {
-      "case": "spawn with an advisor rung (judgment means claude-opus-5-6, never empty)",
+      "case": "an advisor naming a rung is accepted and has no effect (the advisor is retired)",
       "request": {
         "name": "worker",
         "task": "x",
@@ -106,14 +106,14 @@
       "expect": {
         "accept": true,
         "verb": "spawn",
-        "launch_args_contains": [
-          "--settings"
-        ],
-        "advisor_model": "claude-opus-5-6"
+        "launch_args_absent": [
+          "--settings",
+          "--advisor"
+        ]
       }
     },
     {
-      "case": "spawn with an advisor model id",
+      "case": "an advisor naming a model is accepted and has no effect",
       "request": {
         "name": "worker",
         "task": "x",
@@ -122,10 +122,31 @@
       "expect": {
         "accept": true,
         "verb": "spawn",
+        "launch_args_absent": [
+          "--settings",
+          "--advisor"
+        ]
+      }
+    },
+    {
+      "case": "an advisor beside effort: the effort applies, the advisor does not",
+      "request": {
+        "name": "worker",
+        "task": "x",
+        "effort": "low",
+        "advisor": "frontier"
+      },
+      "expect": {
+        "accept": true,
+        "verb": "spawn",
         "launch_args_contains": [
-          "--settings"
+          "--effort",
+          "low"
         ],
-        "advisor_model": "claude-opus-5-6"
+        "launch_args_absent": [
+          "--settings",
+          "--advisor"
+        ]
       }
     },
     {
@@ -181,15 +202,19 @@
       }
     },
     {
-      "case": "an advisor that is not a rung or a model id is dead-lettered",
+      "case": "a malformed advisor is accepted and has no effect: nothing reads it",
       "request": {
         "name": "worker",
         "task": "x",
         "advisor": "x\",\"permissions\":{}"
       },
       "expect": {
-        "accept": false,
-        "dead_letter_field": "advisor"
+        "accept": true,
+        "verb": "spawn",
+        "launch_args_absent": [
+          "--settings",
+          "--advisor"
+        ]
       }
     }
   ]

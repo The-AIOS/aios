@@ -96,6 +96,8 @@ case "$out" in *"! note"*) no "the helper's own Windows status line is reported 
 echo "── parity: every command written is one SETUP §10 prints ──"
 for plat in posix windows; do
   rm -f "$S"; AIOS_WIN_PYTHON=python AIOS_ROOT="C:/Users/<you>/aios" $PYBIN "$H" --settings "$S" --platform $plat --apply >/dev/null
+  AIOS_WIN_PYTHON=python AIOS_ROOT="C:/Users/<you>/aios" $PYBIN "$H" --settings "$S" --platform $plat --avatar on --apply >/dev/null
+  grep -q "avatar-board.py" "$S" || no "$plat: --avatar on added nothing"
   missing=$($PYBIN - "$S" "$ROOT/SETUP.md" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1])); setup=open(sys.argv[2],encoding="utf-8").read()
@@ -116,7 +118,7 @@ $PYBIN - "$H" "$ROOT/SETUP.md" > "$CMDS" <<'PY'
 import importlib.util, json, re, sys
 spec = importlib.util.spec_from_file_location("ins", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 for plat in ("posix", "windows"):
-    for row in m.plan(plat, "/nonexistent/aios", True)[0]:
+    for row in m.plan(plat, "/nonexistent/aios", True, True)[0]:
         print(row[3])
 for lit in re.findall(r'"command":\s*("(?:[^"\\]|\\.)*")', open(sys.argv[2], encoding="utf-8").read()):
     c = json.loads(lit)

@@ -42,7 +42,8 @@ import subprocess
 import sys
 
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
+    # newline: a shell step compares these lines, and a text stdout here would end each one with CRLF (#644).
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.realpath(__file__))

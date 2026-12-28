@@ -10,7 +10,7 @@ type: index
 ---
 # Vault Commands — Index
 
-> Source of truth for all 25 vault command files (this folder: `plugins/aios/commands/`). Synced to plugin marketplace + cache.
+> Source of truth for all the vault command files (this folder: `plugins/aios/commands/`). Synced to plugin marketplace + cache.
 > Marketplace: `~/.claude/plugins/marketplaces/the-aios/plugins/aios/commands/`
 > Cache: `~/.claude/plugins/cache/the-aios/aios/<installed-version>/commands/`
 
@@ -57,6 +57,7 @@ type: index
 | [[prospect]]     | Mine the vault for unnamed opportunities — blind multi-lens sweep, ranked argued menu |
 | [[uninstall]]    | Remove AIOS from this machine: inventory, a confirmed step at a time, the vault last, the provider checklist |
 | [[defenses]]     | How guarded this AIOS is, Standard or Raised, enforced by Claude Code's settings; both directions say what changes, then ask (`--status`, `--raised`, `--standard`, `--dry-run`) |
+| [[card]]         | Make, change or remove a card of your own in the App's sidebar, in plain words, on top of the `boards` skill |
 | [[protected]]    | The opening words of a protected session: one session for something you don't trust, with no internet, connectors or AIOS, and the usual key files hidden. The App's button or one terminal line starts it |
 | [[learned]]      | Distill insights into publish-ready content                                      |
 | [[housekeeping]] | Vault housekeeping — 12 buckets: link/index repair, merges + archival, carry cleanup, table trim, INTENT drift, antifragile compact, plugin-cache verify, permissions audit |

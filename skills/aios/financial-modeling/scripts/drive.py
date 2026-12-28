@@ -3,7 +3,7 @@
 Used by build_model.py (right after building) and monthly_update.py, and run on its
 own as a read-only report:
 
-    UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run --with openpyxl==3.1.5 python drive.py model.xlsx
+    uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" --with openpyxl==3.1.5 python drive.py model.xlsx
 
 Every number here comes from evaluating the workbook's own formulas (xleval.py).
 """
