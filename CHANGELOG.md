@@ -59,7 +59,7 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-24 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
+## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
 `hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · [#672](https://github.com/The-AIOS/aios/issues/672) · AIOS App 0.22.0 · AIOS Glass 0.7.1
 `pairs: aios-app ≥ 0.22.0 · aios-glass ≥ 0.7.1`
