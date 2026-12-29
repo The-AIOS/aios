@@ -436,7 +436,7 @@ Display a copy-paste blob the operator can share with teammates:
 > Mount {Company} venture context in your AIOS vault:
 > /aios:company --mount {source-url}
 >
-> You need access to that repo first. It shows you what arrives and asks before adding it.
+> You need access to that repo first. The command then shows you what will arrive, and asks before adding anything.
 ```
 
 If `mcp__slack__*` is available, optionally offer: *"Want me to draft a Slack message to your team with this invite?"*
@@ -659,7 +659,7 @@ Generate the copy-paste blob for teammates (same shape as Step 7 of `--create`):
 > Mount {Company} venture context in your AIOS vault:
 > /aios:company --mount {source-url}
 >
-> You need access to that repo first. It shows you what arrives and asks before adding it.
+> You need access to that repo first. The command then shows you what will arrive, and asks before adding anything.
 ```
 
 Optionally offer to draft a Slack/email message with this content.
