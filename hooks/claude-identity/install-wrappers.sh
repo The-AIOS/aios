@@ -583,7 +583,8 @@ reach: open what the work points at, to the depth it needs, when it points there
 
   READING EVERY FILE IN declared/, observed/ AND EVERY VENTURE IS NOT THE TOP OF A LADDER.
   It is the degenerate case, correct in two situations only: the whole context is cheaper
-  than deciding what to skip (run `uv run ~/aios/hooks/context/context-rungs.py`; if the verdict
+  than deciding what to skip (run
+  `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-rungs.py`; if the verdict
   says read it all, read it all — when deliberating costs more than acting, do not
   deliberate), or THE TASK IS THE CONTEXT ITSELF — synthesis across their history,
   auditing or compacting the observed files, answering AS them, where an index is a lossy

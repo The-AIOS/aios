@@ -68,7 +68,7 @@ Each mood is its own pose. A second pose for the same mood is never used: swappe
 
 ### With the image tool (`nano-banana`)
 
-**Say this and wait for a yes, before the first call:** *"I'll make about ten pictures with Google's image tool, at about 4 US cents each, on your own key. The description of your character, and the picture you pick, go to Google. Shall I?"* That price is for the tool's default model. If they chose another one, look up its price and say that instead; if you can't tell, say so.
+**Say this and wait for a yes, before the first call:** *"I'll make about ten pictures with Google's image tool, at about 3 US cents each, on your own key. The description of your character, and the picture you pick, go to Google. Shall I?"* That price is for the tool's default model. If they chose another one, look up its price and say that instead; if you can't tell, say so.
 
 1. **Four candidates** for `waiting`, from the description alone, saved with `output_path` in `vault/02 - assets/avatars/{name}/candidates/`. Show them and ask which one. Redo them if none fits, and say what each new round costs.
 2. The one they pick becomes `looks/{look}/waiting.png`. Delete the other candidates.

@@ -14,6 +14,9 @@
 # The cache is a flag, not `UV_CACHE_DIR=…` in front (#614): Claude Code asks for
 # approval on a command that starts with an assignment, even inside the sandbox.
 #
+# The spawn wrappers and the right-context skill hand a session the same lines, so they are held to it
+# too (#675): a worker that measures its context with a bare `uv run` in the sandbox gets nothing back.
+#
 # Three checks:
 #   1. SCAN — no fenced command line in plugins/aios/commands/*.md starts with a
 #      bare `uv run`, and no framework text puts the assignment in front. One exemption: a command whose allowed-tools frontmatter
@@ -67,6 +70,17 @@ else
   no "bare 'uv run' in a command (sandboxed sessions get no output)" "$(printf '%s' "$hits" | head -5)"
 fi
 
+# What a spawned session is told to run (#675), on both systems and in the skill it is pointed at.
+bare_anywhere(){ grep -nE 'uv run( |$)' "$@" /dev/null | grep -vF 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" '; }
+TOLD="hooks/claude-identity/install-wrappers.sh hooks/claude-identity/install-wrappers.ps1 skills/aios/right-context/SKILL.md"
+hits=$(bare_anywhere $TOLD)
+[ -z "$hits" ] && ok "the spawn wrappers and right-context carry no 'uv run' without --cache-dir (#675)" \
+  || no "a spawned session is told to run a bare 'uv run'" "$(printf '%s' "$hits" | cut -c1-200)"
+for f in $TOLD; do
+  grep -qF 'uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-rungs.py' "$f" \
+    && ok "$f names the context-rungs line with the flag" || no "$f does not name the context-rungs line with the flag"
+done
+
 # The exemption is real, not a blanket: learned.md pins page-fit bare.
 grep -q 'Bash(uv run ~/aios/hooks/media/page-fit.py:\*)' plugins/aios/commands/learned.md \
   && ok "exemption is scoped: learned.md pins its page-fit call in allowed-tools" \
@@ -111,6 +125,10 @@ elif [ -n "$(bare_uv_runs "$TMP/mut/housekeeping.md")" ]; then
 else
   no "MUTANT: the scan missed a bare 'uv run' — check 1 proves nothing"
 fi
+
+for f in $TOLD; do sed 's|uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/context-rungs.py|uv run ~/aios/hooks/context/context-rungs.py|' "$f" > "$TMP/mut/told"
+  [ -n "$(bare_anywhere "$TMP/mut/told")" ] && ok "MUTANT: the scan flags $(basename "$f") with the flag stripped" || no "MUTANT: the scan missed a bare line in $f"
+done
 
 printf 'run `UV_CACHE_DIR="$HOME/aios/.aios-run/uv-cache" uv run ~/aios/x.py`\n' > "$TMP/mut/old.md"
 [ -n "$(prefixed "$TMP/mut/old.md")" ] && ok "MUTANT: the scan flags the assignment form" || no "MUTANT: the scan missed the assignment form"

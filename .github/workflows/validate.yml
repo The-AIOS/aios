@@ -1216,6 +1216,9 @@ jobs:
         # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
         run: bash tests/defenses.test.sh
 
+      - name: /aios:defenses offers to make the settings file private again, and only on a yes (#672)
+        run: bash tests/defenses-private-offer.test.sh
+
       - name: a change of the defenses keeps the settings file's permissions (#672)
         run: bash tests/defenses-settings-mode.test.sh
 
@@ -1305,6 +1308,9 @@ jobs:
         # PATH emits the real error strings, and a control runs the OLD inline probe against
         # the same stub to prove the two behaviours are actually separated.
         run: bash tests/freshness-probe.test.sh
+
+      - name: an update first brings the vault level with its own remote, by a plain fast-forward or not at all (#677)
+        run: bash tests/vault-catch-up.test.sh
 
       - name: the deck-builder binds every presenter key it advertises
         # The agent tells operators which keys a generated deck answers to, in prose, while the
@@ -1561,6 +1567,9 @@ jobs:
         # legitimate shape: a project-note task, a daily-note task with an aliased link,
         # closed statuses, and out-of-scope folders (logs/, context/, projects/).
         run: bash tests/unfinished-work.test.sh
+
+      - name: close-day reads the day's commits from every session, and names code kept on one computer only (#366, #381)
+        run: bash tests/code-day.test.sh
 
       - name: CONTRIBUTING routes to all three repos; CHEATSHEET stays an index
         # The contribution graph was one-way: both surface repos told contributors when a
