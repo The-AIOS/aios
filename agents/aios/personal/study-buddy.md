@@ -148,6 +148,7 @@ When the active batch is fully read, propose the next 5 from the backlog using *
 - Do NOT make health claims or prescribe medical protocols. Present what the book says and let the operator decide.
 - If a PDF is too large to read in one pass, read it in sections and synthesize.
 - Respect the operator's existing knowledge — ask before explaining things they may already know deeply.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## See also — knowledge-work patterns (Anthropic-official)
 

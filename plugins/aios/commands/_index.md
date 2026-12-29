@@ -29,7 +29,7 @@ type: index
 | Command              | What it does                                      |
 | -------------------- | ------------------------------------------------- |
 | [[7plan]]            | Weekly strategy across all ventures               |
-| [[drift]]            | Avoidance detector — what's being quietly ignored |
+| [[drift]]            | Asks about the gaps in your notes: what you started and haven't come back to |
 | [[weekly-learnings]] | Consolidate week's daily notes into summary       |
 
 ## Bi-weekly

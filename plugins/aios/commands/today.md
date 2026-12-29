@@ -283,6 +283,7 @@ From the data already loaded — process everything in memory:
 - **Extract carry-forwards: ZERO TOLERANCE for dropped items.** Scan all unchecked `- [ ]` across ALL sections of the most-recent daily note — Rhythm, Parking lot, Horizon, Carries forward, AND the Close of Day `### Carries forward` subsection. **Exclude the `## Agents can handle` section** — it's a regenerated mirror (`- 🤖` lines, not `- [ ]` tasks), rebuilt fresh below, never a carry source. **Session blocks: carry only what was decided** (#337). A thread in a `## Session —` block's *Open threads* is never a carry by itself. If the note's Close of Day has a `### Session threads` list, a thread decided there as carried, routed or dropped is skipped, and so is one decided quiet (its carry, if any, is already in `### Carries forward`). Every other thread (decided `undecided`, a session that closed after close-day ran, or a note from before this change, whose threads may still be `- [ ]`) goes once into the Parking lot as a decision for the operator: `- [ ] Decide: {thread} _(from: {session}; carry, route or drop)_`, **unless an open line or a done twin with the same identity is already in the note** (dedup and the done-twin rule run first, and the `Decide:` prefix is ignored when matching). From then on the `Decide:` line is an ordinary task: it carries, is counted and triaged like any other, and when the operator answers it is replaced by the carry or project to-do they chose, or removed. Dedup by core task name (ignore emojis, time slots, source tags); keep highest carry count + most actionable version. **Then drop any open line whose done twin is in the same note:** if a line with the same core identity (same dedup key; for a sub-item, its parent task is part of the identity) is `[x]`, or struck, anywhere in that note, the task is done and does not carry. Struck means: a strike with ✅ on the line (`~~…~~ ✅`), or a line struck whole, with no live text left beside the strike (the bullet, the checkbox, emojis, time slots and `_(…)_` annotations are not live text; a tag or a note written outside `_(…)_` is). A strike with live text beside it and no ✅ is an edit or a reschedule (`~~Call Bob Tue~~ → Thu`), never a done twin. A struck `## Agents can handle` line closes only a task whose deliverable is the agent's: an agent's draft never closes the operator's send. One task is often written in several places (the morning plan, a session capture written before it shipped, the close-of-day list) and the done mark lands on only one copy; carrying the others re-opens finished work every morning, with a growing carry count that makes it look more urgent each day. **A twin only counts as done when it closes the whole task:** an `[x]` that notes what is still open is partial work and does not count; for a multi-part task only a struck title counts, never struck sub-items alone; a recurring task (daily, per meeting, per time slot) is closed only for the instance that was marked; an open line written after the done one as an explicit reopening stays open, and an open line in the Close of Day `### Carries forward` subsection is never dropped by a twin elsewhere — it is the note's latest word on what carries. When the match is uncertain (similar wording, a different deliverable, a different instance), carry it and say so rather than drop it. After writing today's note, verify per item (clean pass step 2 below): every unique unchecked item from the previous note is placed somewhere (Rhythm / Parking lot / Compass) or was removed on purpose. Carries that have been silent 3+ days still surface.
 - **A line under `### Carries forward` that is not a checkbox is named, never skipped** (#504). The extraction carries `- [ ]` lines, so a plain bullet there (a summary such as `- Parking lot: passes as is, +1 on the counter (…)`, a `*` bullet, a numbered line, a sentence) would drop every item it stands for, and nothing would say so. An indented line under a `- [ ]` task belongs to that task and is not such a line. For each one: when the items it stands for are written in the previous note (its Parking lot, a section it names), carry those items as ordinary tasks; either way, put it in the plan at the top of the Parking lot, quoted: `- [ ] ⚠️ {N} carried lines are not tasks: "{line}"; "{line}" — expand into tasks or drop _(from: {date} Carries forward)_` (`1 carried line is not a task: …` for one). It stays until the operator answers, and carries like any other task until then. Report the count in Message 2.
 - **`unverified` carries** (set by `/close-day` when it could not check an outward action against mail or the calendar) are shown as they are, never as avoidance: no ⚠️ and no reason prompt for them here. The mark means the count may be counting something already done.
+- **A carry count is what the notes show, not what the operator did.** ×N means *still open in N daily notes*. Read it that way whenever a line, a flag or a question is built on it, and name the window and what was read: *"open in the last 8 daily notes; no mail or calendar connected to check it"*. It raises a question (*"done already, or still open?"*), never a verdict on the person. The same goes for a stale-file line: it says when the file was last updated, not that nothing was learned since.
 - **Smart carry triage** — a carry without a decision is guilt on a list. Carry format: `_(carried ×N, reason: {tag})_` where tag ∈ `strategic-deferral` / `blocked-on-{who}` / `needs-challenge` / `waiting-on-date` (a deferral the operator wants silent is not a carry: it goes to the quiet-until store, above). A tagged carry has been triaged — respect it; count alone doesn't escalate.
 
 | Count | No reason tag | With reason tag |
@@ -386,7 +387,7 @@ Structure:
 
 ## Claude's take
 
-> {A single radically candid, motivational, or reframing line drawn from observed context. Not generic inspiration — grounded in what Claude actually knows about this person from growth, patterns, profile, and ecosystem. Could be a nudge toward something being avoided, a reminder of a strength that's relevant today, or a reframe that connects dots. Different every day.}
+> {A single radically candid, motivational, or reframing line drawn from observed context. Not generic inspiration — grounded in what Claude actually knows about this person from growth, patterns, profile, and ecosystem. Could be a question about something with no record of moving, a reminder of a strength that's relevant today, or a reframe that connects dots. Different every day.}
 >
 > {One sentence — short, philosophical, warm. Grounded in today's context but resonates beyond it. The kind of line you'd underline in a book. Not advice, not a pep talk. A truth that lands. Different every day.}
 
@@ -563,7 +564,7 @@ One command suggestion per day, placed after the daily opener as a blockquote. N
 | Day | Command | Why |
 |-----|---------|-----|
 | Monday | `/7plan` | Start the week with strategic orientation |
-| Wednesday | `/drift` | Mid-week honest check — what's being avoided? |
+| Wednesday | `/drift` | Mid-week honest check — what has no record of moving? |
 | Friday | `/weekly-learnings` | Compile the week before it fades |
 
 ### State-based triggers (override day-based when relevant)
@@ -588,11 +589,11 @@ These take priority when the vault signals something specific:
 | `.aios-update` synced date >14 days ago | `/aios:update` |
 | INTENT.md `Updated:` date >14 days ago | (nudge only, not a command — *"Has your trust level changed? Review INTENT.md."*) |
 
-Example phrasing should be specific to today's vault state — never generic. *"Day 5 of sales-materials avoidance — /drift will name what you're avoiding"* beats *"Try /drift."*
+Example phrasing should be specific to today's vault state — never generic. *"No record of the sales materials in 5 daily notes — /drift will ask what is behind it"* beats *"Try /drift."*
 
 ### Rules for suggestions
 - **One per day, max.** Never two.
-- **Never generic.** "Try /drift" is bad. "Day 5 of sales materials avoidance — /drift will name what you're avoiding" is good.
+- **Never generic.** "Try /drift" is bad. "No record of the sales materials in 5 daily notes — /drift will ask what is behind it" is good.
 - **Rotate.** Don't suggest the same command two days in a row, even if the trigger still applies.
 - **Skip if not ready.** If the vault doesn't have enough content for a command to produce value, don't suggest it. Empty vault + `/emerge` = bad experience.
 - **First two weeks:** Stick to day-based triggers (Monday/Wednesday/Friday). Don't overwhelm new users with state-based suggestions until the vault has depth.
@@ -603,21 +604,21 @@ Example phrasing should be specific to today's vault state — never generic. *"
 One nudge per day — a standalone blockquote placed after the command suggestion at the top of the note. This is what makes the system feel alive — it notices things before you do.
 
 ### How it works
-- Pick the ONE task that most benefits from self-awareness (usually the one being avoided or the one with a growth edge)
+- Pick the ONE task that most benefits from self-awareness (usually the one with no record of moving, or the one with a growth edge)
 - Write as a standalone blockquote with the 🔍 emoji. Include `[[wiki-links]]` to the observed context file referenced (e.g. `[[patterns]]`, `[[growth]]`, `[[session-insights]]`) so the reader can click through and see what Claude has observed about them
 - The nudge should be honest but warm — a friend pointing something out, not a performance review
 - The task itself stays clean in the Rhythm section with just its source tag — the nudge lives at the top, not embedded in the task
 
 ### Examples
 ```
-> 🔍 **Nudge:** SALES MATERIALS at day 5 of drift — [[patterns]]: you avoid unglamorous ops when creative energy is high. 30 min. Just start.
+> 🔍 **Nudge:** SALES MATERIALS open in the last 5 daily notes — [[patterns]] says unglamorous ops slip when creative energy is high. Is that it? 30 min would tell.
 > 🔍 **Nudge:** Boundless study 🔥 day 4 streak — [[growth]]: evening discipline is your newest edge. Protect it.
 > 🔍 **Nudge:** Foundations landing page carried ×3 — what's the real blocker? Name it at close-day.
 ```
 
 ### Rules for nudges
 - **One per day, max.** More than one feels like nagging.
-- **Only when grounded.** Must reference an actual pattern or observation from observed context. Never fabricate.
+- **Only when grounded.** Must reference an actual pattern or observation from observed context. Never fabricate. When it rests on something missing from the notes, name the notes it was missing from and ask.
 - **Skip if observed context is empty.** First-week users don't get nudges — there's nothing to draw from yet.
 
 ## Streak and Drift Counters

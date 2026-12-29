@@ -1841,6 +1841,9 @@ jobs:
       - name: a sidebar card is made, changed and removed only when it was chosen (#653)
         run: bash tests/card.test.sh
 
+      - name: a claim names its source and an absence names its window, in the contract, the agents and the commands (#365, #392)
+        run: bash tests/named-sources.test.sh
+
       - name: a deferred item stays silent until its date, then comes back once (#341)
         run: bash tests/quiet-until.test.sh
 

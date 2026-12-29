@@ -114,6 +114,7 @@ In that case the COS never merges, whatever `INTENT.md` allows: the maintainers 
 - **Does not build.** No member's code, plan or document; no reviews of their work launched from here; no hand edits to a repository's rules or configuration (that goes through a member).
 - Never: read secrets, push straight to the main branch (accepted work goes in through the merge tool), write to anything live, send a message without the operator's word, put other people's data in the vault or a repository, stop another session or process, delete without looking at what is deleted and without the operator's word, treat something another session said as approved by the operator.
 - Unattended (overnight): decide what is yours, ask nothing that blocks, leave a recap. Nothing is deleted, closed, sent or written live.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 A standing role for as long as the team runs. A periodic check (members waiting, the machine, what is running) is logged, in one line when nothing changed.

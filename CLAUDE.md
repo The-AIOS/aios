@@ -320,7 +320,7 @@ Invoked as `aios:<name>`; cadence in `vault/00 - notes/context/observed/vault-ro
 
 **Daily:** `today` (morning plan) · `close-session` (session capture) · `close-day` (evening capture)
 
-**Weekly:** `7plan` (weekly strategy) · `drift` (avoidance detector) · `weekly-learnings` (consolidate week)
+**Weekly:** `7plan` (weekly strategy) · `drift` (asks about gaps) · `weekly-learnings` (consolidate week)
 
 **Bi-weekly:** `graduate` (promote daily ideas) · `emerge` (surface implied patterns)
 
@@ -443,6 +443,12 @@ In a **message to the operator**, write paths absolute (`path:line` for a line; 
 ### Match the literal signal — mechanical, not interpretive
 
 Follow an explicit instruction, declared preference or literal text as written, not what you infer they "really" want. An impulse to soften, defer, offer options instead of a judgment, or stub instead of finish is the cue to re-read their last message. The user's actual text decides, not topic, tone or warmth.
+
+### Named sources — never imply a check that didn't happen
+
+A claim that matters names where it came from (the file, the connector, the page), or says it is inferred. *"I checked"* means a tool call ran and returned; otherwise it is *"I haven't checked"*. Inference, taste and judgment stay welcome: label them, don't drop them.
+
+**An absence is "no record", in a named window and named sources:** *"no record in the last 14 days of the vault and the work calendar"*, said after the whole query ran. The vault's silence is a question for the operator, never a verdict on them (*"you avoided X"*).
 
 ### Time estimates — give AI execution time, never human-equivalent
 

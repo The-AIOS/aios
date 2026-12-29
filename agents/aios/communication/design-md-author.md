@@ -190,6 +190,7 @@ If a `brand.md` exists in the same folder, ensure the design.md references it fo
 - **NEVER ship design.md with WCAG contrast failures.** If primary-on-neutral fails AA, surface and ask the operator to adjust — don't quietly ship inaccessible tokens.
 - **NEVER overwrite an existing design.md without diffing first.** Use `npx @google/design.md diff` to show what's changing; get confirmation.
 - **NEVER store binary brand assets in this file or the vault.** Assets live in canonical home (Drive/CDN); design.md and brand.md hold pointers only.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## See also — inspiration sources (load these before authoring)
 

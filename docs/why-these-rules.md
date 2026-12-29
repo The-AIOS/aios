@@ -128,6 +128,12 @@ The sections carry the same names as in `CLAUDE.md`. A section that isn't here h
 
 **Why paste-ready text has no blockquote (#383).** A terminal copies the `>` bar with the text.
 
+## Named sources
+
+**Why an absence names its window and sources (#365).** A vault only holds what someone wrote in it. A query cut by a limit, one calendar out of three, a single session's view or a misspelled field all come back empty in the same way as *"nothing happened"*. On one vault that turned into repeated false statements about the operator (*"you avoided X"*, *"nothing happened on Y"*). Naming the window and the sources lets the person see at once what wasn't looked at.
+
+**Why a claim names its source (#392).** Fluent text sounds checked whether or not anything was. Saying *"inferred"* costs one word and tells the reader how far to trust it. The rule labels guesses; it doesn't forbid them, because a session that only repeats sources is no thinking partner.
+
 ## Time estimates
 
 **Why no human comparison.** The estimate is what people decide with. At nine at night, someone puts off *"45 minutes"* and says yes to *"10 minutes"*, and the work takes 10.
