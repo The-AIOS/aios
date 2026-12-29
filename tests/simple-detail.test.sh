@@ -23,6 +23,7 @@ echo '{broken' > "$S"; v focus --apply >/dev/null; [ $? = 1 ] && [ "$(cat "$S")"
 rm "$S"; v focus --apply >/dev/null; [ "$(val)" = '{"viewMode": "focus"}' ] && ok "no settings file yet: it is created" || no "no file created"
 C=plugins/aios/commands/cold-start-interview.md
 [ "$(grep -c '^3\. \*\*How much detail\*\*' "$C")" = 1 ] && grep -q -- '--view focus --apply' "$C" && ok "setup asks once, and sets the view" || no "setup doesn't ask"
+grep -q "New sessions will also show you the answer without the steps before it" "$C" && ok "and says out loud that the steps will be hidden, and how to get them back" || no "the view changes without a word"
 grep -q '^- \*\*Detail:\*\* technical' USER.md && ok "USER.md holds the answer, technical until someone chooses" || no "USER.md has no Detail line"
 grep -q '^\*\*`Detail: simple` in `USER.md` § Settings\*\*.*no path, command or code' CLAUDE.md && ok "CLAUDE.md honours it in every session" || no "CLAUDE.md doesn't read it"
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"; [ "$FAIL" = 0 ]

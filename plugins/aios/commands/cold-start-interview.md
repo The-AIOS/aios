@@ -311,7 +311,7 @@ Walk through `USER.md` section by section:
    > Step 10 already schedules that check-in; the payload is specified there.
 
 3. **How much detail** — one question, once, in these words: *"When I explain something, do you want it in plain words, or with the technical detail too? You can change this any time."* Record it in `USER.md` § Settings, on the `Detail:` line.
-   - **Plain words** → `simple`. From this moment on, in this setup too: no file path, command or code in what you say, unless they ask for it or have to paste it. Then run `python3 ~/aios/hooks/install/install-settings.py --view focus --apply` silently, so new sessions show the answer without the steps before it. If it says a view is already set, that one is theirs: leave it.
+   - **Plain words** → `simple`. From this moment on, in this setup too: no file path, command or code in what you say, unless they ask for it or have to paste it. Then run `python3 ~/aios/hooks/install/install-settings.py --view focus --apply` silently, so new sessions show the answer without the steps before it. When it really changed the view, say so once: *"Plain words it is. New sessions will also show you the answer without the steps before it. If you'd like to see the steps, tell me."* On that word, run it again with `--view default`. If it says a view is already set, that one is theirs: leave it, and say only *"Plain words it is."*
    - **Technical**, or they'd rather not say → `technical`. Run nothing.
 
 **That is the whole of Core Step 1 — three questions.** Everything below belonged to Step 1 and has been
