@@ -165,6 +165,7 @@ note "$O" gardening.md "updated: 2026-08-01"; case "$(run "$O" 2>&1)" in *'Say "
 case "$(who ecosystem.md)" in *"redraw the map"*) ok "the map is redrawn, not reread" ;; *) no "wrong action for the map" "$out" ;; esac
 case "$out" in *"growth.md"*) no "a file reread and still true was flagged" "$out" ;; *) ok "verified: a reread file starts its clock again" ;; esac
 note "$O" growth.md "updated: 2026-06-01" "verified: soon"; run "$O" >/dev/null 2>&1; [ $? = 2 ] && ok "a verified date it can't read is an error, never a pass" || no "a bad verified date passed"
+note "$O" growth.md "updated: 2026-06-01" "verified: 2099-01-01"; run "$O" >/dev/null 2>&1; [ $? = 2 ] && ok "a verified date in the future is an error too: it would never get old" || no "a future verified date passed"
 rm -rf "$O"
 D="$(cd "$(dirname "$0")/.." && pwd)/plugins/aios/commands"
 grep -q '^## Every warning names the action' "$D/today.md" && grep -q 'Every warning names the action, in `/today`, binds here too' "$D/close-day.md" \

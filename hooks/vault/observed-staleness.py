@@ -196,10 +196,14 @@ def measure(directory, today):
 
         checked = str(fm.get("verified", ""))[:10]
         try:
-            clock = max(when, min(dt.date.fromisoformat(checked), today)) if checked else when
+            seen = dt.date.fromisoformat(checked) if checked else when
         except ValueError:
             errors.append(f"{name}: `verified: {checked}` is not an ISO date — cannot measure")
             continue
+        if checked and seen > today:            # it would count as reread today, every day from now on
+            errors.append(f"{name}: `verified: {checked}` is in the future — cannot measure")
+            continue
+        clock = max(when, seen)
         age = (today - clock).days
         threshold = AGGREGATE_DAYS if name in AGGREGATES else DEFAULT_DAYS
         rows.append({"file": name, "exempt": None, "updated": when.isoformat(),
