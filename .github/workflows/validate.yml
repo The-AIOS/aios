@@ -1562,6 +1562,9 @@ jobs:
         # closed statuses, and out-of-scope folders (logs/, context/, projects/).
         run: bash tests/unfinished-work.test.sh
 
+      - name: close-day reads the day's commits from every session, and names code kept on one computer only (#366, #381)
+        run: bash tests/code-day.test.sh
+
       - name: CONTRIBUTING routes to all three repos; CHEATSHEET stays an index
         # The contribution graph was one-way: both surface repos told contributors when a
         # change belonged to canonical, and canonical told nobody the reverse — while being
