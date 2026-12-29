@@ -38,13 +38,13 @@ TIPS = [
     ("lost", "If you ever don't know what to do next, write *I'm lost*. You get where you are and one next step, not a "
      "manual.", None, ()),
     ("name", "Give a session a name for its job, like *invoices* or *launch*: type `/rename invoices`. You can come back "
-     "to it by that name, with everything it knew.", None, ("rename",)),
+     "to it by that name and carry on where you left it.", None, ("rename",)),
     ("agents", "You have a team of specialists: for accounts, contracts, sales, writing and more. Describe the work and "
      "ask *who can help with this?*", None, ("aios:agent",)),
-    ("intent", "You decide what Claude may do without asking. Say *show me what you can do on your own*, and change "
+    ("intent", "You tell Claude what it may do without asking. Say *show me what you can do on your own*, and change "
      "whatever you want: it's written in your `INTENT.md`.", None, ()),
-    ("remember", "Tell Claude how you like things: *short answers*, *never on Fridays*, *always in Spanish*. Say it once "
-     "and every session after this one knows it.", None, ()),
+    ("remember", "Tell Claude how you like things: *short answers*, *never on Fridays*, *always in Spanish*. Say it once, "
+     "and it's written down for the sessions after this one.", None, ()),
 ]
 
 
