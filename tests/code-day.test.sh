@@ -76,8 +76,13 @@ has "$out" "unsaved: unpushed ~/code/org/ahead | 2 commit(s) on idea, main" && o
 has "$out" "unsaved: no-remote ~/code/org/box/one |" && ok "a repo one folder down" || no "nested repo missed" "$out"
 ! has "$out" "org/pushed" && ok "CONTROL: a pushed repo stays silent" || no "a pushed repo was reported" "$out"
 ! has "$out" "papers" && ok "CONTROL: a folder with no code in it stays silent" || no "a folder of papers was reported" "$out"
-[ "$(printf '%s\n' "$out" | grep -c 'org/app')" = 1 ] && ok "CONTROL: a worktree is the same repo, reported once" || no "a worktree was counted apart" "$out"
+[ "$(printf '%s\n' "$out" | grep '^unsaved' | grep -c 'org/app')" = 1 ] && ok "CONTROL: a worktree is the same repo, reported once" || no "a worktree was counted apart" "$out"
 ! has "$out" "~/aios" && ok "CONTROL: the AIOS folder is left to its own check" || no "the AIOS folder was reported" "$out"
+has "$out" "fix: git -C $D/ahead push -u origin idea main" && ok "and the command that sends them, ready to paste" || no "no ready command" "$out"
+# Names are data: a folder and a branch that are also shell must come back as plain words.
+E="$D/x\$(touch pwned)"; repo "$E"; ci "$E" one "2026-03-01T10:00:00"; git init -q --bare "$T/r3.git"; g "$E" remote add origin "$T/r3.git"; g "$E" checkout -b 'b$(touch${IFS}pwned)'
+f=$(run unsaved | grep -A1 '^unsaved: unpushed .*org/x' | sed -n 's/^fix: //p'); [ -n "$f" ] && ( cd "$T" && eval "$f" ) >/dev/null 2>&1; [ -n "$f" ] && [ ! -e "$T/pwned" ] && [ -z "$(find "$T" -name pwned)" ] && [ "$(git -C "$T/r3.git" branch | wc -l | tr -d ' ')" -ge 1 ] && ok "a folder and a branch named like a command: pasted, the line pushes and runs nothing else" || no "the ready line isn't safe to paste" "$f"
+rm -rf "$E"
 g "$D/ahead" push origin idea main; out=$(run unsaved); ! has "$out" "org/ahead" && ok "CONTROL: once pushed, the line is gone" || no "still reported after the push" "$out"
 
 echo "-- it never looks through the operator's own folders --"
@@ -85,7 +90,7 @@ repo "$H/Documents/listed"; mkdir -p "$H/Documents/private" "$H/loose2"; echo '{
 printf -- '| Code | `~/Documents/listed` and `~/top` |\n' > "$A/vault/00 - notes/projects/doc.md"
 out=$(run unsaved)
 has "$out" "~/Documents/listed" && has "$out" "~/top" && ok "a listed project there is still checked" || no "listed project skipped" "$out"
-! has "$out" "private" && ! has "$out" "loose2" && ok "its neighbours in Documents and in the home folder are not" || no "it looked through a personal folder" "$out"
+! has "$out" "Documents/private" && ! has "$out" "loose2" && ok "its neighbours in Documents and in the home folder are not" || no "it looked through a personal folder" "$out"
 
 echo "-- a repo's own settings can't run a program --"
 printf '#!/bin/sh\ntouch "%s/ran"\n' "$T" > "$T/evil"; chmod +x "$T/evil"

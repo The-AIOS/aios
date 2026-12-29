@@ -429,15 +429,16 @@ From step 1's `code-day.py unsaved` (#381). No `unsaved:` line → say nothing. 
 
 ```markdown
 ### Only on this computer
-- `{path}` — {what is missing, in the operator's words} → {the one-line fix}
+- `{path}` — {what is missing, in the operator's words} → {the check's own `fix:` line, copied as it is}
 ```
 
-| Kind | What it means | The fix to write |
+| Kind | What it means | What its `fix:` line does |
 |---|---|---|
-| `no-git` | a folder of code with no history and no copy | `git -C "{path}" init`, then a first commit without secrets, then a private repo as below |
-| `no-remote` | a repo with no copy anywhere else | `gh repo create {name} --private --source "{path}" --push` |
-| `unpushed` | commits no remote copy has, as far as this computer knows | `git -C "{path}" push -u origin {branch}` |
+| `no-git` | a folder of code with no history and no copy | starts its history. After it: a first commit without secrets, then a private repo |
+| `no-remote` | a repo with no copy anywhere else | makes a private repo and pushes to it |
+| `unpushed` | commits no remote copy has, as far as this computer knows | pushes those branches. No `fix:` line → check first, as below |
 
+- **Never write one of these commands yourself:** a folder or a branch can have any name, and the check has already quoted it.
 - **Never run one of these by yourself.** Pushing sends the code to another place, so the operator says yes to each. With nobody present, only list them.
 - **`unpushed` is what this computer knows since its last fetch.** A branch that was squash-merged, or merged and then deleted on the server, can still show: when the line says *its remote branch is gone*, offer to check before offering to push.
 - **A folder the operator wants left alone** goes in `USER.md` → `### /close-day` (*"leave {path} out of the unsaved-code list"*). Read that first, and don't list it again.

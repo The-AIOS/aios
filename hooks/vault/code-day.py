@@ -22,7 +22,7 @@ USAGE
     commits prints one `commit {repo} {date time} {sha} {author} | {subject}` line per commit, oldest
     first, from that day's midnight to 05:00 the next morning, so work after midnight is still there
     when the day is closed late. unsaved prints one `unsaved: {kind} {path} | {detail}` line, with kind
-    no-git, no-remote or unpushed. Both end in one summary line that says how many folders were read,
+    no-git, no-remote or unpushed, and under it `fix: {command}`, quoted and ready to paste. Both end in one summary line that says how many folders were read,
     so an empty result never reads as "nothing happened". `skipped:` names a folder that could not be read.
 
     Reads only: no fetch, no network, nothing written. Always exits 0, or 2 on bad arguments.
@@ -32,6 +32,7 @@ import argparse
 import datetime
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -228,16 +229,18 @@ def skipped(found, home):
 
 
 def unpushed(top):
-    """'N commit(s) on a, b' for commits no remote-tracking branch holds, or None."""
+    """('N commit(s) on a, b', the branches still worth a push) for commits no remote-tracking branch holds, or None."""
     total = git(top, "rev-list", "--count", "--branches", "--not", "--remotes")
     if not total or not total.strip().isdigit() or int(total) == 0:
         return None
-    names = []
+    names, push = [], []
     refs = git(top, "for-each-ref", "refs/heads", "--sort=-committerdate", "--format=%(refname:short)%1f%(upstream:track)") or ""
     for ref in refs.splitlines():
         name, _, track = ref.partition("\x1f")
         n = git(top, "rev-list", "--count", "refs/heads/" + name, "--not", "--remotes")
         if n and n.strip().isdigit() and int(n):
+            if "gone" not in track and len(names) < 3:
+                push.append(name)
             names.append(clean(name, 80) + (" (its remote branch is gone: often merged already)" if "gone" in track else ""))
         if len(names) > 3:
             break
@@ -245,9 +248,17 @@ def unpushed(top):
     common = git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
     try:
         at = os.path.getmtime(os.path.join((common or "").strip(), "FETCH_HEAD"))
-        return text + "; last fetch " + datetime.date.fromtimestamp(at).isoformat()
+        return text + "; last fetch " + datetime.date.fromtimestamp(at).isoformat(), push
     except OSError:
-        return text + "; never fetched here"
+        return text + "; never fetched here", push
+
+
+def fix(*words):
+    """The command that would fix it, ready to paste: every word quoted, since a folder or a branch may be called
+    anything, `$(...)` included. No command at all for a name with a line break or another control character."""
+    if any(not w or not w.isprintable() for w in words):
+        return []
+    return ["fix: " + " ".join(shlex.quote(w) for w in words)]
 
 
 def unsaved(root, home):
@@ -263,20 +274,25 @@ def unsaved(root, home):
     own = repo_of(root)
     if own:                                 # the AIOS folder has its own check: aios-commit's waiting pushes
         found.repos.pop(own[0], None)
-    lines = ["unsaved: no-git %s | exists only on this disk" % short(p, home) for p in found.bare]
+    lines = [["unsaved: no-git %s | exists only on this disk" % short(p, home)] + fix("git", "-C", p, "init", "-b", "main") for p in found.bare]
     for top in found.repos.values():
         remotes = git(top, "remote")
         if remotes is None:
             found.skipped.append((top, "git can't read its remotes"))
         elif not remotes.strip():
             n = git(top, "rev-list", "--count", "--branches", "HEAD")
-            lines.append("unsaved: no-remote %s | %s commit(s)" % (short(top, home), (n or "0").strip()))
+            name = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(top)).strip("-.") or "code"
+            lines.append(["unsaved: no-remote %s | %s commit(s)" % (short(top, home), (n or "0").strip())]
+                         + fix("gh", "repo", "create", name, "--private", "--source", top, "--push"))
         else:
             detail = unpushed(top)
             if detail:
-                lines.append("unsaved: unpushed %s | %s" % (short(top, home), detail))
+                to = [r for r in remotes.split("\n") if r and not r.startswith("-")]
+                to = "origin" if "origin" in to else to[0] if to else ""
+                lines.append(["unsaved: unpushed %s | %s" % (short(top, home), detail[0])]
+                             + (fix("git", "-C", top, "push", "-u", to, *detail[1]) if detail[1] else []))
     for line in lines:
-        print(line)
+        print("\n".join(line))
     skipped(found, home)
     if not named:
         print("code-unsaved: no code folders listed in USER.md or in a project note")
