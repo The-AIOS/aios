@@ -45,6 +45,12 @@ python3 ~/aios/hooks/install/defenses.py --check --json
 
 Add one line only for each of these that is true: `pending_pushes` above 0 (*"{n} saved changes are waiting to go to GitHub. Ask me, and I'll give you the line to paste."*); under `raised` or `custom`, an `extra_hosts` entry (*"commands can still reach {host}"*) or an `excluded_commands` entry (*"these run without the sandbox: {names}"*).
 
+**When `private_offer` is not `null`** (macOS and Linux only), other accounts on this computer can open the settings file, and an older copy beside it was the operator's alone. After the level's line, and only in a run that can change something (never with `--status` or `--dry-run`, never at `lowered`), ask once, by itself, before § 2:
+
+*"Your Claude Code settings file can be opened by other accounts on this computer. An older copy was only yours. Shall I make it only yours again?"*
+
+Name `file` when `elsewhere` is true: *"The file is a link to {file}, so that's the one that changes."* With `copies`, add *"and its {n} saved copies"*. On their yes, and only then, run the `fix` line exactly as given, then § 1's check again: `private_offer` is now `null`. **A sandbox refuses this change** (at `raised`, or with `own_sandbox` true), so there don't run it: say *"This last step is yours. Paste this line here and press Enter:"*, with the `fix` line after `! `, alone in a code block, and check again when its output appears. If the check still shows the offer, say plainly that nothing changed and give them that line. A no is an answer: go on, and don't ask again in this session. With nobody present, say nothing about it and change nothing.
+
 When they ask for the GitHub line, give it alone in a code block, and only then:
 
 ```

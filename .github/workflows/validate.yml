@@ -1213,6 +1213,9 @@ jobs:
         # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
         run: bash tests/defenses.test.sh
 
+      - name: /aios:defenses offers to make the settings file private again, and only on a yes (#672)
+        run: bash tests/defenses-private-offer.test.sh
+
       - name: a change of the defenses keeps the settings file's permissions (#672)
         run: bash tests/defenses-settings-mode.test.sh
 
