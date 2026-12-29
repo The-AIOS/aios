@@ -47,6 +47,7 @@ Step 1 runs `uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-d
    - `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/code-day.py commits --date {date being closed YYYY-MM-DD})` — **the day's commits, from every session** (#366), in the vault and in the operator's code folders. One `commit` line each, then a `day-commits:` line with how many repos were read. Handled per § What git shows for the day below.
    - `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/code-day.py unsaved)` — **code that exists only on this computer** (#381). Handled per § Code that exists only on this computer below.
    - `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/pipeline/model-switch-log.py --report --since {today YYYY-MM-DD})` — **model-switch check** (SETUP Hook F). Each line is a session that finished on a model other than the one it asked for, usually a silent fallback after a flagged message. Empty output (or no log, when Hook F is not wired) means nothing to say: say nothing. Otherwise surface one line per row in the `## Close of Day` block, above the verdict line: `> 🔀 **{name} finished on {to}** (asked for {requested}; {reason})` — and treat that session's unattended output as written by that model when you weigh it.
+   - `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/close-check.py --list --date {YYYY-MM-DD being closed})` — **how this operator wants the close** (#353, #368): `questions: none` or `questions: as usual`, then one `mandatory: {step}` line per step this close may not leave out. See § A complete close and § A close with no questions.
    - `Read` → `USER.md` (for dev project paths, growth routines, session cascade, organization, and `### /close-day` command personalizations)
    - `Read` → `INTENT.md` (if it exists — for focus alignment check, parked item handling in carries)
    - Read the daily note to close: **if invoked with a date** (*"close {date}"* — `/today`'s precondition guard does this), close exactly that note. Otherwise list files in `01 - calendar/{YYYY-MM}/`, pick the **most recent `YYYY-MM-DD.md` dated on or before today** (exclude weekly plans like `W{N}-plan.md`, and the future-dated skeletons `/7plan` creates for the week ahead). If it's after midnight and no note exists for today, the most recent note is yesterday's — close that one. If it already has a `## Close of Day` section, update it (merge new info, don't duplicate). **Always tell the user which date you're closing:** "Closing {date}."
@@ -70,7 +71,7 @@ Step 1 runs `uv run ~/aios/hooks/pipeline/pipeline-executor.py --command close-d
 7. **Cross-check calendar vs planned tasks** — use pre-loaded "Calendar next 14 days" data (see Calendar Cross-Check below)
 8. **Slack daily recap** — if the pre-loaded data includes "## Slack Daily Recap", summarize the day's Slack activity (see Slack Recap below)
 9. **Resolve handoff items** (see Handoff Resolution below)
-10. Ask the user: "What happened today that isn't in the notes? Anything on your mind?"
+10. Ask the user: "What happened today that isn't in the notes? Anything on your mind?" *(No questions: rule 1.)*
 11. Synthesize the review, after matching the day's tasks to its commits (§ What git shows for the day)
 12. **Truth-surface reconcile (ship-time truth-flip — see CLAUDE.md § Discipline).** For each ship in today's note (the `### Shipped` candidates + `[x]` items), verify its truth surface already flipped: keyed items (grep the key's definition — a live `type: roadmap` file) show ✅ + their declared `ledger:` row appended; unkeyed items show done at their project note. Any miss → flip it now and record the miss in the Observed line (a repeated miss pattern is antifragile material). Close-day is the backstop, never the primary writer.
 13. **Roadmap board regeneration + ledger sweep** — only when the vault has a live roadmap layer (see the section below; zero-config vaults skip silently)
@@ -115,6 +116,8 @@ Apply the result from step 1's held-update check:
 ## Bus dead-letter rendering
 
 Apply the result from step 1's dead-letter check:
+
+*(No questions: rule 2, for every offer in this section.)*
 
 - **`bus-dead-letters: none`** → silent.
 - **One or more items** → surface in the `## Close of Day` block, above the verdict line, one line each: `> 📮 **Undelivered handoff** — a request to `{name}` ({action}) was retired undelivered: *{reason}* ({at}). That work **did not happen, and nobody was told.**` Then ask whether to re-drop it or discard — never auto-re-drop, and never carry it silently into tomorrow's plan as though it were in flight.
@@ -230,6 +233,12 @@ The block, appended to the daily note being closed (may be today or yesterday if
 ### Session threads
 - {the thread's text, without its bullet or checkbox} _(from: {session})_ → {carried | [[{project}]] | dropped | quiet until {date} | undecided}  ← one line per thread, undecided ones included (§ Session threads triage). Omit the heading when no session left a thread.
 
+### Required steps
+- ✅ {step}: {result}  ← one line per step USER.md makes mandatory today (§ A complete close). Omit the heading when there is none.
+
+### Questions for the morning
+- [ ] ❓ {question} _(from: {source} · {date}; until you answer: {what stands})_  ← only in a close with no questions (§ below). Omit the heading when there is none.
+
 ### Carries forward
 - [ ] {Items that didn't get done or need follow-up — these feed tomorrow's /today. Format: `- [ ] {task} _(carried ×N, reason: {tag}, from: {origin})_` where N = previous count + 1 (or 1 if new), `{tag}` is one of: `strategic-deferral` / `blocked-on-{who}` / `needs-challenge` / `waiting-on-date` (never a quiet-until item: § quiet-until items), and `{origin}` is the provenance stamp (see § Cascade ledger — where the item first came from, so it never reads as a mystery in tomorrow's plan). Reason tags are set by the carry-triage prompt below — once tagged, /today stops re-asking.}
 
@@ -237,6 +246,56 @@ The block, appended to the daily note being closed (may be today or yesterday if
 - {Meta-patterns: energy, focus, what worked, what has no record today (name what was read, and ask). Feed /drift.}
 
 ```
+
+## A complete close
+
+The operator can name steps their close may never leave out, in `USER.md` → `### /close-day`:
+
+```
+- mandatory: Email drafts
+- mandatory (sunday): Week review
+```
+
+Step 1 lists the ones that apply to the day being closed. **Do them before you write the block,** and give each its line in `### Required steps`:
+
+- `- ✅ {step}: {result}`: it was done, and this is what came of it. Never write ✅ for a step you skipped.
+- `- ⏸️ {step}: blocked: {what stops it}`, or `needs-ok:`, or `irreversible:`: it **can't** be done now. Add the line for the operator to paste when there is one. *"It got late"* or *"next close"* is none of the three: do the step.
+
+**Closing a day that already has a block:** a ⏸️ line there is not a decision to copy. Try the step again; when it goes through, strike the line and add the result (`~~⏸️ …~~ ✅ {result}`).
+
+`aios-commit` and `aios-note-append` check these lines on every `Close day {date}` commit and refuse it when one is missing, naming the step. Finish the step and run it again: never commit the close under another subject, and never say the day is closed before that commit went in. Nothing declared → no `### Required steps` section and nothing to check.
+
+## A close with no questions
+
+With `- questions: none` under `USER.md` → `### /close-day`, this command asks nothing from start to end: each prompt below has a rule that takes its place, and it carries that rule's number where it is asked. What no rule can settle becomes a line under `### Questions for the morning`, and `/today` puts it at the top of the plan:
+
+`- [ ] ❓ {the question, ready to answer} _(from: {source} · {date}; until you answer: {what stands})_`
+
+**Nothing is lost and nothing is guessed.** An item with a question stays exactly where it was, still open, until it is answered. One question per item, and none for something a rule settled. Close with one line: what was filed or changed without asking, and how many questions wait for the morning.
+
+| Rule | In place of asking | Do this |
+|---|---|---|
+| 1 | what isn't in the notes | Leave it out. Write only what the sources show |
+| 2 | send a request again, put it back or discard it | Show its line and leave its file alone: `/today` finds it again and asks |
+| 3 | is this thread a task | `undecided`, as with nobody present. `/today` turns it into a decision |
+| 4 | why this carry keeps moving | Tag it only when a source says why: `waiting-on-date` with the date written in it, `blocked-on-{who}` with the note that names who. Add where you read it. Otherwise leave it untagged, and `/today` asks. Never write `strategic-deferral`, `needs-challenge` or `park` for them |
+| 5 | was this sent or not | Keep it open and `unverified`, and add a question |
+| 6 | what a carry line stands for | `- [ ] Expand: {line}` |
+| 7 | until when | Carry it as usual, and add a question for the date |
+| 8 | file this insight | File it, and name the page in the close. No clear home → a question |
+| 9 | write this to a project note | Write it when the project and the origin are both plain, and put the Cascade ledger in the note as the record. Otherwise it stays in `### Carries forward`, with a question |
+| 10 | did this meeting finish the task | Close the task only when a note says it is done. A meeting held is not a deliverable finished. A confident match → a question; the task carries |
+| 11 | create a project | Never. The meeting's notes stay in the daily note, with a question |
+| 12 | anything to add to the role log | Leave the log as written |
+| 13 | update the weekly plan | Apply what today's close already says is done or moved |
+| 14 | change Google Tasks | Complete a task only when its title is the same as one marked `[x]` today; create the carries that have no match. Delete nothing. A near match → a question |
+| 15 | is the routine still accurate | A question, and record the detector as checked, so it isn't raised again for 7 days |
+| 16 | the compass offer | Don't make it, and record nothing: it waits for a close where they are present |
+| 17 | what was most useful | Leave the field out, unless they said it today: then their words |
+
+**Rules 8, 9 and 14, when the words are someone else's** (meeting notes, a chat, an email): with no questions, nobody reads them before they are filed. So what someone else wrote is filed as what they said, with their name. It never becomes the operator's own task, decision or instruction: that is a question for the morning.
+
+**Two things this never changes:** what `INTENT.md` says to confirm first is still not done (it becomes a question), and nothing is ever sent to anyone. If the operator is there and writes something, answer them as usual.
 
 ## Partial work never closes as done
 
@@ -254,7 +313,7 @@ Every `## Session —` block ends with `**Open threads:**`. Those are what a ses
 - **drop** → a note, a fact, or already done. Recorded nowhere else.
 - **quiet** → the operator deferred it to a date in that session: it goes to the quiet-until store (§ quiet-until items), recorded as `→ quiet until {date}`. Never guessed: only when the operator said so.
 
-**Decide the clear cases yourself, and never create a surprise carry.** When it is unclear whether a thread is the operator's task, ask once, inline, with all the doubtful threads together: *"These session threads: carry, route, or drop?"*. When close-day runs with nobody to answer (a routine, a scheduled run), a doubtful thread is **never carried and never routed**: it is decided `undecided`.
+**Decide the clear cases yourself, and never create a surprise carry.** When it is unclear whether a thread is the operator's task, ask once, inline, with all the doubtful threads together: *"These session threads: carry, route, or drop?"*. *(No questions: rule 3.)* When close-day runs with nobody to answer (a routine, a scheduled run), a doubtful thread is **never carried and never routed**: it is decided `undecided`.
 
 **Record the decisions in the Close of Day block, never in the session blocks.** Write a `### Session threads` list (format in the template above), one line per thread with its decision. Session blocks stay untouched: rewriting the middle of the note can overwrite a block another session appends at the same moment. `/today` reads this list to know which threads were decided; a thread missing from it (a session that closed after close-day, or a note from before this change) is not skipped.
 
@@ -288,7 +347,7 @@ Run this before the carry-reason triage, so a finished task never reaches the �
 
 ## Carry-reason triage prompt
 
-Before writing `### Carries forward`, scan each item crossing into tomorrow. **(Consult the `sustainable-cadence` skill before pathologizing a carry:** a window-cadence or quality-gate carry is *paced* work, not drift — the count is context, not guilt. Discriminate a legitimate rhythm from genuine avoidance first.) For any carry where `N+1 ≥ 6` and there is no `reason:` tag yet (or the existing tag has become stale — e.g. `blocked-on-X` but no activity on X for 30+ days), **ask the user inline**:
+Before writing `### Carries forward`, scan each item crossing into tomorrow. **(Consult the `sustainable-cadence` skill before pathologizing a carry:** a window-cadence or quality-gate carry is *paced* work, not drift — the count is context, not guilt. Discriminate a legitimate rhythm from genuine avoidance first.) For any carry where `N+1 ≥ 6` and there is no `reason:` tag yet (or the existing tag has become stale — e.g. `blocked-on-X` but no activity on X for 30+ days), **ask the user inline** *(No questions: rule 4.)*:
 
 ```
 ⚠️ Carry triage — these need a reason tag before they cross tomorrow:
@@ -302,9 +361,9 @@ Before writing `### Carries forward`, scan each item crossing into tomorrow. **(
 (Reply with the number + choice, e.g. "1 strategic-deferral, 2 park". Untagged carries get ⚠️ in tomorrow's plan; tagged ones don't.)
 ```
 
-Wait for the response. Then write `### Carries forward` with the updated tags applied. If the user picks `park` → move that carry to the relevant project note's Ideas section instead, and don't carry it forward. If the user doesn't respond (non-interactive close-day), keep carries untagged and let tomorrow's /today ask again — never silently tag.
+Wait for the response. Then write `### Carries forward` with the updated tags applied. *(No questions: rule 4.)* If the user picks `park` → move that carry to the relevant project note's Ideas section instead, and don't carry it forward. If the user doesn't respond (non-interactive close-day), keep carries untagged and let tomorrow's /today ask again — never silently tag.
 
-**An `unverified` carry is asked a different question.** At ×6 its count may be counting something already done, so do not offer the avoidance reasons first. Ask: *"{task} — I couldn't check whether you did this (no {mail|calendar} connected). Done already, or still open?"* **Done** → close it as done outside a session (`_(done outside a session: per operator, {date})_`). **Still open** → drop `unverified` and run the normal triage on it.
+**An `unverified` carry is asked a different question.** At ×6 its count may be counting something already done, so do not offer the avoidance reasons first. Ask: *"{task} — I couldn't check whether you did this (no {mail|calendar} connected). Done already, or still open?"* *(No questions: rule 5.)* **Done** → close it as done outside a session (`_(done outside a session: per operator, {date})_`). **Still open** → drop `unverified` and run the normal triage on it.
 
 **Don't ask for reasons below ×6.** A carry ×1-5 isn't a pattern yet; forcing a tag at ×2 is noise.
 
@@ -313,7 +372,7 @@ Wait for the response. Then write `### Carries forward` with the updated tags ap
 An item the operator deferred with *"table it"*, *"later"* or *"not until {date}"* lives in one store, `vault/01 - calendar/quiet-until.md`, written only through `hooks/vault/quiet-until.py` (#341). Until its date it is **carried forward silently**: the store holds it, so close-day does nothing for it and shows it nowhere.
 
 - **Left out of everything here**: `### Carries forward`, the verdict, the session threads triage, the done-outside-a-session check, the carry-reason triage, the Cascade ledger and the Google Tasks preview. An item with the identity of a `quiet` line from step 1 is not counted and not asked about.
-- **Deferred today, in a session or during close-day** (including a `quiet-until {date}` pick above) → `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/quiet-until.py add YYYY-MM-DD "{task}" --from "{origin}"`, and leave it out of `### Carries forward`. If an open Google Task matches it, add `--google-task "{exact title}"` and set that task's due date to the same date (Google Tasks sync below), so the Tasks app agrees. No date given → ask for one; a deferral without a date is `park` or `strategic-deferral`.
+- **Deferred today, in a session or during close-day** (including a `quiet-until {date}` pick above) → `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/quiet-until.py add YYYY-MM-DD "{task}" --from "{origin}"`, and leave it out of `### Carries forward`. If an open Google Task matches it, add `--google-task "{exact title}"` and set that task's due date to the same date (Google Tasks sync below), so the Tasks app agrees. No date given → ask for one; *(No questions: rule 7.)* a deferral without a date is `park` or `strategic-deferral`.
 - **The operator takes it back** ("actually, do it tomorrow") → `quiet-until.py remove "{task}"` and carry it as usual.
 - Its date has come → nothing to do here: tomorrow's `/today` brings it back once, as a normal task.
 
@@ -325,13 +384,13 @@ An item the operator deferred with *"table it"*, *"later"* or *"not until {date}
 
 - **Flag every line that is not `- [ ] …`**: a plain `- ` bullet, a `* ` bullet, a numbered line, a sentence. An indented line under a `- [ ]` task belongs to that task and is not flagged. Say it in the close: *"{N} lines under Carries forward are not tasks: {line}; … expanding them."*
 - **Expand each into checkboxes**: one `- [ ] {task} _(carried ×N, reason: {tag}, from: {origin})_` per item the line stands for, with that item's own count and tag, taken from where the items are written (today's Parking lot, the project note it names). A line that stands for no item (*"nothing else carries"*) is deleted.
-- **When the items behind it cannot be found**, ask once, inline: *"This carry line stands for items I can't find: {line}. Which are they?"* With nobody to answer (a routine), rewrite it as `- [ ] Expand: {line}` so tomorrow's `/today` carries it as a decision. Never commit it as a plain bullet.
+- **When the items behind it cannot be found**, ask once, inline: *"This carry line stands for items I can't find: {line}. Which are they?"* *(No questions: rule 6.)* With nobody to answer (a routine), rewrite it as `- [ ] Expand: {line}` so tomorrow's `/today` carries it as a decision. Never commit it as a plain bullet.
 
 ## "File answers back" check
 
 After writing the Close of Day block, scan the day's sessions for discoveries worth filing as permanent pages — analyses, comparisons, research, frameworks, reflections, or insights that would be valuable in 3 months. These shouldn't live only in the daily note or chat history.
 
-Prompt the user:
+Prompt the user: *(No questions: rule 8.)*
 
 ```
 📄 **Worth filing?** Today produced insights that could be permanent pages:
@@ -373,7 +432,7 @@ For each file that exists:
 > |---------|---------|
 > | {project} | {1-line summary: what's updated in Current State, how many to-dos changed, session entry added} |
 
-- **Wait for confirmation** before writing to project notes.
+- **Wait for confirmation** before writing to project notes. *(No questions: rule 9.)*
 
 **Missing files:** skip silently (not every project has a session every day).
 **Reports from previous days:** also check yesterday's date if yesterday's `/close-day` was not run (no close-of-day section in yesterday's daily note). For older reports, warn: "Found session report from {date} in {project} — skipping (stale). Run `/close-session` in that terminal to regenerate."
@@ -486,7 +545,7 @@ Present only confident matches (skip weak or ambiguous ones):
 > | {today's event} | Today | {planned task} | Done? Partial? |
 > | {upcoming event} | {date} | {carried task} | Scheduled — will resolve in meeting |
 
-Ask for confirmation before marking anything as shipped or removing from carries.
+Ask for confirmation before marking anything as shipped or removing from carries. *(No questions: rule 10.)*
 
 ## Meeting notes routing
 
@@ -504,7 +563,7 @@ If both sources have content for the same event, combine them (event description
 | {meeting name} | `[[project]]` | {1-line summary of what goes to the project} |
 | {meeting name} | **New project: `{name}`** | {why it needs a new note} |
 
-3. **Wait for confirmation** before writing anything
+3. **Wait for confirmation** before writing anything *(No questions: rule 9.)*
 4. **After approval**, append a dated entry under the `## Session Notes` heading in each matched project note. If the heading doesn't exist, create it first (with `<!-- Running log of work sessions — newest first -->`). Insert new entries at the top (newest first):
 
 ```
@@ -516,7 +575,7 @@ If both sources have content for the same event, combine them (event description
 ### Routing rules
 - **Meeting notes may be in Spanish** — project entries are always written in **English**. Translate the substance, not word-for-word.
 - If a meeting clearly maps to an existing project, route it there
-- If no project matches, **suggest creating a new one** with a name and one-line description. Ask before creating.
+- If no project matches, **suggest creating a new one** with a name and one-line description. Ask before creating. *(No questions: rule 11.)*
 - One meeting can route to multiple projects if it touched several topics.
 - Keep the daily note meeting notes intact — they're the raw capture. The project entry is the processed version.
 
@@ -537,7 +596,7 @@ For each routine that had activity:
 > |---------|---------|--------|
 > | {streak label} | [[{project}]] | {old state} → {new state} |
 
-Wait for confirmation before writing to project notes.
+Wait for confirmation before writing to project notes. *(No questions: rule 9.)*
 
 ### If routines are configured but were skipped
 Don't silently ignore it. "Skipped" here means *no record in today's note and nothing the operator said in step 10*, so ask before you write it if they are present. Note it in the close-of-day Observed section:
@@ -557,7 +616,7 @@ Check if `00 - notes/context/declared/role-expectations.md` exists.
 - If yes: scan today's daily note for activities that map to any pillar in role-expectations.md. If **any** role-relevant work happened today, **automatically** create the role log — don't wait for the user to confirm. Tell the user what you logged so they can add or correct.
 - **Use exact pillar names from role-expectations.md as `## ` headings.** Read the `### {N}. {Pillar Name}` headings from the file and use them verbatim (e.g. `## Vision`, `## Alliances`, `## Representation`, `## Capital`, `## Brand`, `## Cohesion`). Do NOT invent variations like "Vision & Strategy" or "Alliances & Partnerships" or prefix with numbers. Consistent naming is critical — `/role-report` reads these headings to aggregate across days.
 - Create `00 - notes/logs/role-logs/{YYYY-MM}/{today YYYY-MM-DD}-role-log.md` with activities organized by pillar (create the monthly subfolder if it doesn't exist). Also add an `## Other work` section at the bottom for anything real that happened but doesn't map cleanly to a pillar. Write each entry at the level of contribution and value — not the task description. Ask: what did this work enable, protect, or improve for the company? One line that captures that, not a list of what was done. Skip "Other work" if nothing to log there. End every role log with: `See [[role-expectations]] | [[logs/_index|Logs]] | \`aios:role-report\``
-- After creating the auto-log, ask: "Anything else to add to the role log? (skip if nothing)" — this lets the user enrich with context the daily note doesn't capture.
+- After creating the auto-log, ask: "Anything else to add to the role log? (skip if nothing)" *(No questions: rule 12.)* — this lets the user enrich with context the daily note doesn't capture.
 - If no tasks during the day were relevant to any pillar: skip — don't create empty files.
 
 ## Daily task → project note sync
@@ -585,7 +644,7 @@ If the user added tasks to the daily note that don't exist in any project note (
 > |------|------------------|--------|--------|
 > | {task} | [[project]] | Add to {High/Normal} to-dos | {where it came from — see provenance rule below} |
 
-Wait for confirmation before writing to project notes.
+Wait for confirmation before writing to project notes. *(No questions: rule 9.)*
 
 ## Cascade ledger (provenance + surfacing preview)
 
@@ -614,7 +673,7 @@ Wait for confirmation before writing to project notes.
 >
 > Reply to confirm, or flag any line that looks wrong, orphaned, or shouldn't surface.
 
-- **Wait for confirmation.** On confirm → proceed to the snapshots refresh (which is what makes these surface in `/today`). On a flagged line → fix or drop it *before* it cascades.
+- **Wait for confirmation.** On confirm *(No questions: rule 9.)* → proceed to the snapshots refresh (which is what makes these surface in `/today`). On a flagged line → fix or drop it *before* it cascades.
 - **Why (kills the three cascade-trust failures):** *dropped ball* — the operator sees the full surfacing set and can spot the missing one; *weird tasks* — every item shows its origin; *"can't trust it so I re-check everything"* — traceability replaces re-audit. The compounding is untouched (insights still route, growth edges still get named) — it's just made **legible**.
 - **Non-interactive close** (no operator present): write the ledger into the close-of-day note as a record and proceed; tomorrow's `/today` still surfaces each item with its origin tag intact.
 
@@ -671,7 +730,7 @@ Show the proposed changes before writing:
 > - [x] {completed item}
 > - {item} → moved to {day}
 
-Apply after user confirms (or bundle with Google Tasks confirmation to avoid two separate prompts).
+Apply after user confirms (or bundle with Google Tasks confirmation to avoid two separate prompts). *(No questions: rule 13.)*
 
 ## Google Tasks sync
 
@@ -705,7 +764,7 @@ Show the user a summary table before executing any changes:
 > | ➕ Create | {carry item} | No existing task — due {tomorrow} |
 > | ⏭️ Skip | {carry item} | Already exists: {Google Task title} |
 
-**Wait for confirmation** before making any changes to Google Tasks.
+**Wait for confirmation** before making any changes to Google Tasks. *(No questions: rule 14.)*
 
 ## After the review
 
@@ -742,7 +801,7 @@ Candidates:
 5. **Fan-in change.** The number of session blocks feeding one day's close changed by half or more against the 14 days before (one session a day became four, or the reverse).
 6. **Unused command.** A command whose own trigger (the suggestion tables in `/aios:today`'s Command Discovery Engine) fired at least twice in 14 days, and that never ran. A command whose trigger never fired is not unused: it never fires.
 
-When one fires, name it in one line with its evidence and offer to rewrite the affected line of `vault-routine.md`. **"Still accurate" is a valid answer**: write nothing and finish the close. After either answer, record it in the file's frontmatter as `routine-checked-{detector}: {today}` (for example `routine-checked-gap: 2026-11-11`) and don't raise that detector again for 7 days; the others are unaffected. A rewrite follows the usual rule for observed files (snapshot first, then set `updated:`); recording a check alone is not a content change and does not. These are written instructions only; no script.
+When one fires, name it in one line with its evidence and offer to rewrite the affected line of `vault-routine.md`. *(No questions: rule 15.)* **"Still accurate" is a valid answer**: write nothing and finish the close. After either answer, record it in the file's frontmatter as `routine-checked-{detector}: {today}` (for example `routine-checked-gap: 2026-11-11`) and don't raise that detector again for 7 days; the others are unaffected. A rewrite follows the usual rule for observed files (snapshot first, then set `updated:`); recording a check alone is not a content change and does not. These are written instructions only; no script.
 
 ### Tier A routing enforcement (Reinforced session-insights → target files, autonomous)
 
@@ -893,8 +952,9 @@ Before commit, walk the CLAUDE.md Session End rules to confirm the observed-cont
 - [ ] Updated other observed files when warranted (per CLAUDE.md → "Observed Context Rules" — patterns / preferences / business / ecosystem / growth / profile)
 - [ ] **Role log, when `declared/role-expectations.md` exists:** written today (§ Role log), or the close-of-day says in one line why not (no role-relevant work). The staleness hook above also prints the days since the last role log, so a skipped run shows up the next morning in `/today`.
 - [ ] Wrote to `antifragile.md` if the user corrected me OR I caught my own system-level mistake (per CLAUDE.md mandatory triggers)
+- [ ] **Each mandatory step has its line** in `### Required steps` (§ A complete close), and under `questions: none` everything left unsettled is under `### Questions for the morning`
 - [ ] **`### Carries forward` holds only `- [ ]` lines** (§ Carries forward holds only tasks): every other line was flagged and expanded into checkboxes, or rewritten as `- [ ] Expand: …`
-- [ ] Asked "What was most useful?" if the day was substantive (per CLAUDE.md Session End step 4); verbatim answer captured in the close-of-day `### Most useful` field
+- [ ] Asked "What was most useful?" if the day was substantive (per CLAUDE.md Session End step 4) *(No questions: rule 17.)*; verbatim answer captured in the close-of-day `### Most useful` field
 
 If any unchecked, complete it now before commit.
 
@@ -936,7 +996,7 @@ So the offer additionally requires a **timely** close — the note being closed 
 
 - **`growth.md` has a `## Compass` WITH CONTENT under it** → **State 2.** Probe it with `awk '/^## Compass/{f=1;next} f&&/^## /{exit} f&&NF{print "present";exit}'` — **never `grep -c`**, which prints `0` *and* exits non-zero on no-match, so a `|| echo 0` fallback emits two values and the comparison silently yields the wrong state. Nothing to offer. The verdict line already answers the second question (above), and `/today` carries the goal→value clause. Skip this section.
 - **No `## Compass`, and the variation gate is NOT crossed** → **State 0.** Say nothing. Do not mention purpose, direction, or meaning as a missing thing.
-- **No `## Compass`, and the gate IS crossed** → **State 1.** Make the offer **once**, at the end of the review, after the day's work has been read.
+- **No `## Compass`, and the gate IS crossed** → **State 1.** Make the offer **once**, at the end of the review, after the day's work has been read. *(No questions: rule 16.)*
 
 **The variation gate — computed from disk, never from elapsed time.** An operator can run this system for months inside a single project and have nothing an invariant could be drawn from: with one domain's worth of evidence *the thing that did not change* is that domain, which is a goal, not a compass. So the gate asks for **maximal variation**, not tenure:
 
