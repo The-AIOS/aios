@@ -5,3 +5,5 @@
 # reports success and then fails at import.
 mcp==1.28.1
 google-genai==2.8.0
+# Turns the model's picture into the kind its file name says (the default model answers in JPEG).
+pillow==13.0.0

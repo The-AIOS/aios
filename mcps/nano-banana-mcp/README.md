@@ -1,14 +1,14 @@
 # Nano Banana MCP — Gemini Image Generation
 
-Bundled MCP for generating images with Google's Gemini 2.5 Flash Image (a.k.a. "Nano Banana"). Used for cover images, content visuals, mockups.
+Bundled MCP for generating images with Google's Gemini image models (the "Nano Banana" family). Used for cover images, content visuals, mockups.
 
 ## What it does
 
 Single tool: `generate_image(prompt, output_path?, aspect_ratio?, reference_images?)` — generates an image from a text prompt, optionally looking at up to three reference images, saves to disk, returns the path.
 
-- **Model:** `gemini-2.5-flash-image` by default (Nano Banana, released Aug 2025). Set `NANO_BANANA_MODEL` in the server's env to use a newer image model, or pass `model` per call
+- **Model:** `gemini-3.1-flash-lite-image` by default (Nano Banana 2 Lite): the cheapest of the family, in one size, 1024 px. Google turns off `gemini-2.5-flash-image`, the default before it, on [15 March 2027](https://ai.google.dev/gemini-api/docs/deprecations) at the earliest: if you set that one yourself, change it. Set `NANO_BANANA_MODEL` in the server's env to use a newer image model, or pass `model` per call
 - **Aspect ratios:** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`
-- **Output:** PNG, saved to `output_path` (default: `~/aios/vault/02 - assets/generated/{timestamp}.png`). The name must end in `.png`, `.jpg`, `.jpeg` or `.webp`. It can replace another picture, never a file of another kind or a link.
+- **Output:** the kind of picture its name says, whatever the model answers in, saved to `output_path` (default: `~/aios/vault/02 - assets/generated/{timestamp}.png`). The name must end in `.png`, `.jpg`, `.jpeg` or `.webp`. It can replace another picture, never a file of another kind or a link.
 - **Reference images:** real PNG, JPEG or WebP files, up to 20 MB each
 
 ## Keeping a character the same: `reference_images`
@@ -35,13 +35,13 @@ generate_image(
 # Installed via mcps/setup.sh — or manually:
 cd mcps/nano-banana-mcp
 python3 -m venv .venv
-.venv/bin/pip install google-genai mcp
+.venv/bin/pip install -r requirements.txt
 ```
 
 ## Auth
 
 1. Get a Gemini API key: https://aistudio.google.com/apikey
-2. **Enable billing on your API project** — image generation requires paid tier. Free tier limit is 0 images. At https://aistudio.google.com click your project → enable billing. Cost: ~$0.04/image, pay-as-you-go.
+2. **Enable billing on your API project** — image generation requires paid tier. Free tier limit is 0 images. At https://aistudio.google.com click your project → enable billing. Cost: about $0.034 a picture with the default model ([prices](https://ai.google.dev/gemini-api/docs/pricing)), pay-as-you-go.
 3. Add to `~/.zshrc`:
    ```
    export GEMINI_API_KEY="AIza..."
