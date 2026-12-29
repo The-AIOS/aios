@@ -26,4 +26,5 @@ C=plugins/aios/commands/cold-start-interview.md
 grep -q "New sessions will also show you the answer without the steps before it" "$C" && ok "and says out loud that the steps will be hidden, and how to get them back" || no "the view changes without a word"
 grep -q '^- \*\*Detail:\*\* technical' USER.md && ok "USER.md holds the answer, technical until someone chooses" || no "USER.md has no Detail line"
 grep -q '^\*\*`Detail: simple` in `USER.md` § Settings\*\*.*no path, command or code' CLAUDE.md && ok "CLAUDE.md honours it in every session" || no "CLAUDE.md doesn't read it"
+grep -q '^\*\*`Detail: simple`.*asks for a yes still names exactly what will change' CLAUDE.md && ok "plain words never make a consent vaguer" || no "a yes can be asked for in vague words"
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"; [ "$FAIL" = 0 ]
