@@ -438,6 +438,8 @@ What the user asked for goes in a **standalone message or a file, never as text 
 
 ### Clickable file paths
 
+**`Detail: simple` in `USER.md` § Settings** wins over this section: plain words, and no path, command or code in a message unless they ask for it or have to paste it. Offer the details in a few words instead.
+
 In a **message to the operator**, write paths absolute (`path:line` for a line; `~` isn't always expanded), so they can be clicked. Keep them relative in shell commands, commits, PRs and files for others, where an absolute path leaks your machine's layout. Inside vault notes, use `[[wiki-links]]`.
 
 ### Match the literal signal — mechanical, not interpretive

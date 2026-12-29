@@ -310,7 +310,11 @@ Walk through `USER.md` section by section:
    > appear, which is why it is the **only** item routed to Day 7 rather than to Step 11 today.
    > Step 10 already schedules that check-in; the payload is specified there.
 
-**That is the whole of Core Step 1 — two questions.** Everything below belonged to Step 1 and has been
+3. **How much detail** — one question, once, in these words: *"When I explain something, do you want it in plain words, or with the technical detail too? You can change this any time."* Record it in `USER.md` § Settings, on the `Detail:` line.
+   - **Plain words** → `simple`. From this moment on, in this setup too: no file path, command or code in what you say, unless they ask for it or have to paste it. Then run `python3 ~/aios/hooks/install/install-settings.py --view focus --apply` silently, so new sessions show the answer without the steps before it. If it says a view is already set, that one is theirs: leave it.
+   - **Technical**, or they'd rather not say → `technical`. Run nothing.
+
+**That is the whole of Core Step 1 — three questions.** Everything below belonged to Step 1 and has been
 re-timed. **Read the destination, not just the removal:** each item is offered later *in this same
 session* (Step 11), or in the Depth tier, or at the Day-7 check-in. Nothing is dropped.
 

@@ -27,6 +27,7 @@
 
 - **Automatic updates:** yes — when `yes`, `/today` and `/close-day` auto-pull framework updates (`/aios:update`) the moment your vault is BEHIND; set to `no` to be *nudged* only (never auto-run). Default: `yes`.
 - **Vault backup:** github — `/today` warns when your vault has no private remote, or its pushes stop landing. Set it to `none (I back up another way)` if you back up with something else (Time Machine, a company system) and it stops asking. It still warns if a push would publish your notes (a public repository, or the framework's own).
+- **Detail:** technical — how Claude explains things to you. Set to `simple` for plain words: no file paths, commands or code unless you ask, and an offer of the details instead. To also hide the steps between your question and the answer, run `python3 ~/aios/hooks/install/install-settings.py --view focus --apply`; `--view default` brings them back. Default: `technical`.
 - **Where AIOS runs:** everywhere — its date stamp, outside-content labels, status line and skills work in every Claude session on this machine. Set to `AIOS folder only` to keep them inside this folder; then run `python3 ~/aios/hooks/install/install-settings.py --apply` and `bash ~/aios/skills/setup.sh` (Windows: `skills/setup.ps1`). `/aios:update` keeps whichever you choose. SECURITY.md § What runs outside the AIOS folder lists each piece. Default: `everywhere`.
 
 ## Session cascade
