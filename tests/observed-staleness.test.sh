@@ -161,6 +161,7 @@ out=$(run "$O" 2>&1)
 who(){ printf '%s\n' "$out" | awk -v f="$1" '$1==f{on=1;next} on&&!/^      /{exit} on'; }
 case "$(who patterns.md)" in *"for the operator"*) no "a file just past its threshold went to the operator" ;; *"Claude, at /close-day: "*) ok "just past its threshold: Claude's work, nothing for the operator" ;; *) no "no action under patterns.md" "$out" ;; esac
 case "$(who business.md)" in *'for the operator: Say "refresh business"'*"your business"*) ok "a week later still not done: one line for the operator, with the words to say" ;; *) no "no operator line" "$out" ;; esac
+note "$O" gardening.md "updated: 2026-08-01"; case "$(run "$O" 2>&1)" in *'Say "refresh gardening" and I'"'"'ll reread my notes in gardening: they haven'"'"'t been checked in '*) ok "a file of the operator's own is named, never called \"this\"" ;; *) no "an unknown file isn't named" "$(run "$O" 2>&1)" ;; esac
 case "$(who ecosystem.md)" in *"redraw the map"*) ok "the map is redrawn, not reread" ;; *) no "wrong action for the map" "$out" ;; esac
 case "$out" in *"growth.md"*) no "a file reread and still true was flagged" "$out" ;; *) ok "verified: a reread file starts its clock again" ;; esac
 note "$O" growth.md "updated: 2026-06-01" "verified: soon"; run "$O" >/dev/null 2>&1; [ $? = 2 ] && ok "a verified date it can't read is an error, never a pass" || no "a bad verified date passed"

@@ -88,7 +88,7 @@ GRACE_DAYS = 7      # /close-day has had a week of chances: past this, the opera
 SUBJECT = {"ecosystem.md": "the people and ventures around you", "profile.md": "who you are",
            "patterns.md": "how you decide", "preferences.md": "how you like to work", "business.md": "your business",
            "growth.md": "your growth", "session-insights.md": "what recent sessions taught me",
-           "antifragile.md": "past mistakes"}
+           "antifragile.md": "the mistakes I've learned from"}
 
 # Files that are indexes of the folder, not observations in it.
 SKIP_NAMES = {"_index.md"}
@@ -245,8 +245,10 @@ def main():
                 print(f"   {r['file']:<28} {r['age_days']:>4}d  (threshold {r['threshold']}d, updated {r['updated']})")
                 print(f"      Claude, at /close-day: {r['do']}")
                 if r["who"] == "operator":
-                    print(f"      for the operator: Say \"refresh {r['file'][:-3]}\" and I'll reread what I know about "
-                          f"{SUBJECT.get(r['file'], 'this')}: it hasn't been checked in {r['age_days']} days.")
+                    name, about = r["file"][:-3], SUBJECT.get(r["file"])
+                    what = (f"what I know about {about}: it hasn't" if about else f"my notes in {name}: they haven't")
+                    print(f"      for the operator: Say \"refresh {name}\" and I'll reread {what} been checked in "
+                          f"{r['age_days']} days.")
         elif errors:
             # NOT a ✅. Some file could not be measured, so "nothing stale" is a
             # claim this run has not earned — and a green line on stdout is

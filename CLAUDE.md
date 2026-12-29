@@ -202,7 +202,7 @@ After any session with meaningful work or insight:
 
    It prints `snapshot <dest>` (archived), `identical <dest>` (already archived; that is success) or `collision <dest>` (took the next free letter). **Never hand-roll the `cp`:** two sessions on one day would overwrite each other's archive, and `cp` still exits 0 (`tests/aios-snapshot.test.sh`). It feeds `/aios:trace` and `/aios:drift`.
 
-   **In the same edit, set the file's `updated:` to today** (`update_frontmatter` does it without touching the body). The staleness alarm reads only that field.
+   **In the same edit, set the file's `updated:` to today** (`update_frontmatter` does it without touching the body). The staleness alarm reads that field, or `verified:`, the date of a reread that changed nothing.
 2. **Update `session-insights.md`** (§ Observed Context Rules). Session summaries go in the daily note, not here.
 3. **Update other observed files when warranted.** Never skip it for speed: observed context is the vault's compound value.
 4. **"What was most useful?"** After >30 min of meaningful work, ask once before committing and log it in session-insights.md.
