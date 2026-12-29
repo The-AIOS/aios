@@ -149,7 +149,7 @@ who it's for, what feeling it should produce>
 ```
 
 **File destinations:**
-- **Venture/company design.md** → `vault/00 - notes/context/ventures/{company}/design.md` (gets pushed to `{org}/venture-context` via `/company`)
+- **Venture/company design.md** → `vault/00 - notes/context/ventures/{company}/design.md` (gets pushed to `{org}/{company}-context` via `/aios:company`)
 - **Personal design.md** → `vault/00 - notes/context/declared/design.md` (or the {operator}-design.md equivalent if that's the operator's pattern)
 - **Product design.md** → `vault/03 - export/{project}/design.md` (artifact for shipping)
 - **For Stitch upload** → `.stitch/DESIGN.md` (per `stitch::manage-design-system` skill convention)

@@ -117,7 +117,7 @@ When operator runs `--sync`, `context/` content lands at `vault/00 - notes/conte
 ### Repo-root files (always)
 
 - `README.md` — entry point for humans browsing the repo
-- `CLAUDE.md` — company-side operating manual (voice, tradeoff rules, escalation triggers) — composes at runtime with operator's personal `INTENT.md`
+- `CLAUDE.md` — company-side operating manual (voice, tradeoff rules, escalation triggers) — composes at runtime with operator's personal `INTENT.md`. **Lands at `vault/00 - notes/context/ventures/{company}/CLAUDE.md`**, beside the context it governs. The root `README.md` stays in the repo: in that folder the name belongs to `context/README.md`
 
 ### Optional company-distributed infra (top-level folders)
 
@@ -134,7 +134,9 @@ Beyond context, a company can distribute **its own infra** to operators who moun
 
 **Empty folder = no shipment.** If `agents/` is empty (just README placeholder), operators mounting this company won't get any agents/{company}/ in their vault. Companies opt-in to each infra type as their needs evolve.
 
-**Sync routing rule:** the sync command walks each top-level folder. For non-empty folders, content lands at `{dir}/{company-name}/` in the operator's vault (namespaced by company). For the `context/` folder, content lands at the canonical venture path (`vault/00 - notes/context/ventures/{company}/`) without `context/` prefix.
+**Sync routing rule:** the sync command walks each top-level folder. For non-empty folders, content lands at `{dir}/{company-name}/` in the operator's vault (namespaced by company). For the `context/` folder, content lands at the canonical venture path (`vault/00 - notes/context/ventures/{company}/`) without `context/` prefix. A folder that holds only its placeholder `README.md` counts as empty.
+
+**What a sync doesn't switch on:** hooks and MCP servers are copied and nothing more. A hook runs by itself and a server signs in as someone, so the operator decides on each: say which ones arrived and offer to walk through the README of each. Skills and plugins are registered (Steps 5.5 and 5.6). A plugin can bring hooks and MCP servers that start with it, so Step 5.6 lists them and asks before it installs one.
 
 ## Substrate adapters
 
@@ -156,7 +158,7 @@ This is the canonical substrate for venture-context. `/company --create` default
 - **Source format:** `git@github.com:{org}/{repo-name}.git`
 - **Recommended repo name:** `{org}/{company}-context` (e.g., `acme/acme-context`, `my-startup/my-startup-context`) — operator-instance, descriptive in-org. Inside a company's own org, the repo name should identify *which* venture's context this is; `venture-context` reads abstract there, `{company}-context` reads concrete.
 - **Visibility:** private by default; operator decides who has push access
-- **Sync mechanism:** `git clone --depth=50 --single-branch` into `/tmp/company-sync-{name}/`, diff against last hash in `.{name}-sync` tracker, apply changes
+- **Sync mechanism:** `git clone --depth=50 --single-branch` into `~/aios/.aios-run/{name}-sync-check/` (inside the vault's own folder and never committed: a session can't always read `/tmp`), diff against last hash in `.{name}-sync` tracker, apply changes
 - **Tracker file:** `.{company}-sync` in the venture folder (e.g., `.acme-sync`)
 
 ### Google Drive adapter — supported, choose when needed
@@ -204,7 +206,7 @@ Then route to the corresponding subcommand.
 
 ## Subcommand: `--create`
 
-Interview-driven scaffold for a new company. Walks the operator through the 12 core files (and optional addons), then pushes to a new remote.
+Interview-driven scaffold for a new company. Walks the operator through the 13 core files (and optional addons), then pushes to a new remote.
 
 > **Governance defaults (consult the `commons-governance` skill):** a new company repo is a shared commons — as you scaffold, set sensible defaults for its boundaries (who's in), who-decides-what (escalation), and how rules nest (space rules ⊆ company rules ⊆ framework invariants). Ostrom's design principles, applied to the substrate you're creating.
 
@@ -220,12 +222,13 @@ Ask: *"Substrate? (github / drive)"*
 
 **GitHub:**
 - *"GitHub org or account?"* (e.g., `acme-co`, `my-startup`)
-- *"Repo name? (default: `venture-context`)"* (press enter for default)
+- The company's short name follows the rule in `--mount` Step 3: it becomes a folder. A `ventures/{company}/` folder they already keep, and will seed from in Step 3, is fine.
+- *"Repo name? (default: `{company}-context`)"* (press enter for default)
 - *"Visibility? (private / public)"* (default: private)
 
 **Drive:**
 - *"Parent Drive folder URL? (where to create the company folder)"*
-- *"Folder name? (default: `{company}-venture-context`)"*
+- *"Folder name? (default: `{company}-context`)"*
 
 ### Step 3 — Pre-fill check (the /collaborate-inspired addition)
 
@@ -238,7 +241,7 @@ Ask:
 > *(4) None — start fresh"*
 
 If pre-fill source provided:
-- Read sources, extract content for each of the 12 files
+- Read sources, extract content for each of the 13 files
 - Draft each file based on existing material
 - Generate an audit report:
 
@@ -341,8 +344,8 @@ register, then walks operators through identity → products → personas
 → pricing → toolbox. Three paths (new hire / commercial brief /
 structural overview) and a change-digest mode for post-sync calls.
 
-Auto-fires after `/aios:company --mount`; offered after `--sync` with
-substantive changes; spawnable anytime via `spawn onboarding-{company}`.
+Starts after `/aios:company --mount`; offered after `--sync` with
+substantive changes; anytime with `/aios:agent onboarding-{company}`.
 
 Three options for shipping it:
 
@@ -388,32 +391,48 @@ Default (a) if no answer in 60s.
 
 > **The scaffold must RE-LICENSE, not just copy.** The template is GPL-2.0-or-later framework infra and ships the GPL as its root `LICENSE`. The repo you are creating holds the company's **private business context** — brand, pricing, positioning, personas — which per `LICENSE-AUDIT.md` § 4 is *the company's discretion and not GPL*. A root `LICENSE` is read as "this whole repository is under these terms", so cloning it unchanged **silently declares a company's private material GPL-2.0**. It also used to pass the template's CI, which is why it went unnoticed; the template now fails that state instead (`.aios-template-repo` absent + GPL at root → error). Do the three lines below and the new repo is correct *and* green on first push.
 
+**Every line names the folder it works on, in full.** The drafted files go in between the two blocks, so they run in two calls, and the second one can start in another folder. A `cd`, a `.` or a bare `.git` there would commit and publish *that* folder, or delete its history. Keep the lines as they are.
+
 ```bash
 # 1. Shallow clone — the company repo wants the FILES, not the template's commit history.
 #    (A plain clone + `remote set-url` carried every template commit into the company's
 #    private repo, which also means the GPL-at-root stays in their history even after you
 #    move it. Starting a fresh history avoids both.)
-git clone --depth=1 https://github.com/The-AIOS/company-template.git /tmp/{company}-scaffold
-cd /tmp/{company}-scaffold
-rm -rf .git
+set -e
+mkdir -p ~/aios/.aios-run
+git clone --depth=1 https://github.com/The-AIOS/company-template.git ~/aios/.aios-run/{company}-scaffold
+rm -rf ~/aios/.aios-run/{company}-scaffold/.git
 
 # 2. RE-LICENSE for the company role. Move, don't delete: the scaffolding they received
 #    stays licensed + attributed, while the root LICENSE slot is freed for their own choice.
-mv LICENSE LICENSE-TEMPLATE
-rm -f .aios-template-repo        # this marker means "I am the template" — the company repo is not
-
-# 3. Overlay the drafted context + agent files, then start the company's own history.
-#    (overlay drafted files here)
-git init && git add -A
-git commit -m "chore: scaffold {Company} venture context from AIOS company-template"
-git remote add origin {new-remote} && git push -u origin main
+mv ~/aios/.aios-run/{company}-scaffold/LICENSE ~/aios/.aios-run/{company}-scaffold/LICENSE-TEMPLATE
+rm -f ~/aios/.aios-run/{company}-scaffold/.aios-template-repo        # this marker means "I am the template" — the company repo is not
 ```
 
-**Then confirm the licence posture before telling the operator it's done:** `ls LICENSE LICENSE-TEMPLATE .aios-template-repo 2>&1` should show `LICENSE-TEMPLATE` present, and both `LICENSE` and `.aios-template-repo` absent. If the company wants its own licence, that is the moment to add a root `LICENSE` — their choice, any terms, or none. Tell them plainly: *"the GPL text you received is preserved as `LICENSE-TEMPLATE` and covers the scaffolding; everything you write into `context/` is yours and is not GPL."*
+Now write the drafted context and agent files into `~/aios/.aios-run/{company}-scaffold/`. Then:
+
+```bash
+# 3. Start the company's own history. The check stops here unless this folder is a repo of its own:
+#    without its own .git, git would take the vault's, one level up.
+set -e
+git init -b main ~/aios/.aios-run/{company}-scaffold
+if [ ! -d ~/aios/.aios-run/{company}-scaffold/.git ] || [ -n "$(git -C ~/aios/.aios-run/{company}-scaffold rev-parse --show-prefix)" ]; then echo "stopped: the scaffold is not a repo of its own"; exit 1; fi
+git -C ~/aios/.aios-run/{company}-scaffold add -A
+git -C ~/aios/.aios-run/{company}-scaffold commit -m "chore: scaffold {Company} venture context from AIOS company-template"
+
+# 4. Create the repo and push to it. With an empty repo already made by hand, use these two instead:
+#    git -C ~/aios/.aios-run/{company}-scaffold remote add origin {new-remote}
+#    git -C ~/aios/.aios-run/{company}-scaffold push -u origin main
+gh repo create {org}/{repo from Step 2} --{private or public, from Step 2} --source ~/aios/.aios-run/{company}-scaffold --remote=origin --push
+```
+
+**If the push is refused over a `workflow` scope:** the scaffold brings its own checks in `.github/workflows/`, and the GitHub login needs permission for them. The operator runs `gh auth refresh -h github.com -s workflow`, and then `git -C ~/aios/.aios-run/{company}-scaffold push -u origin main`.
+
+**Then confirm the licence posture before telling the operator it's done:** `ls -A ~/aios/.aios-run/{company}-scaffold` should show `LICENSE-TEMPLATE`, and neither `LICENSE` nor `.aios-template-repo`. If the company wants its own licence, that is the moment to add a root `LICENSE` — their choice, any terms, or none. Tell them plainly: *"the GPL text you received is preserved as `LICENSE-TEMPLATE` and covers the scaffolding; everything you write into `context/` is yours and is not GPL."*
 
 ### Step 6 — Register in USER.md
 
-Add a row to `## Companies (mounted)` with the new company's substrate + source + folder + today's sync date.
+Add a row to `## Companies (mounted)` with the new company's substrate + source + folder + today's sync date. Then bring it into this vault the way a teammate would get it (`--mount` Step 4), so its folder and its tracker exist here too, and remove `~/aios/.aios-run/{company}-scaffold`.
 
 ### Step 7 — Generate invite blob (the `/team-onboarding`-inspired output)
 
@@ -423,9 +442,9 @@ Display a copy-paste blob the operator can share with teammates:
 📋 Invite for teammates — copy-paste this:
 
 > Mount {Company} venture context in your AIOS vault:
-> /company --mount {source-url}
-> 
-> Then run /company --sync {company} to pull the latest.
+> /aios:company --mount {source-url}
+>
+> You need access to that repo first. The command then shows you what will arrive, and asks before adding anything.
 ```
 
 If `mcp__slack__*` is available, optionally offer: *"Want me to draft a Slack message to your team with this invite?"*
@@ -447,11 +466,23 @@ Register an existing company repo/folder in USER.md without scaffolding. This is
 
 ### Step 3 — Determine company name
 
-Default: extract from URL (`{org}/venture-context` → company = `{org}`). Override with `--name {custom}` if the operator wants a different short name.
+The first that answers:
+
+1. `--name {custom}`, when the operator gave one.
+2. The bundle's own `agents/onboarding-{company}.md`, read from the clone in Step 4.
+3. The repo's name: `{company}-context` → `{company}`. For `venture-context`, the old default, `{org}`.
+
+**The name becomes a folder in this vault, and it can come from someone else's repo, so check it before it goes into any path or command**, whichever way it came:
+
+- lowercase letters, numbers and hyphens, starting with a letter or a number, 40 characters at most;
+- never `aios` or `custom`;
+- never a folder that already exists in `agents/`, `skills/`, `hooks/`, `mcps/`, `plugins/`, `templates/` or `vault/00 - notes/context/ventures/`, unless `USER.md` lists that name with this same source.
+
+If it breaks one of these, don't repair it: ask the operator for a short name, and check that one too.
 
 ### Step 4 — Initial sync
 
-Run the equivalent of `--sync` against this newly-registered company. Pull all files. Land in `vault/00 - notes/context/ventures/{company}/`.
+Clone as `--sync` Step 2 does, into `~/aios/.aios-run/company-mount-check`: the name isn't checked yet, so it isn't in the path. That folder stands for `{name}-sync-check` in the steps below, the clean-up included. There is no tracker yet, so every file is new: say the name the company will have here, show the list, and on a yes apply all of it with `--sync` Steps 5 to 6 (the routing, the skills, the plugins, and a tracker with the clone's `HEAD`). Leave out `LICENSE*`, `NOTICE`, `.github/` and the root `README.md`, which belong to the repo.
 
 ### Step 5 — Register in USER.md
 
@@ -461,19 +492,15 @@ Add row to `## Companies (mounted)`.
 
 Show the operator a summary: which files landed, what's in `about_venture.md` headline, what CLAUDE.md says about how this company operates. Welcome them to the new layer.
 
-### Step 7 — Auto-fire `onboarding-{company}` agent (if it ships in the bundle)
+### Step 7 — Start the `onboarding-{company}` agent, in this session (if the bundle has one)
 
-If `agents/onboarding-{company}.md` exists in the just-pulled bundle (canonical for new venture-contexts created via `--create`; back-fillable for older ones), **automatically spawn it**. The operator just chose to mount this company — that's the consent signal. No "want me to onboard you?" prompt; just open the welcome flow.
+If `agents/onboarding-{company}.md` came with the bundle (every company made with `--create` has it), **put it on here**: read `~/aios/agents/{company}/onboarding-{company}.md`, say `Wearing agent: onboarding-{company}.`, and open its welcome. The operator just chose to mount this company, and that is the consent: no "want me to onboard you?" first.
 
-```bash
-spawn onboarding-{company} "Walk me through {Company} — I just mounted."
-```
+**In this session, never with `spawn`:** a session may not open another one by itself (CLAUDE.md § Spawning Sessions), so a `spawn` line here would start nothing and say nothing. If they'd rather have it apart, request a worker as that section says.
 
-If the bundle doesn't carry an onboarding agent (legacy venture-contexts, partial scaffolds), surface a one-liner instead:
+If the bundle has no onboarding agent (an older company, or one half filled in), say one line instead:
 
-> *"This bundle doesn't ship its own onboarding agent yet. Walk through `vault/00 - notes/context/ventures/{company}/README.md` for orientation, or ask 'tell me about {Company}' anytime."*
-
-The auto-fire is the venture-context cousin of `/aios:cold-start-interview` → `onboarding-aios` (framework-level). Same pattern: when an operator chooses to step into a new context layer, the orientation companion meets them there.
+> *"This company doesn't ship its own onboarding yet. Its README is in `vault/00 - notes/context/ventures/{company}/`, or ask me 'tell me about {Company}' anytime."*
 
 ## Subcommand: `--sync {name}`
 
@@ -493,8 +520,8 @@ substrate={github|drive|...}
 
 **GitHub:**
 ```bash
-rm -rf /tmp/{name}-sync-check && \
-  git clone --depth=50 --single-branch {url} /tmp/{name}-sync-check
+rm -rf ~/aios/.aios-run/{name}-sync-check && \
+  git clone --depth=50 --single-branch {url} ~/aios/.aios-run/{name}-sync-check
 ```
 
 **Drive:** list folder contents via Google Workspace MCP (`list_drive_items`).
@@ -503,7 +530,7 @@ rm -rf /tmp/{name}-sync-check && \
 
 **GitHub:**
 ```bash
-git -C /tmp/{name}-sync-check diff {stored_hash}..HEAD --name-only
+git -C ~/aios/.aios-run/{name}-sync-check diff {stored_hash}..HEAD --name-only
 ```
 
 If HEAD matches stored hash → "Your `{name}` context is current (synced `{date}`)." → cleanup → done.
@@ -570,7 +597,11 @@ claude plugin marketplace remove the-aios && claude plugin marketplace add ~/aio
 # then reinstall already-installed plugins: claude plugin install aios@the-aios (+ any custom/venture already in use)
 ```
 
-For each company plugin that landed/changed:
+**Before a plugin is registered, say what starts with it, and ask for that plugin by name.** Installing one also switches on what it carries. Read its folder: hooks (`hooks/hooks.json`, or `hooks` in its `plugin.json`), MCP servers (`.mcp.json`, or `mcpServers` there), and anything else its `plugin.json` starts by itself. Then ask: *"The plugin `<plugin>` from {Company} brings {N} hooks, which run by themselves ({when each runs, and what it runs}), and {N} connectors ({names}). Install it? (yes / no)"*. If it brings none, say so in the same question. When a plugin that is already installed changed, say what changed in these since. On a no, or with nobody there to answer, the files stay in the vault and the plugin isn't registered.
+
+**Its name goes into a command**, so it follows the same rule as the company's (`--mount` Step 3), and it can't be one that `marketplace.json` already has from another folder. Otherwise skip that plugin and say why.
+
+For each company plugin that landed/changed, and got its yes:
 1. **Register in the vault's `marketplace.json`** — **MERGE, never byte-replace** (preserve every existing bundled/custom/company entry; same rule as `/aios:update`). Add an entry, reading `name`/`version`/`description` from the plugin's own `plugins/{company}/<plugin>/.claude-plugin/plugin.json`:
    ```json
    { "name": "<plugin>", "source": "./plugins/{company}/<plugin>", "version": "<from plugin.json>", "description": "…", "category": "productivity", "keywords": ["{company}"] }
@@ -599,10 +630,7 @@ If the sync was **substantive** (≥1 new file OR ≥3 modified files in `contex
    digest from the onboarding agent? (yes / skip)
 ```
 
-If yes:
-```bash
-spawn onboarding-{name} "digest since {previous-hash}"
-```
+If yes, put the agent on here, as `--mount` Step 7 does, with *digest since {previous-hash}*. Do it before Step 8: it reads the new commits from the clone that step removes.
 
 If no, continue. Trivial syncs (single non-substantive file change, no new files) skip the offer silently — never interrupt for a 1-line edit.
 
@@ -611,7 +639,7 @@ If no, continue. Trivial syncs (single non-substantive file change, no new files
 ### Step 8 — Clean up
 
 ```bash
-rm -rf /tmp/{name}-sync-check
+rm -rf ~/aios/.aios-run/{name}-sync-check
 ```
 
 ## Subcommand: `--sync-all`
@@ -649,9 +677,9 @@ Generate the copy-paste blob for teammates (same shape as Step 7 of `--create`):
 📋 Invite — copy-paste this to a teammate to onboard them:
 
 > Mount {Company} venture context in your AIOS vault:
-> /company --mount {source-url}
-> 
-> Then run /company --sync {name} to pull the latest.
+> /aios:company --mount {source-url}
+>
+> You need access to that repo first. The command then shows you what will arrive, and asks before adding anything.
 ```
 
 Optionally offer to draft a Slack/email message with this content.

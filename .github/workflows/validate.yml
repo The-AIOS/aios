@@ -1830,6 +1830,9 @@ jobs:
       - name: Hook G names one agent for a prompt that clearly fits, and stays silent otherwise
         run: bash tests/suggest-agent-hint.test.sh
 
+      - name: a new company starts in its own repo, on main, with its own licence and name (#679)
+        run: bash tests/company-scaffold.test.sh
+
       - name: one rule decides what is an agent, and the bundled tree follows it
         # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314). The rule is the
         # `agent` tag, the one the App and Glass apply; tests/fixtures/agent-rule.cases.json holds the shared cases (#418).
