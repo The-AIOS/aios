@@ -90,6 +90,7 @@ Derive themes from the user's positioning in [[about_me]], [[about_business]], a
 - Never create a calendar that requires more than 4 hours/week of the user's writing time — the point is leverage, not load
 - Never schedule content during the user's deep work blocks (mornings before 10:00 CST)
 - Respect the "AI drafts, I review" decision boundary from the intent layer
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 Weekly — run at the start of each week (Monday) or when planning content for an upcoming event/launch. Pairs naturally with `aios:7plan` and `aios:learned`.

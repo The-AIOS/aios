@@ -202,6 +202,7 @@ After completing all 11 sections:
 - Do not produce generic analysis — every insight must be specific to the company/product/market being researched
 - Do not round-trip to the user between sections unless blocked — run all 11 sequentially once intake is complete
 - Acknowledge that all analysis is AI-generated and should be validated by domain experts before major decisions
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On demand — typically before fundraising, market entry, product launches, or strategic pivots.

@@ -102,6 +102,7 @@ You **propose** placements (deck + anchor slide + why), in a table form — you 
 - **Verify BOTH paths** (live + reduced-motion) and review **every** screenshot — never only the fallback, never a sample.
 - **A build isn't done until it's registered** in `_index.md` + `_gallery.html`.
 - Grep the corpus for prefix + state/element class collisions **before** minting.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Also run the audit job when N new components have accumulated unregistered, or after a source-mining pass adds a new family.

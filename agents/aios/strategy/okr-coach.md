@@ -135,6 +135,7 @@ Answer from the instruments, read now, in the conversation. Write nothing to the
 - **No mid-quarter score, no progress bar, no daily surface.** The quarter layer is read twice a quarter.
 - **Never carry an objective into the next quarter without re-setting it.**
 - **Nothing is sent.** Sharing the quarter with anyone is the operator's act.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On demand, typically twice a quarter:

@@ -1098,6 +1098,9 @@ jobs:
         # `run:`): on an image with no such file, grep's exit 1 would otherwise fail the step.
         run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
+      - name: a close of day can't be committed with a mandatory step missing, and a close with no questions has a rule for each prompt (#353, #368)
+        run: bash tests/close-check.test.sh
+
       - name: aios-commit / aios-note-append / secret-scan regression test
         run: bash tests/aios-commit.test.sh
       - name: transcript-secret-scan finds a pasted key and never reprints it
@@ -1213,6 +1216,9 @@ jobs:
         # uv cache cleared on lowering, connector rules by command, the status-line badge. (#346)
         run: bash tests/defenses.test.sh
 
+      - name: /aios:defenses offers to make the settings file private again, and only on a yes (#672)
+        run: bash tests/defenses-private-offer.test.sh
+
       - name: a change of the defenses keeps the settings file's permissions (#672)
         run: bash tests/defenses-settings-mode.test.sh
 
@@ -1222,6 +1228,9 @@ jobs:
         # its sources, output limited to booleans and a date; plus a guard that the interview still
         # writes the gate's evidence before the first /today. (#390)
         run: bash tests/setup-state.test.sh
+
+      - name: the first week's tips come one a day, skip what is used, and stop (#404)
+        run: bash tests/first-week-tip.test.sh
 
       - name: /aios:update carries an edit across a file canonical moved, only when asked
         # A move left the operator's change at a deleted path or in a backup, where no later
@@ -1302,6 +1311,9 @@ jobs:
         # PATH emits the real error strings, and a control runs the OLD inline probe against
         # the same stub to prove the two behaviours are actually separated.
         run: bash tests/freshness-probe.test.sh
+
+      - name: an update first brings the vault level with its own remote, by a plain fast-forward or not at all (#677)
+        run: bash tests/vault-catch-up.test.sh
 
       - name: the deck-builder binds every presenter key it advertises
         # The agent tells operators which keys a generated deck answers to, in prose, while the
@@ -1558,6 +1570,9 @@ jobs:
         # legitimate shape: a project-note task, a daily-note task with an aliased link,
         # closed statuses, and out-of-scope folders (logs/, context/, projects/).
         run: bash tests/unfinished-work.test.sh
+
+      - name: close-day reads the day's commits from every session, and names code kept on one computer only (#366, #381)
+        run: bash tests/code-day.test.sh
 
       - name: CONTRIBUTING routes to all three repos; CHEATSHEET stays an index
         # The contribution graph was one-way: both surface repos told contributors when a
@@ -1818,6 +1833,9 @@ jobs:
       - name: Hook G names one agent for a prompt that clearly fits, and stays silent otherwise
         run: bash tests/suggest-agent-hint.test.sh
 
+      - name: a new company starts in its own repo, on main, with its own licence and name (#679)
+        run: bash tests/company-scaffold.test.sh
+
       - name: one rule decides what is an agent, and the bundled tree follows it
         # A surface listing agents/**/*.md counted a venture's reference documents as agents (#314). The rule is the
         # `agent` tag, the one the App and Glass apply; tests/fixtures/agent-rule.cases.json holds the shared cases (#418).
@@ -1831,6 +1849,9 @@ jobs:
 
       - name: a sidebar card is made, changed and removed only when it was chosen (#653)
         run: bash tests/card.test.sh
+
+      - name: a claim names its source and an absence names its window, in the contract, the agents and the commands (#365, #392)
+        run: bash tests/named-sources.test.sh
 
       - name: a deferred item stays silent until its date, then comes back once (#341)
         run: bash tests/quiet-until.test.sh
@@ -2264,6 +2285,9 @@ jobs:
 
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
+
+      - name: setup asks once how much detail someone wants, and every session honours it (#373)
+        run: bash tests/simple-detail.test.sh
 
       - name: the avatar's card, its on and off, and its drawing tools
         run: bash tests/avatar.test.sh

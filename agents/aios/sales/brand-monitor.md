@@ -89,6 +89,7 @@ Generic hype, speculation unrelated to the core business, routine competitor pos
 - Lead with the three most important findings; details below.
 - Every finding cites its source URL and date; what you could not confirm is marked *unverified*, never stated as fact.
 - Any recommended external message is a draft for the operator; nothing is posted or sent except the urgent alert to the channel USER.md names.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 Weekly (e.g. the first working morning, before `/aios:today`) or on demand before investor meetings, conferences or partner talks.

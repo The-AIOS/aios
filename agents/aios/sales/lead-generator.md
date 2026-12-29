@@ -112,6 +112,7 @@ Four dimensions, 1–5 each, max 20. Every score has one line of evidence with i
 - Never write to the pipeline; hand qualified leads to `crm-updater` when the operator says so.
 - Write only the ICP card and the lead sheet.
 - Never inflate a score or a confidence. A thin list honestly labelled beats a full one padded.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On demand. A weekly run for one venture fits beside `/7plan`; a routine run writes the sheet and stages nothing until the operator reviews it.

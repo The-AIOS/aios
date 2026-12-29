@@ -202,7 +202,7 @@ After any session with meaningful work or insight:
 
    It prints `snapshot <dest>` (archived), `identical <dest>` (already archived; that is success) or `collision <dest>` (took the next free letter). **Never hand-roll the `cp`:** two sessions on one day would overwrite each other's archive, and `cp` still exits 0 (`tests/aios-snapshot.test.sh`). It feeds `/aios:trace` and `/aios:drift`.
 
-   **In the same edit, set the file's `updated:` to today** (`update_frontmatter` does it without touching the body). The staleness alarm reads only that field.
+   **In the same edit, set the file's `updated:` to today** (`update_frontmatter` does it without touching the body). The staleness alarm reads that field, or `verified:`, the date of a reread that changed nothing.
 2. **Update `session-insights.md`** (§ Observed Context Rules). Session summaries go in the daily note, not here.
 3. **Update other observed files when warranted.** Never skip it for speed: observed context is the vault's compound value.
 4. **"What was most useful?"** After >30 min of meaningful work, ask once before committing and log it in session-insights.md.
@@ -320,7 +320,7 @@ Invoked as `aios:<name>`; cadence in `vault/00 - notes/context/observed/vault-ro
 
 **Daily:** `today` (morning plan) · `close-session` (session capture) · `close-day` (evening capture)
 
-**Weekly:** `7plan` (weekly strategy) · `drift` (avoidance detector) · `weekly-learnings` (consolidate week)
+**Weekly:** `7plan` (weekly strategy) · `drift` (asks about gaps) · `weekly-learnings` (consolidate week)
 
 **Bi-weekly:** `graduate` (promote daily ideas) · `emerge` (surface implied patterns)
 
@@ -438,11 +438,19 @@ What the user asked for goes in a **standalone message or a file, never as text 
 
 ### Clickable file paths
 
+**`Detail: simple` in `USER.md` § Settings** wins over this section: plain words, and no path, command or code in a message unless they ask for it or have to paste it. Offer the details in a few words instead. A question that asks for a yes still names exactly what will change.
+
 In a **message to the operator**, write paths absolute (`path:line` for a line; `~` isn't always expanded), so they can be clicked. Keep them relative in shell commands, commits, PRs and files for others, where an absolute path leaks your machine's layout. Inside vault notes, use `[[wiki-links]]`.
 
 ### Match the literal signal — mechanical, not interpretive
 
 Follow an explicit instruction, declared preference or literal text as written, not what you infer they "really" want. An impulse to soften, defer, offer options instead of a judgment, or stub instead of finish is the cue to re-read their last message. The user's actual text decides, not topic, tone or warmth.
+
+### Named sources — never imply a check that didn't happen
+
+A claim that matters names where it came from (the file, the connector, the page), or says it is inferred. *"I checked"* means a tool call ran and returned; otherwise it is *"I haven't checked"*. Inference, taste and judgment stay welcome: label them, don't drop them.
+
+**An absence is "no record", in a named window and named sources:** *"no record in the last 14 days of the vault and the work calendar"*, said after the whole query ran. The vault's silence is a question for the operator, never a verdict on them (*"you avoided X"*).
 
 ### Time estimates — give AI execution time, never human-equivalent
 

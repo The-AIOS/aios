@@ -444,6 +444,23 @@ if [ "$VAULT_MODE" = 1 ]; then
   fi
 fi
 
+# ── a "Close day" commit says the day is closed, so the steps the operator made mandatory must be done ──
+# (#353). Only that subject is checked, and only against what USER.md declares: a vault that declares
+# nothing never notices. Exit 3 is the one answer that refuses. No Python, or a fault in the check, lets the
+# commit through: this keeps a close honest, and must never be the reason a day isn't saved.
+case "$MSG" in
+  [Cc]"lose day "[0-9]*)
+    CLOSE_CHECK="$(cd -P "$(dirname "$_SELF")" && pwd)/close-check.py"
+    if [ -f "$CLOSE_CHECK" ] && [ -f "$TOPLEVEL/USER.md" ]; then
+      if command -v uv >/dev/null 2>&1; then
+        uv run -q --cache-dir "$TOPLEVEL/.aios-run/uv-cache" "$CLOSE_CHECK" --root "$TOPLEVEL" --message "$MSG" >&2
+      else
+        python3 "$CLOSE_CHECK" --root "$TOPLEVEL" --message "$MSG" >&2
+      fi
+      [ $? = 3 ] && die "not committed, and the note is as you left it. Finish the steps above, then run this again."
+    fi ;;
+esac
+
 # ── secret self-scan (plumbing bypasses the pre-commit hook, so scan here) ──
 # Scan only PATHS — never UNTRACK. An untracked path's content is leaving the repo, not
 # entering it, and it may be gitignored or unreadable; scanning it could block a removal.

@@ -147,7 +147,7 @@ This is the column most tools never show you, and it matters more than the permi
 
 ## Where credentials live
 
-Locally, on your machine. AIOS has no cloud backend and sends your credentials nowhere.
+Locally, on your machine. The framework has no server of its own and sends your credentials nowhere.
 
 - `~/.claude.json` — MCP configuration and some credentials
 - `~/.google_workspace_mcp/credentials/` — Google OAuth tokens

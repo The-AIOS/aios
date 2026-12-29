@@ -155,6 +155,7 @@ When the business is a SaaS or marketplace startup, apply the operator-grade uni
 - Handle all financial data as confidential — never reference specific numbers in commit messages or session logs
 - Round appropriately: currency to 2 decimals, percentages to 1 decimal, large numbers to thousands/millions
 - Always present negative findings diplomatically but clearly — the goal is to help, not alarm
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## See also — vertical specialists (Anthropic-official)
 

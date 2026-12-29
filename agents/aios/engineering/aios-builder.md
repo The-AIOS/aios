@@ -89,6 +89,7 @@ State plainly: **what** was created, **where**, **how it registered**, and **wha
 - **A skill isn't done until it's registered** (`skills/setup.sh`) AND the operator restarts sessions. Say so explicitly every time.
 - **Hooks + MCPs touch global config** — confirm with the operator before editing `settings.json` or running `claude mcp add`.
 - **Don't invent structure** — read the convention/template/sibling first.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand (spawned). Not a recurring agent.

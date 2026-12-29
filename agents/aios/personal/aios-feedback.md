@@ -165,6 +165,7 @@ In this order, each short:
 - **Never file a personal preference as a framework issue** (Step 0).
 - **Never decide the target silently.** When routing is unsure, say so in the body; when the operator names a target, show it before creating.
 - **Never fabricate.** No invented versions, repro steps, issue numbers, labels or URLs. A field you could not determine says *unknown* or *not checked*.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On demand.

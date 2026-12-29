@@ -20,7 +20,7 @@ Every infra type has up to three provenance layers. They **compose**, never coll
 
 | Infra type | Bundled | Custom (operator) | Company (synced target) | Add via |
 |---|---|---|---|---|
-| **Agents** | `agents/aios/{sales,strategy,finance-legal,engineering,communication,personal}/` | `agents/custom/` | `agents/{company}/` | Copy `templates/aios/agent-template.md` → `{name}.md` into the bundle or `custom/`; update `agents/_index.md` |
+| **Agents** | `agents/aios/{sales,strategy,finance-legal,engineering,communication,personal,commerce}/` | `agents/custom/` | `agents/{company}/` | Copy `templates/aios/agent-template.md` → `{name}.md` into the bundle or `custom/`; update `agents/_index.md` |
 | **Skills** | `skills/aios/` (+ vendored `skills/anthropic/`, `skills/superpowers/`, `skills/cloudflare/`) | `skills/custom/` | `skills/{company}/` | Folder with `SKILL.md`; register into `~/.claude/skills` via `skills/setup.sh`/`.ps1`; update `skills/_index.md` |
 | **Hooks** | `hooks/` (flat: `claude-identity/`, pipeline `.py`, `markitdown-convert.py`, …) | `hooks/custom/` | `hooks/{company}/` | Add `.py`, document in `hooks/_index.md`, reference the path in `settings.json` |
 | **MCPs** | `mcps/*-mcp/` (flat, `-mcp` suffix namespaces) | `mcps/custom/` | `mcps/{company}/` | Vendor in `mcps/{name}-mcp/` (README + auth), add block to `mcps/setup.sh`, register with `claude mcp add`, update `mcps/_index.md` |

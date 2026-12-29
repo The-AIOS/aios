@@ -1,4 +1,5 @@
 """Nano Banana MCP — Gemini image generation (Nano Banana family) as an MCP tool."""
+import io
 import os
 import sys
 import tempfile
@@ -32,7 +33,7 @@ DEFAULT_OUTPUT_DIR = AIOS_ROOT / "vault" / "02 - assets" / "generated"
 # model while Google ships newer ones, with nothing reporting it. Override per install with
 # NANO_BANANA_MODEL, or per call with the `model` argument. List what your key can reach:
 #   curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI_API_KEY&pageSize=200" | grep -o '"models/[^"]*image[^"]*"'
-DEFAULT_MODEL = os.environ.get("NANO_BANANA_MODEL", "gemini-2.5-flash-image")
+DEFAULT_MODEL = os.environ.get("NANO_BANANA_MODEL", "gemini-3.1-flash-lite-image")
 
 PICTURE_NAMES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_REFERENCE_BYTES = 20 * 1024 * 1024
@@ -76,6 +77,26 @@ def check_output(path: Path) -> None:
                 raise ValueError(f"output_path already holds something that isn't a picture: {path}")
 
 
+def fit_to_name(path: Path, data: bytes) -> tuple[Path, bytes]:
+    """The picture as its name says it is. A model picks its own format (gemini-3.1-flash-lite-image answers
+    in JPEG), the API has no setting for it, and a .png that holds a JPEG is refused by whatever checks. With
+    Pillow it is converted. When that can't be done, the file gets its true ending instead, unless that name is taken."""
+    kind = picture_type(data)
+    want = {".png": "PNG", ".webp": "WEBP"}.get(path.suffix.lower(), "JPEG")
+    if not kind or kind == "image/" + want.lower():
+        return path, data
+    try:
+        from PIL import Image
+        image, buf = Image.open(io.BytesIO(data)), io.BytesIO()
+        if want == "JPEG":
+            image = image.convert("RGB")
+        image.save(buf, want, **({"quality": 95} if want != "PNG" else {}))
+        return path, buf.getvalue()
+    except Exception:           # no Pillow, or a picture it can't read: it is already paid for, so keep it as it came
+        other = path.with_suffix({"image/png": ".png", "image/webp": ".webp"}.get(kind, ".jpg"))
+        return (path if other.exists() or other.is_symlink() else other), data    # never over a file nobody named
+
+
 def save(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=path.suffix)
@@ -106,14 +127,14 @@ def generate_image(
     Args:
         prompt: Natural-language description of the desired image.
         output_path: Where to save the picture: a .png, .jpg, .jpeg or .webp name, new or over another
-            picture. Defaults to your vault's 02 - assets/generated/{timestamp}.png
+            picture. Use the `path` this returns: it is where the picture is. Defaults to your vault's 02 - assets/generated/{timestamp}.png
         aspect_ratio: One of "1:1", "16:9", "9:16", "4:3", "3:4". Default "1:1".
         reference_images: Optional local image paths (PNG/JPEG/WebP, up to 3) the model
             should look at, e.g. an approved character portrait, so a new pose keeps the same
             face, colours and proportions. The prompt then describes the change ("the same
             character, now working at a laptop"). Without it the model only has the words,
             and a character drifts between images.
-        model: Gemini image model id. Defaults to $NANO_BANANA_MODEL, else gemini-2.5-flash-image.
+        model: Gemini image model id. Defaults to $NANO_BANANA_MODEL, else gemini-3.1-flash-lite-image.
 
     Returns:
         Dict with keys: path (str), prompt (str), aspect_ratio (str), model (str), size_bytes (int).
@@ -141,7 +162,8 @@ def generate_image(
 
     for part in response.candidates[0].content.parts:
         if part.inline_data and part.inline_data.data:
-            save(out, part.inline_data.data)
+            out, data = fit_to_name(out, part.inline_data.data)
+            save(out, data)
             return {
                 "path": str(out),
                 "prompt": prompt,
