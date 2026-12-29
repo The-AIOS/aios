@@ -339,7 +339,8 @@ bash ~/aios/hooks/pipeline/vault-catch-up.sh
 | `updated (N commits)` | Say *"Your vault was {N} saves behind your other computer, so I brought it up to date first."* Then open `~/aios/plugins/aios/commands/update.md` again and follow that copy from Step 1: the one you are reading may be the older one. The tracker often reads current now, and this computer only runs its own steps (Step 2.1) |
 | `diverged (…)` | **Stop: apply nothing.** *"This computer and your other one both have new work, so I haven't updated anything. Say 'save my work' and I'll save it the usual way, which joins the two when they don't touch the same lines. Then we run the update."* |
 | `local-changes (…)` | **Stop: apply nothing.** Name the files: *"These have changes here that aren't saved yet, and your other computer changed them too: {files}. Say 'save my work' and I'll do that first."* |
-| `busy (…)` | Wait a minute and run it once more. The same answer → stop, and say what it is |
+| `busy (…)` | Wait a minute and run it once more. The same answer → **stop:** *"Another session is still saving your vault, so I haven't updated anything. Say 'update' again in a few minutes."* |
+| `git-lock (…)` | **Stop: apply nothing.** Waiting won't clear it. *"A save was cut off and left a lock behind, so I haven't updated anything. If nothing else is using your vault right now, say 'remove the lock' and then 'update'."* On their word, check that no `git` is running, then remove that one file |
 | `access-denied (…)`, `blocked (…)`, `unreachable (…)`, or no such file | Go on, and put it in the report: *"I couldn't check whether your other computer already ran this update."* |
 
 *"Save my work"* is `aios-commit` with the files that changed, never a rebase, a reset, a stash or a forced push. With nobody present, a stop is a stop: report it and end the run, with the defenses put back as Step 0.5 says.

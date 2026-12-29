@@ -11,7 +11,8 @@
 #   vault-remote: updated (<n> commits)    moved forward; read the tracker, and this command, again
 #   vault-remote: diverged (<a> here, <b> there)     both have new work: STOP
 #   vault-remote: local-changes (<files>)  files changed here are in the way: STOP
-#   vault-remote: busy (<why>)             another session is saving the vault, or git left a lock: STOP, try again
+#   vault-remote: busy (<why>)             another session is saving the vault: STOP, try again
+#   vault-remote: git-lock (<file>)        an interrupted git left its lock, and waiting won't clear it: STOP
 #   vault-remote: access-denied (<why>) | blocked (<why>) | unreachable (<why>)      not checked; go on and say so
 #
 # Always exits 0. AIOS_VAULT overrides ~/aios (tests). bash 3.2. Guard: tests/vault-catch-up.test.sh
@@ -38,9 +39,18 @@ if ! err=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd" git -C "$V" -c http.
 fi
 new=$(g rev-parse -q --verify FETCH_HEAD) || say "unreachable (the fetch brought nothing)"
 
-# The same lock aios-commit takes: a commit being built must not have its branch moved under it.
+# The same lock aios-commit takes: a commit being built must not have its branch moved under it. And the same
+# rule for one whose holder died: it is taken back under a second lock, only while it still names that pid, so
+# two waiters can't both remove it and a fresh lock is never touched (the reasons are in aios-commit).
 LOCK="$(g rev-parse --absolute-git-dir)/aios-commit.lock"; tries=0
 until mkdir "$LOCK" 2>/dev/null && ( set -C; echo "$$" > "$LOCK/pid" ) 2>/dev/null; do
+  h=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$h" ] && ! kill -0 "$h" 2>/dev/null && mkdir "$LOCK.reclaim" 2>/dev/null; then
+    if ( set -C; echo "$$" > "$LOCK.reclaim/pid" ) 2>/dev/null; then
+      [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$h" ] && ! kill -0 "$h" 2>/dev/null && rm -rf "$LOCK"
+      rm -rf "$LOCK.reclaim"
+    fi
+  fi
   tries=$((tries+1)); [ "$tries" -ge "${AIOS_CATCH_UP_TRIES:-20}" ] && say "busy (another session is saving the vault)"
   sleep 0.5
 done
@@ -55,4 +65,6 @@ fi
 files=$(printf '%s\n' "$err" | sed -n 's/^	//p')
 n=$(printf '%s\n' "$files" | grep -c .)
 [ "$n" -gt 0 ] && say "local-changes ($(printf '%s\n' "$files" | head -3 | paste -sd, - | sed 's/,/, /g')$([ "$n" -gt 3 ] && echo ", and $((n-3)) more"))"
+il=$(g rev-parse --git-path index.lock); case "$il" in /*) ;; *) il="$V/$il" ;; esac
+[ -e "$il" ] && say "git-lock ($il)"
 say "busy ($(printf '%s' "$err" | grep -v '^$' | sed -n 1p | cut -c1-120))"
