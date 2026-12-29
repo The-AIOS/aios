@@ -296,6 +296,59 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
+def private_offer():
+    """What /aios:defenses can offer about who may open the settings file (#672), or None. Reads only.
+
+    A mode can be somebody's choice, so this answers only when an older copy beside the file, saved by a
+    change of the settings, was for its owner alone and the file isn't: then the file changed, not the
+    person's mind. Nor does it speak when a folder above the file already keeps everyone else out. `copies` are the saved copies others can open too. POSIX only."""
+    if os.name != "posix":
+        return None
+    real = os.path.realpath(SETTINGS)
+    folder, base = os.path.split(real)
+
+    def look(path):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        return st if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else None
+
+    now = look(real)
+    if not now or not now.st_mode & 0o077:
+        return None
+    above = folder
+    while True:                                        # a folder closed to everyone else already keeps them out
+        try:
+            if not os.stat(above).st_mode & 0o011:
+                return None
+        except OSError:
+            return None
+        if above == os.path.dirname(above):
+            break
+        above = os.path.dirname(above)
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return None
+    copies, was_private = [], False
+    for name in names:
+        if not (name.startswith(base + ".aios-defenses-") and name.endswith(".bak")) and not name.startswith(base + ".bak-aios-"):
+            continue
+        st = look(os.path.join(folder, name))
+        if not st:
+            continue
+        if st.st_mode & 0o077:
+            copies.append(os.path.join(folder, name))
+        elif st.st_mtime <= now.st_mtime:
+            was_private = True
+    if not was_private:
+        return None
+    return {"file": real, "mode": "%04o" % stat.S_IMODE(now.st_mode), "copies": copies,
+            "elsewhere": os.path.dirname(real) != os.path.realpath(CLAUDE),
+            "fix": "chmod 600 " + " ".join(shlex.quote(p) for p in [real] + copies)}
+
+
 # ── the level ───────────────────────────────────────────────────────────────────────────────────────
 def scopes():
     """Settings that apply to a session in the AIOS folder, lowest precedence first."""
@@ -944,6 +997,7 @@ def main():
                   " (it was lowered for an update at %s that did not finish)" % (mark or {}).get("at", "?")))
         else:
             r = check()
+            r["private_offer"] = private_offer()
             if a.losses:
                 r["losses"] = losses()
             if a.json:
@@ -953,6 +1007,9 @@ def main():
                                           " since %s" % r["since"] if r["since"] else ""))
                 if r["own_sandbox"]:
                     print("  yours: your own settings already run session commands in Claude Code's sandbox; Raised adds to it and lowering leaves it on")
+                if r["private_offer"]:
+                    print("  settings file: %s is open to other accounts on this computer (%s); an older copy was yours alone"
+                          % (tilde(r["private_offer"]["file"]), r["private_offer"]["mode"]))
                 for m in r["missing"]:
                     print("  differs: " + m)
                 for x in r["excluded_commands"]:
