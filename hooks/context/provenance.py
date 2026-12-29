@@ -253,13 +253,22 @@ def label_read(data):
              % (", ".join(sources) or "outside content"))
 
 
+# A cell in italics is an example, as in USER.md (hooks/claude-identity/install-wrappers.sh reads it the same
+# way): *x*, _x_, or bold italics. Bold alone is emphasis on a real setting.
+ITALIC = re.compile(r"^(\*(?:\*\*)?|_(?:__)?)(?![*_\s]).*[^*_\s]\1$")
+
+
 def observed_level():
-    """INTENT.md's level for "Observed context writes", lowercased; "" when there is no such row."""
+    """INTENT.md's level for "Observed context writes", lowercased; "" when there is no such row.
+    A row in italics is an example and is passed over."""
     try:
         with open(os.path.join(ROOT, "INTENT.md"), encoding="utf-8") as f:
             for ln in f:
-                cells = [c.strip().strip("*_ ").lower() for c in ln.strip().strip("|").split("|")]
+                raw = [c.strip() for c in ln.strip().strip("|").split("|")]
+                cells = [c.strip("*_ ").lower() for c in raw]
                 if len(cells) >= 2 and cells[0] == "observed context writes":
+                    if ITALIC.match(raw[0]) or ITALIC.match(raw[1]):
+                        continue
                     return cells[1]
     except OSError:
         pass
