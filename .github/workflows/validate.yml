@@ -2280,6 +2280,9 @@ jobs:
       - name: install-settings wires SETUP's hooks without a JSON prompt, and matches SETUP verbatim
         run: bash tests/install-settings.test.sh
 
+      - name: setup asks once how much detail someone wants, and every session honours it (#373)
+        run: bash tests/simple-detail.test.sh
+
       - name: the avatar's card, its on and off, and its drawing tools
         run: bash tests/avatar.test.sh
 
