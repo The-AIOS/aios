@@ -1098,6 +1098,9 @@ jobs:
         # `run:`): on an image with no such file, grep's exit 1 would otherwise fail the step.
         run: command -v zsh >/dev/null || { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f && sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
 
+      - name: a close of day can't be committed with a mandatory step missing, and a close with no questions has a rule for each prompt (#353, #368)
+        run: bash tests/close-check.test.sh
+
       - name: aios-commit / aios-note-append / secret-scan regression test
         run: bash tests/aios-commit.test.sh
       - name: transcript-secret-scan finds a pasted key and never reprints it
