@@ -320,7 +320,7 @@ Invoked as `aios:<name>`; cadence in `vault/00 - notes/context/observed/vault-ro
 
 **Daily:** `today` (morning plan) · `close-session` (session capture) · `close-day` (evening capture)
 
-**Weekly:** `7plan` (weekly strategy) · `drift` (avoidance detector) · `weekly-learnings` (consolidate week)
+**Weekly:** `7plan` (weekly strategy) · `drift` (asks about gaps) · `weekly-learnings` (consolidate week)
 
 **Bi-weekly:** `graduate` (promote daily ideas) · `emerge` (surface implied patterns)
 

@@ -7,7 +7,7 @@ description: Ask about topics, projects or commitments that may be quietly slipp
 allowed-tools: mcp__obsidian__*, Read
 ---
 
-# /drift — Avoidance Detector
+# /drift — The gaps in your notes
 
 You are scanning the user's vault for what may be quietly avoided or neglected.
 
@@ -17,7 +17,7 @@ You are scanning the user's vault for what may be quietly avoided or neglected.
 
 ## When to use
 
-Mid-week or when something feels off — the avoidance detector. Honest scan of the gaps in the notes, and the questions they raise. Trust this one to surface things you've been not-naming.
+Mid-week or when something feels off. An honest scan of the gaps in the notes, and the questions they raise. Trust this one to surface things you've been not-naming.
 
 
 ## Steps
