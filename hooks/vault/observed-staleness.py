@@ -38,6 +38,13 @@ FAILURE DISCIPLINE
     never a healthy zero. A staleness checker that reports "all fresh" because
     its regex missed is the defect this file exists to reduce.
 
+EVERY LINE NAMES WHAT TO DO AND WHO DOES IT (#379)
+    "profile.md is 26 days stale" was answered with "what is this, tell me the action". So each stale file
+    carries a `who`. `claude`: the next /close-day rereads or redraws it, and the operator is told nothing.
+    `operator`: a week past its threshold /close-day still hasn't, so they get one line, with the words to say.
+    A file reread and found still true gets `verified: YYYY-MM-DD` in its frontmatter: its clock starts again
+    from there, while `updated:` keeps the day its text last changed.
+
 USAGE
     uv run ~/aios/hooks/vault/observed-staleness.py [DIR] [--json] [--today YYYY-MM-DD]
     exit 0 = nothing stale · 1 = something crossed its threshold · 2 = could not measure
@@ -75,6 +82,13 @@ DEFAULT_DIR = os.path.join(
 AGGREGATE_DAYS = 21
 DEFAULT_DAYS = 30
 AGGREGATES = {"ecosystem.md", "profile.md"}
+GRACE_DAYS = 7      # /close-day has had a week of chances: past this, the operator is told
+
+# What each file is about, in the operator's words: they never need the file's name to say yes.
+SUBJECT = {"ecosystem.md": "the people and ventures around you", "profile.md": "who you are",
+           "patterns.md": "how you decide", "preferences.md": "how you like to work", "business.md": "your business",
+           "growth.md": "your growth", "session-insights.md": "what recent sessions taught me",
+           "antifragile.md": "past mistakes"}
 
 # Files that are indexes of the folder, not observations in it.
 SKIP_NAMES = {"_index.md"}
@@ -131,6 +145,13 @@ def exemption(fm):
     return None
 
 
+def todo(name, age):
+    """What a stale file needs, in words that can be said back to Claude."""
+    if name == "ecosystem.md":
+        return "redraw the map from the project notes"
+    return "reread it against the notes since then: write what changed, or mark it `verified:` today"
+
+
 def measure(directory, today):
     rows, errors = [], []
     names = sorted(n for n in os.listdir(directory) if n.endswith(".md"))
@@ -173,10 +194,19 @@ def measure(directory, today):
             errors.append(f"{name}: `updated: {raw}` is not an ISO date — cannot measure")
             continue
 
-        age = (today - when).days
+        checked = str(fm.get("verified", ""))[:10]
+        try:
+            clock = max(when, min(dt.date.fromisoformat(checked), today)) if checked else when
+        except ValueError:
+            errors.append(f"{name}: `verified: {checked}` is not an ISO date — cannot measure")
+            continue
+        age = (today - clock).days
         threshold = AGGREGATE_DAYS if name in AGGREGATES else DEFAULT_DAYS
         rows.append({"file": name, "exempt": None, "updated": when.isoformat(),
-                     "age_days": age, "threshold": threshold, "stale": age > threshold})
+                     "age_days": age, "verified": clock.isoformat() if clock != when else None,
+                     "threshold": threshold, "stale": age > threshold,
+                     "who": None if age <= threshold else "operator" if age > threshold + GRACE_DAYS else "claude",
+                     "do": None if age <= threshold else todo(name, age)})
 
     return rows, errors
 
@@ -213,6 +243,10 @@ def main():
             print(f"⚠️  {len(stale)} observed file(s) past threshold:")
             for r in sorted(stale, key=lambda r: -r["age_days"]):
                 print(f"   {r['file']:<28} {r['age_days']:>4}d  (threshold {r['threshold']}d, updated {r['updated']})")
+                print(f"      Claude, at /close-day: {r['do']}")
+                if r["who"] == "operator":
+                    print(f"      for the operator: Say \"refresh {r['file'][:-3]}\" and I'll reread what I know about "
+                          f"{SUBJECT.get(r['file'], 'this')}: it hasn't been checked in {r['age_days']} days.")
         elif errors:
             # NOT a ✅. Some file could not be measured, so "nothing stale" is a
             # claim this run has not earned — and a green line on stdout is
@@ -229,11 +263,11 @@ def main():
         if gap is not None:
             days, last = gap
             if last is None:
-                print("⚠️  role log: role-expectations.md exists but no role log was ever written "
-                      "(/close-day § Role log writes one on each working day)")
+                print("⚠️  role log: none written yet. For the operator: Say \"write my role log\" and I'll draft it "
+                      "from your daily notes.")
             elif days > ROLE_LOG_DAYS:
-                print(f"⚠️  role log: last written {days} days ago ({last.isoformat()}) — "
-                      f"/close-day § Role log skipped on working days, or say why")
+                print(f"⚠️  role log: last written {days} days ago ({last.isoformat()}). For the operator: Say "
+                      f"\"write my role log\" and I'll draft the missing days from your daily notes.")
             else:
                 print(f"   role log: last written {last.isoformat()} ({days}d ago)")
 

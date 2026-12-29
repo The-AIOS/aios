@@ -144,7 +144,7 @@ out=$(run "$O" 2>&1)
 case "$out" in *"role log"*) no "role-log line without role-expectations.md" "$out" ;; *) ok "no role-expectations.md → no role-log line" ;; esac
 mkdir -p "$R/context/declared"; echo "# Role" > "$R/context/declared/role-expectations.md"
 out=$(run "$O" 2>&1)
-case "$out" in *"no role log was ever written"*) ok "configured but never written → said plainly" ;; *) no "missing role logs not reported" "$out" ;; esac
+case "$out" in *"none written yet. For the operator: Say "*) ok "configured but never written → said plainly" ;; *) no "missing role logs not reported" "$out" ;; esac
 mkdir -p "$R/logs/role-logs/2026-09"; : > "$R/logs/role-logs/2026-09/2026-09-15-role-log.md"
 out=$(run "$O" 2>&1); rc=$?
 case "$out" in *"role log: last written 9 days ago (2026-09-15)"*) ok "a 9-day gap is flagged with the date" ;; *) no "role-log gap not flagged" "$out" ;; esac
@@ -153,6 +153,21 @@ case "$out" in *"role log: last written 9 days ago (2026-09-15)"*) ok "a 9-day g
 out=$(run "$O" 2>&1)
 case "$out" in *"⚠️  role log"*) no "control: a 1-day-old role log was flagged" "$out" ;; *"role log: last written 2026-09-23 (1d ago)"*) ok "control: a recent role log is reported, not flagged" ;; *) no "recent role log line missing" "$out" ;; esac
 rm -rf "$T/rl"
+
+echo "── every stale file names what to do and who does it (#379); today is $TODAY ──"
+O="$T/who"; note "$O" patterns.md "updated: 2026-08-22"; note "$O" business.md "updated: 2026-08-10"; note "$O" ecosystem.md "updated: 2026-09-01"
+note "$O" growth.md "updated: 2026-06-01" "verified: 2026-09-20"
+out=$(run "$O" 2>&1)
+who(){ printf '%s\n' "$out" | awk -v f="$1" '$1==f{on=1;next} on&&!/^      /{exit} on'; }
+case "$(who patterns.md)" in *"for the operator"*) no "a file just past its threshold went to the operator" ;; *"Claude, at /close-day: "*) ok "just past its threshold: Claude's work, nothing for the operator" ;; *) no "no action under patterns.md" "$out" ;; esac
+case "$(who business.md)" in *'for the operator: Say "refresh business"'*"your business"*) ok "a week later still not done: one line for the operator, with the words to say" ;; *) no "no operator line" "$out" ;; esac
+case "$(who ecosystem.md)" in *"redraw the map"*) ok "the map is redrawn, not reread" ;; *) no "wrong action for the map" "$out" ;; esac
+case "$out" in *"growth.md"*) no "a file reread and still true was flagged" "$out" ;; *) ok "verified: a reread file starts its clock again" ;; esac
+note "$O" growth.md "updated: 2026-06-01" "verified: soon"; run "$O" >/dev/null 2>&1; [ $? = 2 ] && ok "a verified date it can't read is an error, never a pass" || no "a bad verified date passed"
+rm -rf "$O"
+D="$(cd "$(dirname "$0")/.." && pwd)/plugins/aios/commands"
+grep -q '^## Every warning names the action' "$D/today.md" && grep -q 'Every warning names the action, in `/today`, binds here too' "$D/close-day.md" \
+  && ! grep -q 'stale (threshold 21d)' "$D/today.md" "$D/close-day.md" && ok "both rituals hold the rule, and neither tells the operator a file's age" || no "a ritual lost the rule"
 
 printf '\n── %s passed, %s failed ──\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

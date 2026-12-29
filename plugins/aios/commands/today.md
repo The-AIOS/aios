@@ -222,7 +222,7 @@ Fire ALL of these as direct parallel tool calls in **one single message**:
   uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/pipeline/aios-health.py report
   ```
 
-  It reads `~/.aios/health/`, one small file per scheduled job (the quota watcher today), and prints **one line per job that needs attention**: a failed or warning result, a job past its deadline (*"no result since {time}"*), a job installed but never completed, or an unreadable file. **Silent means every job is fine, and then you say nothing.** Put each line it prints into the plan as-is, under the system-health lines; do not reword *"no result since"* into *"did not run"*, because the file shows that a result is missing, not why.
+  It reads `~/.aios/health/`, one small file per scheduled job (the quota watcher today), and prints **one line per job that needs attention**: a failed or warning result, a job past its deadline (*"no result since {time}"*), a job installed but never completed, or an unreadable file. **Silent means every job is fine, and then you say nothing.** Put each line it prints into the plan as-is, under the system-health lines (it already ends with what the operator can say; when they say it, look at that job's log and tell them what stopped it); do not reword *"no result since"* into *"did not run"*, because the file shows that a result is missing, not why.
 
 - **Observed-context staleness check (streak-independent backstop) — run the hook, do not compute it by hand:**
 
@@ -230,9 +230,9 @@ Fire ALL of these as direct parallel tool calls in **one single message**:
   uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/observed-staleness.py
   ```
 
-  It reads every `observed/*.md` file's own `updated:` stamp and prints what crossed its threshold — **21 days for aggregate Tier B files (`ecosystem.md`, `profile.md`), 30 days for the rest** — plus one line per file that has **no clock at all**, so the exemption is visible rather than assumed. Exit `0` nothing stale · `1` something crossed · `2` a file could not be measured (a missing or unparseable `updated:` is an error, never a healthy zero). Carry any flags into Message 2 to surface.
+  It reads every `observed/*.md` file's own `updated:` stamp and prints what crossed its threshold — **21 days for aggregate Tier B files (`ecosystem.md`, `profile.md`), 30 days for the rest** — plus one line per file that has **no clock at all**, so the exemption is visible rather than assumed. Under each stale file it says **what to do and who does it**. Exit `0` nothing stale · `1` something crossed · `2` a file could not be measured (a missing or unparseable `updated:` is an error, never a healthy zero). Carry any flags into Message 2 to surface.
 
-  When `declared/role-expectations.md` exists it also prints **the days since the last role log**; a `⚠️ role log` line goes in the plan as one line (*"no role log since {date} — /close-day skipped it on {N} working days"*), so a gap is seen the next morning rather than at month end.
+  When `declared/role-expectations.md` exists it also prints **the days since the last role log**; of a `⚠️ role log` line, what follows *For the operator:* goes in the plan as one line, so a gap is seen the next morning rather than at month end.
 
   **Through `uv`, never `python3`** — on Windows that name resolves to the Microsoft Store alias, which prints an installer notice and runs nothing, so the check emits no output and reads exactly like a clean result.
 
@@ -313,7 +313,7 @@ Place triage decisions at the top of Parking lot, not buried in Rhythm.
 - Count drift counters (days an item has been carried)
 - Determine the **command suggestion of the day** (see Command Discovery Engine below)
 - Identify one **observed nudge** (see Observed Nudges below)
-- **Surface any observed-context staleness flags** from Message 1b (a Tier B aggregate — `ecosystem.md` / `profile.md` — past 21d, or any observed file past 30d). Put it in Claude's take or the Energy note: *"⚠️ ecosystem.md is {N}d stale (threshold 21d) — its relationship map may have drifted; `/close-day` will re-derive it, or run `/emerge` for a longer-altitude pass."* Only surface real threshold crossings — never manufacture a flag to seem thorough.
+- **Surface any observed-context staleness flags** from Message 1b (a Tier B aggregate — `ecosystem.md` / `profile.md` — past 21d, or any observed file past 30d). Put it in Claude's take or the Energy note: **Only a file with a `for the operator:` line is surfaced,** with that line's words. The rest are Claude's to do at the next `/close-day`: say nothing about them. If they say it, do it now, with the file's rules in `/close-day` (snapshot first).
 - Synthesize a **daily opener** — radically candid, grounded in observed context
 - Identify the **one thing to ship**
 - Sort all tasks into energy blocks: Morning (create), Afternoon (operate), Evening (grow)
@@ -519,6 +519,15 @@ After writing the Radar table, scan the past 7 daily notes (`vault/01 - calendar
 ## Energy note
 {A warm, grounded reminder about how to spend energy today. Reference actual calendar density — if it's a heavy meeting day, acknowledge it. If there's open space, name the opportunity. Think "take care of yourself buddy" energy — honest, caring, practical. Not productivity advice — human advice. End with a close-day prompt in italics — one question tied to "Today I ship."}
 ```
+
+## Every warning names the action
+
+A line about the system's own state (a stale file, a full buffer, a job, a backup, a snapshot) is written in one of two forms, or not at all (#379):
+
+- **Done:** what Claude already did about it. *"Refreshed what I know about your ventures."*
+- **For the operator:** one line that starts with the verb, or with the words to say. *"Approve the draft in [[acme-ops]]."* · *"Say 'check quota-watch' and I'll find out why."*
+
+**No action, no line.** A state alone (*"profile.md is 26 days stale"*) makes them work out what it means and whose job it is. Claude's own upkeep is done, not announced. The one exception is a check that **could not run**: say which one and what is therefore not known, because its silence would read as "all fine".
 
 ## Rules
 

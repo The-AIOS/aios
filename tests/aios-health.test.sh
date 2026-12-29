@@ -110,6 +110,14 @@ PY
     && ok "the watcher records health right after a completed run" || no "record_health is not called after main()"
 fi
 
+L=$(printf '%s\n' "$($PYBIN -c '
+import importlib.util,sys
+s=importlib.util.spec_from_file_location("h",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+b={"name":"job-x","written_at":"2026-01-01T00:00:00Z","valid_until":"2026-01-02T00:00:00Z","detail":""}
+for r in ({"name":"job-x","status":"unreadable","why":"w"},dict(b,status="overdue",state="pending"),dict(b,status="overdue",state="ok"),dict(b,status="warn",state="warn"),dict(b,status="fail",state="fail")): print(m.line(r))
+print(m.line(dict(b,status="ok",state="ok")))' "$ROOT/hooks/pipeline/aios-health.py")")
+[ "$(printf '%s\n' "$L" | grep -c 'Say "check job-x" and')" = 5 ] && [ "$(printf '%s\n' "$L" | tail -1)" = None ] && ok "every kind of line ends with what to say, and a healthy job says nothing (#379)" || no "a health line with no action" "$L"
+
 echo
 printf -- '-- %d passed, %d failed --\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
