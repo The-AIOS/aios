@@ -59,6 +59,18 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-29 — The first week
+
+`hash: ` · [#675](https://github.com/The-AIOS/aios/issues/675)
+
+> **What you can now do.** Let a spawned session measure how much of your vault it should read, with the Bash sandbox on.
+
+**A spawned session can measure your vault inside the sandbox** (#675). Every session `spawn` opens is told how to check what reading your whole vault would cost before it decides how much to read. In a sandboxed session that command could stop without an answer, and now it runs.
+
+**Action required** — check first; do only what applies.
+1. **The spawn wrapper, only if the installed one is older.** Check: `grep -c 'uv-cache" ~/aios/hooks/context/context-rungs.py' ~/.zshrc` (`~/.bashrc` for bash; on Windows `Select-String -Path $PROFILE -SimpleMatch 'uv-cache" ~/aios/hooks/context/context-rungs.py'`) finds nothing. Then `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) is a modified installer the operator has run before. It writes the same shell file as before, backing it up first, and no new path. Show its diff and run it as `/aios:update` does. **Recommended: yes**, so your installation does not drift from the framework. **Nobody present:** leave it for `/today`.
+2. **Only if item 1 ran:** in a terminal opened before the update, reload the shell before using `spawn` there (`source ~/.zshrc`, `source ~/.bashrc` or, in PowerShell, `. $PROFILE`).
+
 ## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
 `hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · [#672](https://github.com/The-AIOS/aios/issues/672) · AIOS App 0.22.0 · AIOS Glass 0.7.1
