@@ -80,21 +80,21 @@ def check_output(path: Path) -> None:
 def fit_to_name(path: Path, data: bytes) -> tuple[Path, bytes]:
     """The picture as its name says it is. A model picks its own format (gemini-3.1-flash-lite-image answers
     in JPEG), the API has no setting for it, and a .png that holds a JPEG is refused by whatever checks. With
-    Pillow it is converted; an install from before Pillow was listed gives the file its true ending instead, unless that name is taken."""
+    Pillow it is converted. When that can't be done, the file gets its true ending instead, unless that name is taken."""
     kind = picture_type(data)
     want = {".png": "PNG", ".webp": "WEBP"}.get(path.suffix.lower(), "JPEG")
     if not kind or kind == "image/" + want.lower():
         return path, data
     try:
         from PIL import Image
-    except ImportError:
+        image, buf = Image.open(io.BytesIO(data)), io.BytesIO()
+        if want == "JPEG":
+            image = image.convert("RGB")
+        image.save(buf, want, **({"quality": 95} if want != "PNG" else {}))
+        return path, buf.getvalue()
+    except Exception:           # no Pillow, or a picture it can't read: it is already paid for, so keep it as it came
         other = path.with_suffix({"image/png": ".png", "image/webp": ".webp"}.get(kind, ".jpg"))
         return (path if other.exists() or other.is_symlink() else other), data    # never over a file nobody named
-    image, buf = Image.open(io.BytesIO(data)), io.BytesIO()
-    if want == "JPEG":
-        image = image.convert("RGB")
-    image.save(buf, want, **({"quality": 95} if want != "PNG" else {}))
-    return path, buf.getvalue()
 
 
 def save(path: Path, data: bytes) -> None:

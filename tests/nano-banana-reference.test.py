@@ -131,6 +131,10 @@ with tempfile.TemporaryDirectory() as d:
     check(r["path"].endswith("hero2.png") and Path(r["path"]).read_bytes() == PNG + b"made", "a JPEG answer saved as .png becomes a PNG")
     r = server.generate_image("x", output_path=str(Path(d) / "hero3.jpg"))
     check(Path(r["path"]).read_bytes() == jpeg, "saved as .jpg it is kept as it came")
+    def unreadable(f): raise OSError("cannot identify image file")
+    pil.Image = types.SimpleNamespace(open=unreadable)
+    r = server.generate_image("x", output_path=str(Path(d) / "hero6.png"))
+    check(r["path"].endswith("hero6.jpg") and Path(r["path"]).read_bytes() == jpeg, "a picture Pillow can't read is kept as it came: it was paid for")
     sys.modules["PIL"] = None                          # an install from before Pillow was listed
     r = server.generate_image("x", output_path=str(Path(d) / "hero4.png"))
     check(r["path"].endswith("hero4.jpg") and Path(r["path"]).read_bytes() == jpeg and not (Path(d) / "hero4.png").exists(),
