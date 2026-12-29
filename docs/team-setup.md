@@ -1,6 +1,6 @@
 # Setting up the AIOS with a team
 
-One page for whoever leads the setup, from the first install to the first week. **A step is done when you've seen its check on that person's own computer.** "It should work now" isn't a check.
+One page for whoever leads the setup, from the first install to the first week. **A step is done when you've seen its check on that person's own computer.** "It should work now" isn't a check. Their notes are private, so ask them to show you the check and nothing more.
 
 Copy the table at the end, one column per person, and mark each step as you see it.
 
@@ -14,16 +14,16 @@ You do these once, a few days ahead.
    *Check:* each one sends you a screenshot of the repo open in their browser. An invitation they haven't accepted looks fine from your side.
 3. **Everyone has the accounts they need:** a paid Claude plan, or a seat in the company's, and a GitHub account.
    *Check:* each one has signed in to claude.ai and github.com on the computer they'll use.
-4. **Their computers let them install apps.** On a computer the company manages, ask whoever manages it.
-   *Check:* the AIOS App's installer opens on one of those computers.
+4. **The company agrees, in writing.** To installing apps on the computers it manages, and to where work notes will be: on each person's computer, in a private copy on that person's own GitHub, and read by Claude when a session opens them. Agree too what happens to those notes if someone leaves.
+   *Check:* you have that yes from someone who can give it, and the AIOS App's installer opens on one of those computers.
 
 ## The day: on each person's computer
 
 Allow an hour for the first person, and don't start everyone at the same moment.
 
-5. **The AIOS App is installed.** [Download it](https://github.com/The-AIOS/aios-app/releases/latest) for Mac, Windows or Linux, and follow its four steps.
-   *Check:* the app opens on its Home, and all four steps are marked as done.
-6. **It knows who they are.** The last step is a short conversation about them and their work. They answer it themselves: nobody else can.
+5. **The AIOS App is installed.** [Download it](https://github.com/The-AIOS/aios-app/releases/latest) for Mac, Windows or Linux, and follow its first three steps. Don't skip GitHub: the backup and the company's context need it.
+   *Check:* the app opens, and those three steps are marked as done.
+6. **It knows who they are.** The App's fourth step is a short conversation about them and their work. They answer it themselves: nobody else can.
    *Check:* they start a new session and ask *"what do you know about me?"*. The answer is about them.
 7. **Their first plan.** They type `/aios:today`.
    *Check:* today's note is in their vault, with something real from their own day in it. Empty calendar sections are normal until they connect one.
@@ -54,14 +54,16 @@ Allow an hour for the first person, and don't start everyone at the same moment.
 
 ## What each person should hear from you
 
-- Their notes are theirs. The company's context comes to them, and nothing of theirs goes back through it.
+- Their notes stay in their own vault, with a private copy on their own GitHub. The company's context comes to them, and `/aios:company` sends nothing of theirs back.
 - The AIOS drafts, and they decide what is sent.
-- If they leave the company, they keep their AIOS. Access to the company's repo is what you take away, and what was already copied stays on their computer.
+- If they leave the company, what happens to their work notes is what was agreed before the day. Access to the company's repo can be taken away, but what was already copied stays on their computer.
 
 ## The table
 
 | Step | Name | Name | Name |
 |---|---|---|---|
+| 2 · Can open the repo | | | |
+| 3 · Accounts | | | |
 | 5 · App | | | |
 | 6 · Knows them | | | |
 | 7 · First plan | | | |
