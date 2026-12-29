@@ -31,13 +31,16 @@ u=$(g remote get-url "$r" 2>/dev/null) || say "none (the remote '$r' has no addr
 # a release with none of /aios:update's care.
 printf '%s\n' "$u" | grep -iE '[:/]the-aios/aios(\.git)?/?$' >/dev/null && say "none (it follows the framework's repo, not one of its own)"
 
+# A name of its own for what is fetched. FETCH_HEAD is one file for the whole repository, so another session's
+# fetch, of the framework for example, would change it while this one waits for the lock.
+REF=refs/aios/catch-up
 # Never a password prompt, and never a long wait. The operator's own ssh command, if any, is kept.
 ssh_cmd="${GIT_SSH_COMMAND:-$(g config core.sshCommand || echo ssh)} -o BatchMode=yes -o ConnectTimeout=10"
-if ! err=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd" git -C "$V" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=20 fetch --quiet "$r" "$m" 2>&1 >/dev/null); then
+if ! err=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd" git -C "$V" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=20 fetch --quiet "$r" "+$m:$REF" 2>&1 >/dev/null); then
   kind=$(printf '%s' "$err" | bash "$HERE/freshness-probe.sh" --classify 2>/dev/null)
   say "${kind:-unreachable} ($(printf '%s' "$err" | grep -v '^$' | sed -n 1p | cut -c1-120))"
 fi
-new=$(g rev-parse -q --verify FETCH_HEAD) || say "unreachable (the fetch brought nothing)"
+new=$(g rev-parse -q --verify "$REF^{commit}") || say "unreachable (the fetch brought nothing)"
 
 # The same lock aios-commit takes: a commit being built must not have its branch moved under it. And the same
 # rule for one whose holder died: it is taken back under a second lock, only while it still names that pid, so
@@ -59,7 +62,9 @@ trap 'rm -rf "$LOCK"' EXIT
 ahead=$(g rev-list --count "$new..HEAD") && behind=$(g rev-list --count "HEAD..$new") || say "unreachable (the two histories could not be compared)"
 [ "$behind" = 0 ] && say "current"
 [ "$ahead" != 0 ] && say "diverged ($ahead here, $behind there)"
-if err=$(LC_ALL=C git -C "$V" -c core.quotePath=false merge --ff-only --quiet "$new" 2>&1); then
+# --no-autostash: with merge.autoStash on, git would set an unsaved note aside, move, and put it back with
+# conflict markers in it, and call that a success.
+if err=$(LC_ALL=C git -C "$V" -c core.quotePath=false merge --ff-only --no-autostash --quiet "$new" 2>&1); then
   say "updated ($behind commits)"
 fi
 files=$(printf '%s\n' "$err" | sed -n 's/^	//p')

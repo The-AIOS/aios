@@ -33,6 +33,12 @@ fresh; newer; echo "hash=edited" > "$B/.aios-update"; still "a changed file in t
 fresh; newer; echo mine > "$B/ñ note.md"; still "a new file with the same name: stop, and name it" "local-changes (ñ note.md)"
 fresh; newer; mkdir "$(git -C "$B" rev-parse --absolute-git-dir)/aios-commit.lock"; still "another session is saving: stop" "busy (another session"
 [ -d "$B/.git/aios-commit.lock" ] && ok "and its lock is left alone" || no "removed somebody else's lock"
+fresh; newer; git -C "$B" config merge.autoStash true; echo "hash=edited" > "$B/.aios-update"; still "with git's autostash on, an unsaved file in the way still stops it, untouched" "local-changes (.aios-update)"
+# Right after its own fetch, another session fetches something else entirely into the same repository. A git in
+# front of the real one makes that happen every time.
+fresh; newer; git init -q -b main "$T/other"; echo x > "$T/other/x"; save "$T/other" other; real=$(command -v git); mkdir "$T/shim"
+printf '#!/bin/sh\n"%s" "$@"; rc=$?\ncase " $* " in *" fetch "*) "%s" -C "%s" fetch -q "%s" main;; esac\nexit $rc\n' "$real" "$real" "$B" "$T/other" > "$T/shim/git"; chmod +x "$T/shim/git"
+o=$(PATH="$T/shim:$PATH" run); [ "$o" = "vault-remote: updated (1 commits)" ] && [ "$(git -C "$B" rev-parse HEAD)" = "$(git -C "$A" rev-parse HEAD)" ] && ok "another session's fetch in between changes nothing: it follows the vault's own remote" || no "it followed somebody else's fetch" "$o"; rm -rf "$T/other" "$T/shim"
 L="$B/.git/aios-commit.lock"
 fresh; newer; mkdir "$L"; echo $$ > "$L/pid"; still "the process saving it is alive: stop" "busy (another session"
 sh -c 'exit 0' & dead=$!; wait "$dead"
@@ -44,7 +50,7 @@ fresh; newer; mv "$T/r.git" "$T/gone.git"; still "the remote can't be reached: n
 fresh; git -C "$B" remote set-url origin https://github.com/The-AIOS/aios.git; still "it follows the framework's own repo: never moved" "none (it follows the framework"
 fresh; git -C "$B" remote remove origin; still "no remote" "none ("
 fresh; git -C "$B" checkout -q --detach; still "no branch" "none ("
-grep -vE '^[[:space:]]*#' "$R/hooks/pipeline/vault-catch-up.sh" | grep -E 'rebase|reset|stash|--force|checkout|push' >/dev/null && no "it holds a command that can lose work" || ok "no rebase, reset, stash, checkout or push anywhere in it"
+grep -vE '^[[:space:]]*#' "$R/hooks/pipeline/vault-catch-up.sh" | sed 's/--no-autostash//' | grep -E 'rebase|reset|stash|--force|checkout|push' >/dev/null && no "it holds a command that can lose work" || ok "no rebase, reset, stash, checkout or push anywhere in it"
 
 D=plugins/aios/commands/update.md
 s=$(grep -n 'vault-catch-up.sh' "$D" | head -1 | cut -d: -f1); c=$(grep -n '^### 1\. Clone' "$D" | cut -d: -f1); d=$(grep -n '^### 0\.5\. ' "$D" | cut -d: -f1)
