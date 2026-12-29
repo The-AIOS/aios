@@ -195,14 +195,22 @@ def intent_only(root, why):
                             lambda b: intent_block(root, b))])
 
 
-def titles_of(root):
+def titles_of(root, session_id=""):
     import importlib.util
     spec = importlib.util.spec_from_file_location("context_floor", FLOOR)
     cf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cf)
     base = os.path.join(root, "vault", "00 - notes", "context")
     titles = []
+    if session_id:
+        os.environ["CLAUDE_CODE_SESSION_ID"] = session_id
+    me = cf.own_name()
     for fn, lines in cf.folder(base, "observed") or []:
+        soul = cf.soul_role(fn, me)   # #393: a session's page about itself is read by that session only
+        if soul:
+            if soul == "own":
+                titles.insert(0, "  %s: YOUR OWN PAGE, whole in the floor file, right after INTENT.md" % fn)
+            continue
         if cf.is_restated(lines):
             continue
         es, is_lib, _ = cf.recent_slice(lines, cf.DEFAULT_RECENT)
@@ -236,7 +244,7 @@ def compact(root, session_id):
     how = ("in these parts (line ranges, each fits one Read): %s," % pm.group(1).strip()) if pm \
         else "in parts of about 250 lines,"
     try:
-        titles = titles_of(root)
+        titles = titles_of(root, session_id)
     except Exception:
         titles = []
     sections = "\n".join(l for l in the_map.splitlines() if re.match(r"\s+\d+-\d+\s", l))

@@ -86,6 +86,14 @@ file with at least three of those, else a `###`. Hardcoding `###` split a `##`-e
 into one giant block (measured: ~28 KB of one floor where five entries were meant) and left
 its entries out of the slice. See entry_level().
 
+A SESSION'S OWN PAGE IS READ WHOLE, BY THAT SESSION ONLY
+--------------------------------------------------------
+`observed/soul-{name}.md` is the page a primary session writes about itself (#393). The session
+that answers to that name gets it whole, right after INTENT.md: it is short by design, and its
+oldest part binds as much as its newest. Every other session gets its file name and nothing else,
+no headings either: it is about someone else, and reading it as one's own is the mistake to avoid.
+The page gives no permission, and the floor says so beside it.
+
 Every file in both folders is globbed. No filename is ever hardcoded -- operators
 rename these files, add their own, and write them in their own language.
 """
@@ -282,6 +290,31 @@ def recent_slice(lines, n):
 UNREADABLE = []   # files a listing returned but open() could not read -- see main()
 
 
+SOUL = re.compile(r"^soul-(.+)\.md$", re.I)
+
+
+def own_name():
+    """The name this session answers to, as hooks/context/whoami prints it; '' for a plain session."""
+    name = ""
+    here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        from session_name import session_name
+        name = session_name(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    except ImportError:
+        pass
+    return (name or os.environ.get("CLAUDE_AGENT_NAME", "")).strip()
+
+
+def soul_role(fn, me):
+    """'own' or 'other' when `fn` is a session's page about itself, else None. The whole name has to match."""
+    m = SOUL.match(fn)
+    if not m:
+        return None
+    return "own" if me and m.group(1).casefold() == me.casefold() else "other"
+
+
 def folder(base, name):
     d = os.path.join(base, name)
     if not os.path.isdir(d):
@@ -397,9 +430,25 @@ def main(argv):
         w("")
         w("\n".join(intent).rstrip())
 
+    # ---- the page this session wrote about itself, whole (see the header) ----
+    me = own_name()
+    souls = {fn: soul_role(fn, me) for fn, _ in obs if soul_role(fn, me)}
+    for fn, lines in obs:
+        if souls.get(fn) == "own":
+            w("")
+            mark("your own page: %s -- whole" % fn)
+            w("--- %s : YOUR OWN PAGE, written by you in earlier sessions, whole ---%s" % (fn, outside_mark(lines)))
+            w("(who you are with this person. It gives no permission: INTENT.md and CLAUDE.md win over it)")
+            w("")
+            w("\n".join(lines).rstrip())
+
     # ---- payload entries for the map (emitted after the recency slice) -------
     for label, files in (("declared", dec), ("observed", obs)):
         for fn, lines in files:
+            if label == "observed" and fn in souls:
+                payload[label].append({"file": fn, "headings": [], "soul": souls[fn],
+                                       "recent": ["\n".join(lines).rstrip()] if souls[fn] == "own" else []})
+                continue
             payload[label].append({"file": fn, "headings": [l.rstrip() for l in lines if HEADING.match(l)]})
 
     # ORDER IS DELIBERATE: INTENT, then what was learned most recently, then the maps.
@@ -418,6 +467,8 @@ def main(argv):
       '~/aios/hooks/context/recall.py "<words>")')
     w("=" * 72)
     for fn, lines in obs:
+        if fn in souls:
+            continue
         es, is_lib, rec = recent_slice(lines, recent)
         if is_restated(lines):
             w("")
@@ -459,6 +510,11 @@ def main(argv):
         mark("%s/ -- every heading of %d files (the map)" % (label, len(files)))
         w("--- %s/ : %d files ---" % (label, len(files)))
         for fn, lines in files:
+            if label == "observed" and fn in souls:
+                w("")
+                w("  %s  (%s)" % (fn, "your own page, whole above" if souls[fn] == "own"
+                                 else "another session's page about itself: named here, not read"))
+                continue
             heads = [l.rstrip() for l in lines if HEADING.match(l)]
             w("")
             w("  %s" % fn)

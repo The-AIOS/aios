@@ -670,6 +670,7 @@ Combine with `--create`, `--mount`, `--sync`, or `--sync-all`. Outputs the opera
 ## Rules
 
 - **Read-only pull semantics.** `/company` never writes back to the source. Permissions live in GitHub/Drive (operator manages who has write access — out of AIOS scope).
+- **Nothing about the person goes into a company's repo.** Their `00 - notes/context/observed/` stays in their vault, every `soul-*.md` (a session's page about itself) included. `--create` doesn't read from there to fill in a company's files.
 - **Never overwrite the tracker file.** `.{name}-sync` is per-vault control state; ignore it in any diff/apply.
 - **Tracker location is ALWAYS the venture folder.** `vault/00 - notes/context/ventures/{name}/.{name}-sync` — never `~/aios/.{name}-sync` (vault root). The tracker travels with the content it tracks. If you find a stray `.{name}-sync` at the vault root, that's a bug from an older sync run — move it to the venture folder (or recreate it there with the current hash) and delete the root copy.
 - **Surface advisories for user-owned files.** `_index.md`, `about_business.md` — these are user-owned (full venture roster + voice). Show that they changed; don't auto-apply.

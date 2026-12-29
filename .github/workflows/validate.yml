@@ -2084,6 +2084,9 @@ jobs:
         # the same output.
         run: bash tests/context-load-audit.test.sh
 
+      - name: a session's page about itself is read by that session, named to the others, watched and never shared (#393)
+        run: bash tests/soul-file.test.sh
+
       - name: the context ladder is measured, not asserted
         # This suite exists because a CONSTANT was baked into a rule about a quantity that
         # GROWS. "Read everything" was correct when written -- a fresh clone's whole operator
