@@ -325,6 +325,25 @@ python3 ~/aios/hooks/install/defenses.py --check --json 2>/dev/null | python3 -c
 
   Say it in the report: *"Defenses back to Raised."* If the session dies before this line runs, the next session's `/today` re-raises from the ledger and says so (`--recover`).
 
+### 0.7. Is the vault level with its own remote? (#677)
+
+A vault used on two computers may already have this update, done and pushed on the other one. Ask its own remote before anything reads the tracker:
+
+```bash
+bash ~/aios/hooks/pipeline/vault-catch-up.sh
+```
+
+| It prints | Do |
+|---|---|
+| `current` or `none (…)` | Go on, and say nothing |
+| `updated (N commits)` | Say *"Your vault was {N} saves behind your other computer, so I brought it up to date first."* Then open `~/aios/plugins/aios/commands/update.md` again and follow that copy from Step 1: the one you are reading may be the older one. The tracker often reads current now, and this computer only runs its own steps (Step 2.1) |
+| `diverged (…)` | **Stop: apply nothing.** *"This computer and your other one both have new work, so I haven't updated anything. Say 'save my work' and I'll save it the usual way, which joins the two when they don't touch the same lines. Then we run the update."* |
+| `local-changes (…)` | **Stop: apply nothing.** Name the files: *"These have changes here that aren't saved yet, and your other computer changed them too: {files}. Say 'save my work' and I'll do that first."* |
+| `busy (…)` | Wait a minute and run it once more. The same answer → stop, and say what it is |
+| `access-denied (…)`, `blocked (…)`, `unreachable (…)`, or no such file | Go on, and put it in the report: *"I couldn't check whether your other computer already ran this update."* |
+
+*"Save my work"* is `aios-commit` with the files that changed, never a rebase, a reset, a stash or a forced push. With nobody present, a stop is a stop: report it and end the run, with the defenses put back as Step 0.5 says.
+
 ### 1. Clone and check for changes
 
 ```bash

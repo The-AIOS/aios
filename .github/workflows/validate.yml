@@ -1303,6 +1303,9 @@ jobs:
         # the same stub to prove the two behaviours are actually separated.
         run: bash tests/freshness-probe.test.sh
 
+      - name: an update first brings the vault level with its own remote, by a plain fast-forward or not at all (#677)
+        run: bash tests/vault-catch-up.test.sh
+
       - name: the deck-builder binds every presenter key it advertises
         # The agent tells operators which keys a generated deck answers to, in prose, while the
         # bindings live far away in the toolkit code blocks. Nothing connected them, so either
