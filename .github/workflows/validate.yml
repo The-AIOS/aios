@@ -1223,6 +1223,9 @@ jobs:
         # writes the gate's evidence before the first /today. (#390)
         run: bash tests/setup-state.test.sh
 
+      - name: a new company starts in its own repo, on main, with its own licence and name (#679)
+        run: bash tests/company-scaffold.test.sh
+
       - name: /aios:update carries an edit across a file canonical moved, only when asked
         # A move left the operator's change at a deleted path or in a backup, where no later
         # compare sees it again. Steps 2.6 and 3.8 are run from the spec against a fixture:

@@ -60,7 +60,7 @@ ssh my-server "osascript -e 'tell application \"Terminal\" to do script \"cd ~/a
 
 | Company | Substrate | Source | Venture folder | Last sync |
 |---|---|---|---|---|
-| *acme-co* | *github* | *`git@github.com:acme-co/venture-context.git`* | *`vault/00 - notes/context/ventures/acme-co/`* | *2026-05-21* |
+| *acme-co* | *github* | *`git@github.com:acme-co/acme-co-context.git`* | *`vault/00 - notes/context/ventures/acme-co/`* | *2026-05-21* |
 | *client-bravo* | *drive* | *`https://drive.google.com/drive/folders/...`* | *`vault/00 - notes/context/ventures/client-bravo/`* | *2026-05-20* |
 
 > **Substrate** = `github` (recommended for code-adjacent companies) or `drive` (recommended for non-coder collaborators). See `plugins/aios/commands/company.md` for the full adapter list.
