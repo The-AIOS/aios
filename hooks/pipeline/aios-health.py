@@ -146,7 +146,13 @@ def rows(at=None):
 
 
 def line(r):
-    """The plain sentence a ritual prints for a check that needs attention, or None."""
+    """The plain sentence a ritual prints for a check that needs attention, or None. It ends with what the
+    operator can say to have it handled (#379): a state on its own leaves them to work out what to do."""
+    said = state_line(r)
+    return said and '%s. Say "check %s" and I\'ll find out why.' % (said, r["name"])
+
+
+def state_line(r):
     s = r["status"]
     if s == "unreadable":
         return "unreadable health file: %s (%s)" % (r["name"], r["why"])
