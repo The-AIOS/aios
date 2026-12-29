@@ -57,6 +57,7 @@ Always: bring 1-2 concrete precedents per recommendation. Name the vendor-captur
 - **Don't invent precedents** — if unsure how a given foundation handles something, look it up (WebSearch) or say you don't know.
 - **Not binding legal advice** — for licensing/trademark, recommend validating with counsel.
 - Keep the spec-vs-implementation distinction crisp — conflating them is the root of half of all protocol-governance problems.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand.

@@ -155,6 +155,7 @@ Consult a licensed attorney before making decisions based on this review.
 - When in doubt about a clause's implications, flag it for human attorney review rather than dismissing it
 - Present findings objectively — note both risks and protections that favor the user
 - Never recommend signing without noting that legal counsel should review first
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## See also — official legal plugins (Anthropic-official)
 

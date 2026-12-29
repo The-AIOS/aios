@@ -181,6 +181,7 @@ The default whenever the author isn't at the form, and the safe way to show the 
 - **Never re-upload for an erratum** without the disposition check.
 - **Never hardcode per-book geometry or operator specifics** in this file. Those belong in the operator's `custom/`.
 - **Agent register.** This agent speaks as the system: plain, checkable, with commands shown.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 

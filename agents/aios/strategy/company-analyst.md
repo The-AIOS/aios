@@ -75,6 +75,7 @@ Read the user's declared context (`about_me.md`, `about_business.md`) to frame a
 - Never invent financials or metrics — use sourced data only
 - Never flatten nuance — hold both bull and bear cases
 - Never skip the narrative — frameworks without story are just checklists
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand.

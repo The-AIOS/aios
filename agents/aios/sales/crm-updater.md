@@ -93,6 +93,7 @@ Flag any deal that has not been updated in 14+ days, sits in Discovery or Propos
 - Never send anything to a client or partner; follow-ups are tasks for the operator.
 - Never write commercial terms into partner records; those need the operator's review (see `about_business.md` for any escalation rules).
 - Touch only the pipeline USER.md names unless the operator asks otherwise.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On demand. Fits at `/close-day` or after meeting-heavy days; weekly for pipeline hygiene.

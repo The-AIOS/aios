@@ -80,6 +80,7 @@ You improve a **live** product by evidence, not opinion. The discipline is: orie
 - **Set success criteria before launch** — deciding what "worked" means after seeing the result is how teams fool themselves
 - **Protect guardrail metrics** — a growth win that tanks retention or trust is a loss
 - **Smallest valid test** — speed to learning beats polish; this is iteration, not a rebuild
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Triggered when a shipped product needs adoption/retention/conversion improvement rather than new features. Pairs naturally after a `technical-cofounder` ship.

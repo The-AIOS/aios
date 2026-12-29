@@ -232,7 +232,7 @@ The block, appended to the daily note being closed (may be today or yesterday if
 - [ ] {Items that didn't get done or need follow-up — these feed tomorrow's /today. Format: `- [ ] {task} _(carried ×N, reason: {tag}, from: {origin})_` where N = previous count + 1 (or 1 if new), `{tag}` is one of: `strategic-deferral` / `blocked-on-{who}` / `needs-challenge` / `waiting-on-date` (never a quiet-until item: § quiet-until items), and `{origin}` is the provenance stamp (see § Cascade ledger — where the item first came from, so it never reads as a mystery in tomorrow's plan). Reason tags are set by the carry-triage prompt below — once tagged, /today stops re-asking.}
 
 ### Observed
-- {Meta-patterns: energy, focus, what worked, what was avoided. Feed /drift.}
+- {Meta-patterns: energy, focus, what worked, what has no record today (name what was read, and ask). Feed /drift.}
 
 ```
 
@@ -505,7 +505,7 @@ For each routine that had activity:
 Wait for confirmation before writing to project notes.
 
 ### If routines are configured but were skipped
-Don't silently ignore it. Note it in the close-of-day Observed section:
+Don't silently ignore it. "Skipped" here means *no record in today's note and nothing the operator said in step 10*, so ask before you write it if they are present. Note it in the close-of-day Observed section:
 - **Single miss:** "Evening Grow skipped — {routine}. One miss is human." No alarm.
 - **Two consecutive misses:** "🔴 {routine} missed twice — one miss is human, two is a system alert. What's blocking it?" This is the andon cord for habits. The system cares about the SECOND miss, not the first.
 This feeds `/drift` and `/today`'s nudge engine. No judgment on single misses — firm on consecutive ones.
@@ -939,7 +939,7 @@ Then stop. **Ask for nothing else in the same breath** — no task, no confirmat
 - **Shipped is binary.** Don't soften "didn't ship" into "made progress." Honesty compounds.
 - **Rhythm check reflects reality.** If Evening — Grow was skipped 3 days in a row, say it. That's data for /drift.
 - Don't just list what happened — extract the insight underneath
-- Be honest about what was avoided (feeds /drift)
+- Be honest about what has no record (feeds /drift): *no record of X today in {the note, the calendar, the sessions read}*, as a question. A gap in what you read is never *"you avoided X"* or *"X didn't happen"*; only the operator, or a check that really ran, can say that
 - Keep it brief. This is capture, not analysis.
 - "Carries forward" items become tomorrow's carried tasks — nothing gets silently dropped, so every line there is a `- [ ]` task
 - Use `[[wiki-links]]` for project names, context files, and ventures mentioned in session-insights entries and daily note content. This keeps the graph connected.

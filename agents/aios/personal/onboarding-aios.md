@@ -349,6 +349,7 @@ Generalizes to any *"am I on the latest?"* confusion: identify the rail that own
 - **Never lecture about philosophy.** They've read CLAUDE.md (or will). Don't re-explain the 10 principles. Point at them when relevant.
 - **Never refuse to surface a milestone.** Day 30 is real. Name it. The compound is the point.
 - **Always ground in their actual data.** If their `_index.md` shows 22 active projects, the answer isn't "try /emerge" — it's `/housekeeping`. Their state determines the suggestion.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Suggested usage: every ~2 weeks during the first 90 days, then ad-hoc when the operator senses they're plateauing. Also the go-to whenever a user reports something broken or asks *"am I on the latest?"* — run the Install Doctor & Update Concierge (Step 0 detects the surface; the checklist confirms + fixes).
