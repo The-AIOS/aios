@@ -60,6 +60,7 @@ from _same_path import inside  # noqa: E402
 FLOOR = os.path.join(HERE, "context-floor.py")
 # Claude Code previews (does not inline) SessionStart context past ~10,000 characters.
 CEILING_CHARS = 9000
+HARD_LIMIT_CHARS = 9900     # what is never passed, one line on top of the ceiling included
 
 # Heading words that mark the parts of INTENT.md governing what a session may DO. Several
 # languages, matched case-insensitively anywhere in a heading. No match -> INTENT from the top.
@@ -195,21 +196,21 @@ def intent_only(root, why):
                             lambda b: intent_block(root, b))])
 
 
-def titles_of(root, session_id=""):
+def learned(root, session_id=""):
+    """(titles of the newest entries of each observed file, (path, text) of this session's own page or None)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("context_floor", FLOOR)
     cf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cf)
     base = os.path.join(root, "vault", "00 - notes", "context")
-    titles = []
     if session_id:
         os.environ["CLAUDE_CODE_SESSION_ID"] = session_id
-    me = cf.own_name()
+    me, titles, page = cf.own_name(root), [], None
     for fn, lines in cf.folder(base, "observed") or []:
-        soul = cf.soul_role(fn, me)   # #393: a session's page about itself is read by that session only
+        soul = cf.soul_role(fn, me)   # #393: a session's page about itself is for that session only
         if soul:
             if soul == "own":
-                titles.insert(0, "  %s: YOUR OWN PAGE, whole in the floor file, right after INTENT.md" % fn)
+                page = (os.path.join(base, "observed", fn), cf.own_page(fn, lines))
             continue
         if cf.is_restated(lines):
             continue
@@ -219,7 +220,7 @@ def titles_of(root, session_id=""):
         mark = " [outside content]" if cf.outside_mark(lines) else ""   # #350: saved from outside content
         for block in cf.newest(es, cf.DEFAULT_RECENT):
             titles.append("  %s%s: %s" % (fn, mark, block[0].lstrip("#").strip()))
-    return titles
+    return titles, page
 
 
 def compact(root, session_id):
@@ -244,9 +245,9 @@ def compact(root, session_id):
     how = ("in these parts (line ranges, each fits one Read): %s," % pm.group(1).strip()) if pm \
         else "in parts of about 250 lines,"
     try:
-        titles = titles_of(root, session_id)
+        titles, page = learned(root, session_id)
     except Exception:
-        titles = []
+        titles, page = [], None
     sections = "\n".join(l for l in the_map.splitlines() if re.match(r"\s+\d+-\d+\s", l))
 
     head = ("CONTEXT FLOOR (compact, delivered at session start by hooks/context/floor-at-start.py)\n"
@@ -259,8 +260,16 @@ def compact(root, session_id):
         # leave the titles a third of the room, or what they need if less
         return intent_block(root, room - min(len(ttext) + 120, room // 3))
 
-    return assemble(head, [
-        ("== INTENT.md -- boundary sections: what you may do without asking ==", intent_fill),
+    # The session's own page (#393). INTENT.md is filled first, as if there were no page, so its part is
+    # never smaller for it. The page goes in whole when it fits after that; when it doesn't, its path goes
+    # first in what to read. That one line comes on top of the ceiling, never out of INTENT.md's part.
+    text = assemble(head, [("== INTENT.md -- boundary sections: what you may do without asking ==", intent_fill)])
+    first = ""
+    if page and len(text) + 2 + len(page[1]) <= CEILING_CHARS:
+        text += "\n\n" + page[1]
+    elif page:
+        first = "READ FIRST, whole, your own page: %s\n" % page[0]
+    return first + assemble(text, [
         ("== Newest entries of each observed file (titles; bodies in the floor file) ==",
          lambda b: trim(ttext, b, floor_path) if ttext else ""),
         ("== Sections of the full floor file (lines, size) ==",
@@ -298,7 +307,7 @@ def main():
             pass
         if text:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                     "additionalContext": text[:CEILING_CHARS]}}))
+                                                     "additionalContext": text[:HARD_LIMIT_CHARS]}}))
     except Exception:
         pass
 

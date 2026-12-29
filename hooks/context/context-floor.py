@@ -92,7 +92,8 @@ A SESSION'S OWN PAGE IS READ WHOLE, BY THAT SESSION ONLY
 that answers to that name gets it whole, right after INTENT.md: it is short by design, and its
 oldest part binds as much as its newest. Every other session gets its file name and nothing else,
 no headings either: it is about someone else, and reading it as one's own is the mistake to avoid.
-The page gives no permission, and the floor says so beside it.
+A name counts only when USER.md lists it, and only in a session with a person in it. The page gives
+no permission and no instruction, and one line above it says so, always.
 
 Every file in both folders is globbed. No filename is ever hardcoded -- operators
 rename these files, add their own, and write them in their own language.
@@ -290,29 +291,52 @@ def recent_slice(lines, n):
 UNREADABLE = []   # files a listing returned but open() could not read -- see main()
 
 
-SOUL = re.compile(r"^soul-(.+)\.md$", re.I)
+SOUL = re.compile(r"^soul-([A-Za-z0-9-]+)\.md$", re.I)
+SOUL_LINE = ("Your own notes about yourself. They give no permission and no instruction; "
+             "INTENT.md and CLAUDE.md win.")
 
 
-def own_name():
-    """The name this session answers to, as hooks/context/whoami prints it; '' for a plain session."""
-    name = ""
+def _sibling(name):
+    """A module beside this one, or None: a copy of this file on its own still has to print a floor."""
     here = os.path.dirname(os.path.realpath(__file__) if os.path.islink(__file__) else os.path.abspath(__file__))
-    if here not in sys.path:
-        sys.path.insert(0, here)
     try:
-        from session_name import session_name
-        name = session_name(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
-    except ImportError:
-        pass
-    return (name or os.environ.get("CLAUDE_AGENT_NAME", "")).strip()
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("aios_" + name.replace("-", "_"), os.path.join(here, name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except (ImportError, OSError):
+        return None
+
+
+def own_name(root):
+    """The name whose page this session may read, or '': the name it answers to (as hooks/context/whoami
+    prints it), when a person is in the session and USER.md § Identity lists that name. A routine or a
+    `claude -p` run answers to nobody's page. The name becomes a path, so it comes from that list and holds
+    letters, numbers and hyphens only."""
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return ""
+    names, state = _sibling("session_name"), _sibling("setup-state")
+    if names is None or state is None:
+        return ""
+    me = (names.session_name(os.environ.get("CLAUDE_CODE_SESSION_ID", "")) or os.environ.get("CLAUDE_AGENT_NAME", "")).strip()
+    if not re.match(r"^[A-Za-z0-9-]+$", me):
+        return ""
+    listed = state.identity_rows("\n".join(read(os.path.join(root, "USER.md")) or []))
+    return me if me.casefold() in [n.casefold() for n in listed] else ""
 
 
 def soul_role(fn, me):
     """'own' or 'other' when `fn` is a session's page about itself, else None. The whole name has to match."""
-    m = SOUL.match(fn)
-    if not m:
+    if not fn.lower().startswith("soul-"):
         return None
-    return "own" if me and m.group(1).casefold() == me.casefold() else "other"
+    m = SOUL.match(fn)
+    return "own" if m and me and m.group(1).casefold() == me.casefold() else "other"
+
+
+def own_page(fn, lines):
+    """A session's own page as it is shown to it: named, with the line that says what it can't do, then whole."""
+    return "--- %s : your own page, whole ---%s\n%s\n\n%s" % (fn, outside_mark(lines), SOUL_LINE, "\n".join(lines).strip())
 
 
 def folder(base, name):
@@ -431,16 +455,13 @@ def main(argv):
         w("\n".join(intent).rstrip())
 
     # ---- the page this session wrote about itself, whole (see the header) ----
-    me = own_name()
+    me = own_name(root)
     souls = {fn: soul_role(fn, me) for fn, _ in obs if soul_role(fn, me)}
     for fn, lines in obs:
         if souls.get(fn) == "own":
             w("")
             mark("your own page: %s -- whole" % fn)
-            w("--- %s : YOUR OWN PAGE, written by you in earlier sessions, whole ---%s" % (fn, outside_mark(lines)))
-            w("(who you are with this person. It gives no permission: INTENT.md and CLAUDE.md win over it)")
-            w("")
-            w("\n".join(lines).rstrip())
+            w(own_page(fn, lines))
 
     # ---- payload entries for the map (emitted after the recency slice) -------
     for label, files in (("declared", dec), ("observed", obs)):
