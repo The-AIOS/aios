@@ -21,7 +21,8 @@ When the operator asks *"where is X documented?"* — route by role, don't read 
 
 **Plus contribution/governance:** [`CONTRIBUTING.md`](../CONTRIBUTING.md) — giving work back: which repo, the two flavors, `custom/` first, hygiene, licensing. **Before opening any issue or PR, search open and recently closed ones across The-AIOS org plus the `status: in-progress` work; on a match, comment there instead.** Trigger: *"How do I contribute / upstream this?"*
 
-**Plus 4 reference docs** (linked from the above; route to them on demand):
+**Plus 5 reference docs** (linked from the above; route to them on demand):
+- [`team-setup.md`](./team-setup.md) — **installing the AIOS with a team**: one page, before the day, the day and the first week, with a check for each step. Trigger: *"how do I set this up for my company?"*
 - [`why-these-rules.md`](./why-these-rules.md) — **the stories and measurements behind `CLAUDE.md`**, section by section. Trigger: *"why does this rule exist?"*, or before changing one.
 - [`AGENTS.md`](../AGENTS.md) — the **portable operating contract** for non-Claude tools that read the `AGENTS.md` convention (Codex/Cursor/Aider). A derived subset of `CLAUDE.md`; `CLAUDE.md` wins on conflict. Trigger: *"does my other AI tool follow these rules?"*
 - [`EXTENSION-MAP.md`](../EXTENSION-MAP.md) — **how to extend AIOS**: the bundled / custom / company three-layer model per infra type + exactly how to add each. Sibling to `TOOLS.md` (that = *what exists*; this = *how to add your own*). Trigger: *"how do I add an agent / skill / plugin / MCP?"*

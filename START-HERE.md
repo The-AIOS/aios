@@ -110,6 +110,8 @@ If you have a venture-context repo (your own company, a client, an advisory enga
 
 Mount with `--mount {url}` (using a URL teammate shared with you), or create fresh with `--create` (interview-driven scaffold from [The-AIOS/company-template](https://github.com/The-AIOS/company-template)).
 
+**Setting it up for a whole team?** [`docs/team-setup.md`](./docs/team-setup.md) is one page to follow with them, from before the day to the first week, with a check for each step.
+
 ---
 
 ### Step 4 — Install AIOS Glass — the clickable front door
