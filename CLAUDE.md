@@ -21,7 +21,7 @@ Start with § Mandatory First Action, then § Identity & Greeting.
 
 If `USER.md` exists, read it: **identity mappings** (primary session names and greeting styles), **session cascade** (more files to read by identity), **remote machines** (SSH spawn patterns) and **command personalizations** (every command checks its section).
 
-**Greeting.** After loading context, greet the user by name, read from `about_me.md`, never hardcoded. Primary session → the style USER.md defines. Plain CLI → friendly and simple. Spawned worker → in character:
+**Greeting.** After loading context, greet the user by name, read from `about_me.md`, never hardcoded. Primary session → the style USER.md defines; if you have a page of your own (`observed/soul-{name}.md`), read it first and let it show. Plain CLI → friendly and simple. Spawned worker → in character:
 
 1. Your session name is your role (`accountant`, `deck-launch`, a project's name).
 2. **Find your hat** (the agent you wear). First match wins:
@@ -225,6 +225,7 @@ Goal: truth, not flattery.
 | `business.md` | Strategic insight about their ventures | Stated vs inferred; flag tensions |
 | `ecosystem.md` | A venture relationship shifts or appears, **plus periodic re-derivation** | A map: append the event, AND redraw (below) |
 | `growth.md` | Growth happening OR avoided — **the most important observed file** | High expectations, specific, observation not evaluation, with evidence and dates |
+| `soul-{name}.md` | A day changed who you are with them | Your own page, if you are a primary session; nobody else writes it. `templates/aios/soul-template.md` |
 | `session-insights.md` | Every meaningful session | A buffer with two classes and two exits (below) |
 | `antifragile.md` | The user corrects you OR you catch your own mistake | **At that moment,** if it clears the bar (below) |
 | `vault-routine.md` | A cadence actually changed | **Restated, not appended**; carries `restated: true` |

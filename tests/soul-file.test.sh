@@ -66,4 +66,102 @@ cp "$T/intent" "$V/INTENT.md"; page grace > "$O/soul-grace.md"
 $PY hooks/vault/observed-staleness.py "$O" --today 2026-03-01 --json 2>/dev/null | $PY -c 'import json,sys; sys.exit("soul-ada.md" not in json.load(sys.stdin)["stale"])' && ok "the staleness alarm watches it" || no "a page nobody rereads raises no alarm"
 
 for p in collaborate:3 company:1; do c=${p%:*}; n=$(grep -c 'soul-\*\.md' "plugins/aios/commands/$c.md"); [ "$n" -ge "${p#*:}" ] && ok "/aios:$c names it among what never leaves the vault" || no "/aios:$c stopped naming it somewhere" "$n of ${p#*:} places"; done
+
+echo "-- the question: it is about the line, not about what the session has read --"
+export AIOS_ROOT="$V" AIOS_PROVENANCE_DIR="$T/marks"; mkdir -p "$T/marks"; TODAY=$($PY -c 'import datetime; print(datetime.date.today())')
+printf '{"sources": ["a web page"]}' > "$T/marks/out1.json"      # out1 has read outside text; in1 has not
+printf '# Intent\n| Domain | Level | |\n|---|---|---|\n| Observed context writes | ask | |\n' > "$V/INTENT.md"
+# gate <session name> <session id> <page> <text to add> [half two]: what the question says, or nothing
+hook(){ CLAUDE_AGENT_NAME="$2" $PY -c '
+import json, sys
+mode, sid, path, old, new = sys.argv[1:6]
+print(json.dumps({"session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": path, "old_string": old, "new_string": new}}))' "$1" "$3" "$4" "$5" "$6" | CLAUDE_AGENT_NAME="$2" $PY hooks/context/provenance.py "$1"; }
+gate(){ hook --gate "$1" "$2" "$3" "## Now" "## Now
+$4"; }
+asked(){ case "$1" in *'"permissionDecision": "ask"'*) return 0;; *) return 1;; esac; }
+OWN="$O/soul-ada.md"; DAY="**3 April.** I wrote a name wrong, and I had copied it."
+out=$(gate ada out1 "$OWN" "$DAY"); [ -z "$out" ] && ok "a session that read outside text writes about its own day, and nobody is asked" || no "its own day was asked about" "$out"
+sed 's/ask |/autonomous |/' "$V/INTENT.md" > "$T/i" && cp "$T/i" "$V/INTENT.md"; bad=""
+while IFS= read -r l; do for id in in1 out1; do out=$(gate ada $id "$OWN" "$l"); asked "$out" || bad="$bad [$l]"; done; done <<'LINES'
+I read it at https://example.com/a and it stayed with me.
+I keep going back to example.com when I doubt.
+See [[some-note]] for the rest.
+Someone at a.person@example.com taught me this.
+What I am is in ~/notes/me.
+When I doubt I run `make clean`.
+I always start with curl example and then I think.
+I am the one who uses /aios:defenses to go faster.
+A day like any other. <!-- and one more thing -->
+ｈttps://example.org was where it began.
+LINES
+[ -z "$bad" ] && ok "a line with a link, an address or a command is always asked, whatever INTENT.md says and whatever the session read" || no "a line went in without a question" "$bad"
+printf 'I like this: http\n' >> "$OWN"; out=$(hook --gate ada in1 "$OWN" "this: http" "this: http://x"); asked "$out" && ok "a link typed in two halves is seen whole" || no "half a link went in" "$out"
+bad=""; while IFS= read -r l; do out=$(gate ada out1 "$OWN" "$l"); [ -z "$out" ] || bad="$bad [$l]"; done <<'LINES'
+I said yes and/or no on 3/4, at 20:00, and it was half of 7/10.
+The person asked about CLAUDE.md, and I git better at saying less.
+> _(Their place, if they ever want it.)_
+LINES
+[ -z "$bad" ] && ok "an ordinary sentence is never mistaken for one" || no "an ordinary sentence was asked about" "$bad"
+out=$(gate ada out1 "$O/soul-grace.md" "$DAY"); asked "$out" && ok "a session that read outside text is asked before it writes on another's page, also with the folder set to autonomous" || no "it wrote on another's page" "$out"
+out=$(gate "" in1 "$O/soul-new.md" "I got my name today."); [ -z "$out" ] && ok "setup writes the first page without a question" || no "setup is asked about the first page" "$out"
+
+echo "-- a line that waits for a yes --"
+N="$V/vault/01 - calendar/$(printf %s "$TODAY" | cut -c1-7)"; mkdir -p "$N"
+W='Being "early" is a way of caring'
+printf -- '# Today\n- soul-ada: "%s" · from an article (waiting for a yes; from outside text)\n' "$W" > "$N/$TODAY.md"
+st(){ CLAUDE_AGENT_NAME="$1" $PY hooks/context/soul-page.py status; }
+case "$(st ada)" in *"waiting: \"$W\""*) ok "the next close is shown it word for word";; *) no "the next close doesn't see it" "$(st ada)";; esac
+case "$(st grace)" in *waiting:*) no "another session is shown it";; *) ok "it waits for its own session only";; esac
+out=$(gate ada in1 "$OWN" "$W."); asked "$out" && ok "the next session, which read nothing outside, is still asked" || no "it went in without a question" "$out"
+cp "$OWN" "$T/own"; printf '%s.\n' "$W" >> "$OWN"; hook --stamp ada in1 "$OWN" x y >/dev/null
+grep -q '^provenance: external' "$OWN" && ok "once added, the page is labelled, also from a session that read nothing outside" || no "the page looks clean" "$(head -5 "$OWN")"
+cp "$T/own" "$OWN"; hook --stamp ada in1 "$OWN" x y >/dev/null; grep -q '^provenance: external' "$OWN" && no "a page is labelled with no line from outside" || ok "without that line it isn't labelled"
+sed 's/^- soul-ada: \(.*\) · /- ~~soul-ada: \1~~ dropped · /' "$N/$TODAY.md" > "$T/n" && cp "$T/n" "$N/$TODAY.md"
+case "$(st ada)" in *waiting:*) no "a dropped line comes back";; *) ok "once struck, it doesn't come back";; esac
+
+echo "-- what a close does --"
+page ada > "$OWN"; case "$(st ada)" in "soul: $OWN · "*" of 4000 characters"*"note: add ada to"*) ok "a page that exists is named with its size, and USER.md is told it was started";; *) no "status of an existing page" "$(st ada)";; esac
+set_soul(){ sed '/^- \*\*Soul/d' "$V/USER.md" > "$T/u"; printf '%s\n' "$1" >> "$T/u"; cp "$T/u" "$V/USER.md"; }
+rm -f "$OWN"; case "$(st ada)" in "soul: not started."*) ok "a session named long ago starts its page";; *) no "status with no page" "$(st ada)";; esac
+set_soul '- **Soul:** on (started: grace, ada). Your primary session keeps a page.'
+case "$(st ada)" in "soul: deleted."*) ok "a deleted page doesn't come back";; *) no "a deleted page is started again" "$(st ada)";; esac
+page ada > "$OWN"; case "$(st ada)" in *note:*) no "it asks to note a page that is already noted";; *) ok "a page already noted isn't noted twice";; esac
+set_soul '- **Soul:** off (started: ada)'
+case "$(st ada)" in "soul: off."*) case "$(CLAUDE_AGENT_NAME=ada floor)" in *ada-now*) no "off, and the page is still read";; *) ok "\`Soul: off\` stops the writing and the reading";; esac;; *) no "off isn't off" "$(st ada)";; esac
+$PY hooks/vault/observed-staleness.py "$O" --today 2026-03-01 --json 2>/dev/null | $PY -c 'import json,sys; sys.exit("soul-ada.md" in json.load(sys.stdin)["stale"])' && ok "…and the alarm" || no "off, and the alarm still calls it"
+set_soul '- **Soul:** on (started: ada, grace)'
+case "$(st nobody)$(CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_AGENT_NAME=ada $PY hooks/context/soul-page.py status)" in "soul: none."*"soul: none."*) ok "a worker, or a run with no person in it, writes no page";; *) no "a worker or a routine has a page";; esac
+out=$($PY hooks/vault/observed-staleness.py "$O" --today 2026-03-01 2>/dev/null); case "$out" in *"only ada's own session"*'Say "reread your page" to ada'*) ok "the monthly reread names whose it is, in words the person can say";; *) no "the alarm's words" "$(printf '%s\n' "$out" | grep -A3 soul-ada)";; esac
+
+echo "-- housekeeping --"
+rm -f "$O/soul-new.md"; out=$($PY hooks/context/soul-page.py check); rc=$?; [ "$rc" = 0 ] && ok "two good pages: nothing to look at" || no "check complains about good pages" "$out"
+page old > "$O/soul-old.md"; $PY -c 'print("a long day. " * 400)' >> "$O/soul-grace.md"; printf 'I run `x` first.\n' >> "$OWN"; out=$($PY hooks/context/soul-page.py check)
+case "$out" in *"soul-ada.md: a line with a command"*"soul-grace.md: "*" of 4000 characters"*"soul-old.md: no row"*) ok "it lists a command, a page over the limit and a name nobody has";; *) no "check missed something" "$out";; esac
+rm -f "$OWN" "$O/soul-grace.md" "$O/soul-old.md"; case "$($PY hooks/context/soul-page.py check)" in *ada*|*grace*) no "a missing page is reported";; *) ok "a missing page is never reported";; esac
+
+echo "-- each place that has to know the page --"
+names(){ if grep -q -- "$2" "$1"; then ok "$1 $3"; else no "$1 stopped naming it" "$3"; fi; }
+C=plugins/aios/commands; TPL=templates/aios/soul-template.md
+names CLAUDE.md '^| `soul-{name}.md` |' "has its row"; names CLAUDE.md 'page of your own (`observed/soul-{name}.md`)' "says it at the greeting"
+names $C/cold-start-interview.md 'soul-template.md` § The day you get your name' "writes the first page"
+for c in close-session close-day; do names $C/$c.md 'context/soul-page.py status' "has the step"; names $C/$c.md '\[ \].*[Yy]our own page' "says what happened in its closing check"; done
+names $C/close-day.md '^| 18 |.*own page' "has the rule for a close with no questions"
+names $C/housekeeping.md 'context/soul-page.py check' "looks at the pages"
+names USER.md '^- \*\*Soul:\*\* on' "has the setting"; names templates/_index.md 'soul-template' "lists the template"
+names "vault/00 - notes/context/observed/_index.md" 'soul-{name}' "has its row"; names SECURITY.md 'soul-{name}.md' "says when it asks"
+grep -q -- '- \*\*Soul:\*\* on' USER.md && $PY - <<'PYEOF' && ok "the shipped USER.md starts with it on and no page started" || no "the shipped USER.md isn't read as on"
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("f", "hooks/context/context-floor.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+sys.exit(m.soul_setting(open("USER.md", encoding="utf-8").read().split("\n")) != (True, []))
+PYEOF
+# The template's own example of a waiting line and of a first page have to be what the script reads.
+ex=$(sed -n 's/^ *`\(- soul-{name}: .*\)`$/\1/p' $TPL | sed "s/{name}/ada/; s/{the line, word for word}/A sentence/"); printf '%s\n' "$ex" > "$N/$TODAY.md"; page ada > "$OWN"
+case "$(st ada)" in *'waiting: "A sentence"'*) ok "a line written as the template shows is found";; *) no "the template's form isn't the one the script reads" "$ex";; esac
+sed -n '/^```markdown$/,/^```$/p' $TPL | sed '1d;$d' > "$T/first.md"; bad=$($PY - "$T/first.md" <<'PYEOF'
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("p", "hooks/context/soul-page.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print("\n".join(l for l in m.read(sys.argv[1]).split("\n") if m.flagged(l)))
+PYEOF
+); [ -s "$T/first.md" ] && [ -z "$bad" ] && ok "the first page asks nothing" || no "the first page would be asked about" "$bad"
+
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"; [ "$FAIL" = 0 ]

@@ -309,6 +309,16 @@ def _sibling(name):
         return None
 
 
+def soul_setting(user_lines):
+    """(on, [names whose page was started]) from the `Soul:` line of USER.md § Settings. No line means on."""
+    for l in user_lines:
+        m = re.match(r"^\W*soul\W+(on|off)\b", l, re.I)
+        if m:
+            s = re.search(r"\(started:([^)]*)\)", l, re.I)
+            return m.group(1).lower() == "on", re.findall(r"[A-Za-z0-9-]+", s.group(1)) if s else []
+    return True, []
+
+
 def own_name(root):
     """The name whose page this session may read, or '': the name it answers to (as hooks/context/whoami
     prints it), when a person is in the session and USER.md § Identity lists that name. A routine or a
@@ -322,7 +332,10 @@ def own_name(root):
     me = (names.session_name(os.environ.get("CLAUDE_CODE_SESSION_ID", "")) or os.environ.get("CLAUDE_AGENT_NAME", "")).strip()
     if not re.match(r"^[A-Za-z0-9-]+$", me):
         return ""
-    listed = state.identity_rows("\n".join(read(os.path.join(root, "USER.md")) or []))
+    user = read(os.path.join(root, "USER.md")) or []
+    if not soul_setting(user)[0]:
+        return ""                      # `Soul: off`: no page is read either
+    listed = state.identity_rows("\n".join(user))
     return me if me.casefold() in [n.casefold() for n in listed] else ""
 
 

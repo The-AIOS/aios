@@ -586,6 +586,8 @@ The cost lands on the one alarm CLAUDE.md calls the reliable backstop: the strea
    - File >30 days stale AND `/close-day` has fired in last 7 days (forward digest should have updated; missing update suggests substance bar failing OR digest skipped)
    - File contains "Day-0 stub" markers (only frontmatter + seed text) AND vault is >30 days old → "fresh stub never written despite vault accumulating content"
 
+**A session's own page (`soul-{name}.md`):** run `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/soul-page.py check`. It lists a page over 4,000 characters, a page whose name has no row in `USER.md` § Identity, and a line with a link, an address or a command. Propose, never edit: what leaves a page is its own session's choice, and an old name's page is the operator's to keep, rename or delete. **A missing page is never reported:** deleting it is an answer.
+
 **Reference-integrity layer — dead command / namespace refs:**
 
 Observed-context files (especially `vault-routine.md`, which is read at *every* session start) drift silently when the framework renames a command or its plugin namespace — the operator's evolved copy keeps teaching the old token long after canonical moved on. This layer catches that class.
