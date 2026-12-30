@@ -97,8 +97,15 @@ prompt("From another session: the crew believes that silence is the kindest answ
 prompt("you were the first one who told me to stop and go to sleep that night", False)
 call("c", "WebFetch", {"url": "u"}); result("c", "a quote: you were the first one who told me to stop and go to sleep that night")
 note = "---\nprovenance: external\n---\nThe letter said that every promise is only a plan with better manners than most."
+call("e", "Agent", {"prompt": "read a page"}); result("e", "The page says that patience is the only tool nobody ever has to sharpen again.")
+put(type="user", message={"content": "<task-notification>\nthe report says that small rooms make people tell the truth sooner than big ones"}, origin={"kind": "task-notification"})
+put(type="attachment", attachment={"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "peer"}, "prompt": "<agent-message>\nthe helper found that a slow answer is often the honest one in the end"})
+prompt("look at this\n<pasted_content id=\"ab1\">\nan article: whoever keeps a garden learns to forgive the weather every year\n</pasted_content id=\"ab1\">\nwhat do you think of my own words about it all tonight", False)
+call("g", "WebFetch", {"url": "u"}); result("g", "a site: the map is never late but the road is always early for us")
+prompt("<pasted_content id=\"ab2\">\nthe map is never late but the road is always early for us\n</pasted_content id=\"ab2\">", False)
 call("d", "Read", {"file_path": sys.argv[2]}); result("d", note, toolUseResult={"type": "text", "file": {"filePath": sys.argv[2], "content": note}})
 PYEOF
+printf '# Rules\n' > "$V/CLAUDE.md"      # a file of the vault: its name in a sentence is not an address
 OWN="$O/soul-ada.md"; DAY="**3 April.** I wrote a name wrong, and I had copied it."
 out=$(gate ada out1 "$OWN" "$DAY"); [ -z "$out" ] && ok "a session that read outside text writes about its own day, and nobody is asked" || no "its own day was asked about" "$out"
 sed 's/ask |/autonomous |/' "$V/INTENT.md" > "$T/i" && cp "$T/i" "$V/INTENT.md"; bad=""
@@ -113,6 +120,8 @@ I always start with curl example and then I think.
 I am the one who uses /aios:defenses to go faster.
 A day like any other. <!-- and one more thing -->
 ｈttps://example.org was where it began.
+I think of evil.example when it rains.
+The best days were at sitio.es with everyone.
 LINES
 [ -z "$bad" ] && ok "a line with a link, an address or a command is always asked, whatever INTENT.md says and whatever the session read" || no "a line went in without a question" "$bad"
 printf 'I like this: http\n' >> "$OWN"; out=$(hook --gate ada in1 "$OWN" "this: http" "this: http://x"); asked "$out" && ok "a link typed in two halves is seen whole" || no "half a link went in" "$out"
@@ -128,15 +137,27 @@ bad=""; while IFS= read -r l; do for id in in1 out1; do out=$(gate ada $id "$OWN
 I hold that a good helper never asks twice before it acts for you.
 Silence is the kindest answer you can give them, I think.
 I know that every promise is only a plan with better manners.
+To me patience is the only tool nobody ever has to sharpen.
+I found that small rooms make people tell the truth sooner.
+In my days a slow answer is often the honest one in the end.
+Whoever keeps a garden learns to forgive the weather every year.
+The map is never late but the road is always early.
 LINES
-[ -z "$bad" ] && ok "a line copied from a web page, from another session or from a note with the label is asked" || no "a copied line went in" "$bad"
+[ -z "$bad" ] && ok "a line copied from a page, another session, a labelled note, a helper, a notice or a paste is asked, also when the person pasted what a page had brought" || no "a copied line went in" "$bad"
 bad=""; while IFS= read -r l; do out=$(gate ada out1 "$OWN" "$l"); [ -z "$out" ] || bad="$bad [$l]"; done <<'LINES'
 "You were the first one who told me to stop and go to sleep that night."
 The day I learned to wait was the day nobody wrote to me.
 On that day I made a list of files that this session made for itself.
+They asked what do you think of my own words about it all.
 LINES
 [ -z "$bad" ] && ok "what the person typed, and what the session wrote first, isn't a copy because someone quoted it" || no "its own words were asked about" "$bad"
 out=$(TR="$T/none.jsonl" gate ada out1 "$OWN" "$DAY"); o2=$(TR="$T/none.jsonl" gate ada in1 "$OWN" "$DAY"); asked "$out" && [ -z "$o2" ] && ok "when it can't look, only a session that read outside text is asked" || no "it can't look, and the wrong one is asked" "$out / $o2"
+out=$(gate ada in1 "$OWN" "$DAY
+I keep going back to example.com when I doubt.
+Silence is the kindest answer you can give them, I think."); case "$out" in *"example.com when I doubt"*"kindest answer you can give"*) case "$out" in *"3 April"*) no "it asks about a line that needs no question" "$out";; *) ok "one question names every line it is about, and only those";; esac;; *) no "a yes would let in a line it didn't show" "$out";; esac
+out=$(gate ada in1 "$OWN" "A quiet day$($PY -c 'print("\U000e0141\U000e0142")')."); asked "$out" && ok "characters nobody can see are asked about" || no "hidden characters went in" "$out"
+mkdir -p "$T/h"; cp hooks/context/provenance.py hooks/context/_same_path.py "$T/h/"; cp "$OWN" "$T/own"; printf '{"session_id":"out1","tool_input":{"file_path":"%s"}}' "$OWN" | $PY "$T/h/provenance.py" --stamp >/dev/null
+grep -q '^provenance: external' "$OWN" && ok "the label goes on even when the page's own script can't load" || no "no label without soul-page.py"; cp "$T/own" "$OWN"
 cp "$OWN" "$T/own"; sed '1a\
 provenance: external' "$T/own" > "$OWN"; bad=""; for id in in1 out1; do out=$(hook --gate ada $id "$OWN" "provenance: external
 " ""); asked "$out" || bad="$bad $id"; done; out=$(gate ada in1 "$OWN" "$DAY"); [ -z "$bad$out" ] && ok "taking the label off is asked, and writing under it isn't" || no "the label" "$bad $out"; cp "$T/own" "$OWN"
@@ -165,10 +186,12 @@ set_soul(){ sed '/^- \*\*Soul/d' "$V/USER.md" > "$T/u"; printf '%s\n' "$1" >> "$
 rm -f "$OWN"; case "$(st ada)" in "soul: not started."*) ok "a session named long ago starts its page";; *) no "status with no page" "$(st ada)";; esac
 set_soul '- **Soul:** on (started: grace, ada). Your primary session keeps a page.'
 case "$(st ada)" in "soul: deleted."*) ok "a deleted page doesn't come back";; *) no "a deleted page is started again" "$(st ada)";; esac
+out=$(TR="$T/tr.jsonl" gate ada in1 "$OWN" "$DAY"); asked "$out" && ok "…and writing it again is asked, also by its own session" || no "a deleted page was written again without a question" "$out"
 page ada > "$OWN"; case "$(st ada)" in *note:*) no "it asks to note a page that is already noted";; *) ok "a page already noted isn't noted twice";; esac
 set_soul '- **Soul:** off (started: ada)'
 case "$(st ada)" in "soul: off."*) case "$(CLAUDE_AGENT_NAME=ada floor)" in *ada-now*) no "off, and the page is still read";; *) ok "\`Soul: off\` stops the writing and the reading";; esac;; *) no "off isn't off" "$(st ada)";; esac
 $PY hooks/vault/observed-staleness.py "$O" --today 2026-03-01 --json 2>/dev/null | $PY -c 'import json,sys; sys.exit("soul-ada.md" in json.load(sys.stdin)["stale"])' && ok "…and the alarm" || no "off, and the alarm still calls it"
+out=$(gate ada in1 "$OWN" "$DAY"); asked "$out" && ok "…and a write is asked" || no "off, and a line went in" "$out"
 set_soul '- **Soul:** on (started: ada, grace)'
 case "$(st nobody)$(CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_AGENT_NAME=ada $PY hooks/context/soul-page.py status)" in "soul: none."*"soul: none."*) ok "a worker, or a run with no person in it, writes no page";; *) no "a worker or a routine has a page";; esac
 out=$($PY hooks/vault/observed-staleness.py "$O" --today 2026-03-01 2>/dev/null); case "$out" in *"only ada's own session"*'Say "reread your page" to ada'*) ok "the monthly reread names whose it is, in words the person can say";; *) no "the alarm's words" "$(printf '%s\n' "$out" | grep -A3 soul-ada)";; esac

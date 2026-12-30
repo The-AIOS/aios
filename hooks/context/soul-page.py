@@ -45,7 +45,7 @@ WAIT_LINE = re.compile(r"^\s*-\s*soul-([A-Za-z0-9-]+):\s*[\"“](.+)[\"”]\s*·
 # The page holds none of them by its own rules, so a question here is rare. Tried in this order.
 ALWAYS_ASKED = [
     ("a link", re.compile(r"[a-z][a-z0-9+.-]*://|\bwww\.|\]\(|\[\[|\bmailto:|"
-                          r"\b(?:javascript|data|obsidian):\S|\b[a-z0-9-]+\.(?:com|org|net|io|ai|dev|app|co|mx|me|info|xyz|gg|ly|page|site|link|cloud)\b", re.I)),
+                          r"\b(?:javascript|data|obsidian):\S", re.I)),
     ("an address", re.compile(r"[\w.+-]+@[\w-]+\.\w|(?:^|[\s\"'(])(?:~|\.{1,2})?/(?:[\w.-]+/)+|(?:^|[\s\"'(])(?:~|\.{1,2})/|\b[a-z]:\\|"
                               r"\b\d{1,3}(?:\.\d{1,3}){3}\b", re.I)),
     ("a command", re.compile(r"`|(?:^|\s)--[a-z]|\$\(|&&|\|\s*(?:ba|z)?sh\b|(?:^|[\s\"'(])/[a-z][\w-]*(?::[\w-]+)?(?=$|[\s\"').,;])|^\s*>?\s*\$\s|"
@@ -57,6 +57,8 @@ ALWAYS_ASKED = [
 ]
 
 
+DOTTED = re.compile(r"(?:[\w-]+\.)+[^\W\d_]{2,}(?!\w)")            # any name.ending, whatever the ending
+UNSEEN = re.compile("[\ufe00-\ufe0e\U000e0100-\U000e01ef]")      # selectors that can carry text; \ufe0f belongs to emoji
 JOINERS = "\u200c\u200d"   # part of ordinary writing in some languages, and of emoji
 
 
@@ -65,12 +67,24 @@ def plain(s):
     return "".join(c for c in unicodedata.normalize("NFKC", s) if unicodedata.category(c) != "Cf")
 
 
-def flagged(line):
+def is_vault_file(name, root):
+    """Is this the name of a file at the vault's root or in its notes? `CLAUDE.md` in a sentence is not an address."""
+    want = name.casefold()
+    try:
+        if want in [n.casefold() for n in os.listdir(root)]:
+            return True
+    except OSError:
+        return False
+    return any(want in [n.casefold() for n in files] for _, _, files in os.walk(os.path.join(root, "vault")))
+
+
+def flagged(line, root=ROOT):
     """What in this line is always asked about, or None."""
     text = plain(line)
-    if any(unicodedata.category(c) in ("Cf", "Co", "Cn") and c not in JOINERS for c in line):
+    if UNSEEN.search(line) or any(unicodedata.category(c) in ("Cf", "Co", "Cn") and c not in JOINERS for c in line):
         return "a character nobody can see"
-    return next((what for what, rx in ALWAYS_ASKED if rx.search(text)), None)
+    what = next((what for what, rx in ALWAYS_ASKED if rx.search(text)), None)
+    return what or ("an address" if any(not is_vault_file(m, root) for m in DOTTED.findall(text)) else None)
 
 
 def owner(path, root=ROOT):
@@ -131,12 +145,11 @@ def waiting(root, name, today=None):
 
 
 def was_waiting(root, name, lines):
-    """The first of `lines` that carries the words of a line waiting for a yes, or None."""
+    """Those of `lines` that carry the words of a line waiting for a yes."""
     held = [w for w in (words(t) for _, t in waiting(root, name)) if w]
     whole = words(" ".join(lines))
-    if not any(w in whole for w in held):
-        return None
-    return next((l for l in lines if any(w in words(l) or words(l) in w for w in held if words(l))), lines[0])
+    held = [w for w in held if w in whole]
+    return [l for l in lines if words(l) and any(w in words(l) or words(l) in w for w in held)] or (lines if held else [])
 
 
 COPIED_WORDS = 8         # this many words in a row, shared with outside text, is a copy and not a coincidence
@@ -157,12 +170,18 @@ def texts(content):
             yield str(x.get("text", ""))
 
 
-def copied(transcript, lines, outside_tool, stamped):
-    """The first of `lines` that shares COPIED_WORDS words in a row with something this session got from outside, or None.
+# What a helper or the notices bring back can be a web page retold: some sessions read the web only that way.
+HELPERS = {"Agent", "Task", "TaskOutput", "Workflow", "ReadNotifications", "FetchInboxMessage"}
+PASTE = re.compile(r"<pasted_content\b([^>]*)>(.*?)(?:</pasted_content\1>|\Z)", re.S)
 
-    Outside is: the result of a tool `outside_tool(name)` names, a message another session or a routine sent, and a
-    note read that `stamped(text)` says holds outside text. What the person typed themselves is theirs, also when
-    someone quoted it back; so is what the session had written before it came from outside. Reads the session's own
+
+def copied(transcript, lines, outside_tool, stamped, from_bus=lambda t: False):
+    """Those of `lines` that share COPIED_WORDS words in a row with something this session got from outside.
+
+    Outside is: the result of a tool `outside_tool(name)` names or of a helper, a message another session, a routine
+    or a helper sent, text the person pasted (they brought it, someone else may have written it), and a note read
+    that `stamped(text)` says holds outside text. What the person typed themselves is theirs, also when someone
+    quoted it back; so is what the session had written before it came from outside. Reads the session's own
     transcript and stores nothing. Raises when it can't look."""
     want, at = {}, []
     for i, l in enumerate(lines):
@@ -170,21 +189,27 @@ def copied(transcript, lines, outside_tool, stamped):
     for k in range(len(at) - COPIED_WORDS + 1):
         want.setdefault(" ".join(w for w, _ in at[k:k + COPIED_WORDS]), at[k][1])
     if not want:
-        return None
+        return []
     if not transcript:
         raise LookupError("no transcript")
     found, typed, ids, last, n, folder = {}, set(), set(), None, 0, os.path.splitext(os.path.abspath(transcript))[0]
-    tool = re.compile(rb'"name":\s*"(Web[^"]+|mcp__[^"]+)"')
+    tool = re.compile(rb'"name":\s*"(Web[^"]+|mcp__[^"]+|%s)"' % "|".join(sorted(HELPERS)).encode())
 
     def got(text):
         for k in runs(text) & want.keys():
             found.setdefault(k, n)
 
     def close(prompt, outside):
-        if prompt and outside:
+        if not prompt:
+            return
+        for m in PASTE.finditer(prompt):
+            got(m.group(2))
+        prompt = PASTE.sub("\n", prompt)
+        mine = runs(prompt) & want.keys()
+        if outside or (mine and from_bus(prompt)):
             got(prompt)
-        elif prompt:
-            typed.update(runs(prompt) & want.keys())
+        else:
+            typed.update(mine)
 
     with open(transcript, "rb") as f:
         for n, raw in enumerate(f):
@@ -192,7 +217,7 @@ def copied(transcript, lines, outside_tool, stamped):
                 r = json.loads(raw)
                 for b in (r.get("message") or {}).get("content") or [] if r.get("type") == "assistant" else []:
                     if isinstance(b, dict) and b.get("type") == "tool_use" and (
-                            outside_tool(b.get("name") or "") or "bus-payloads" in json.dumps(b.get("input"))):
+                            b.get("name") in HELPERS or outside_tool(b.get("name") or "") or "bus-payloads" in json.dumps(b.get("input"))):
                         ids.add(b.get("id"))
             elif b'"tool_result"' in raw:
                 m = re.search(rb'"tool_use_id":\s*"([^"]+)"', raw)
@@ -226,10 +251,16 @@ def copied(transcript, lines, outside_tool, stamped):
                 close(last, False)
                 kind = (r.get("origin") or {}).get("kind") if isinstance(r.get("origin"), dict) else None
                 last = "\n".join(texts(c))
-                if kind == "peer":
+                if kind in ("peer", "task-notification"):
                     close(last, True)
                 if kind != "human":
                     last = None
+            elif b'"queued_command"' in raw and b'"attachment"' in raw:      # what arrives in the middle of a turn
+                a = json.loads(raw).get("attachment")
+                if isinstance(a, dict) and a.get("type") == "queued_command":
+                    o = a.get("origin")
+                    kind = o.get("kind") if isinstance(o, dict) else a.get("commandMode")
+                    close("\n".join(texts(a.get("prompt"))), kind not in ("human", "prompt"))
             elif last and BUS_LABEL in raw and b'"attachment"' in raw:
                 close(last, True)
                 last = None
@@ -251,7 +282,7 @@ def copied(transcript, lines, outside_tool, stamped):
                         ti = b.get("input") if isinstance(b.get("input"), dict) else {}
                         own = runs("\n".join([str(b.get("text", ""))] + [v for v in ti.values() if isinstance(v, str)]))
                         left = {k: at for k, at in left.items() if not (k in own and n < at)}
-    return lines[min(want[k] for k in left)] if left else None
+    return [lines[i] for i in sorted({want[k] for k in left})]
 
 
 def body(text):
@@ -306,7 +337,7 @@ def check(root=ROOT):
         if listed(root, name) is False:
             out.append("%s: no row in USER.md § Identity has this name, so no session reads it" % fn)
         for l in text.split("\n"):
-            what = flagged(l)
+            what = flagged(l, root)
             if what:
                 out.append("%s: a line with %s: %s" % (fn, what, l.strip()[:200]))
     return out, pages

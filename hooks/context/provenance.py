@@ -235,10 +235,13 @@ def stamp(data):
     if is_soul(path):
         # A line that waited for its yes was taken from outside text by an earlier session: the page says so,
         # also when this session has read nothing outside.
-        soul = soul_page()
-        name = soul.owner(path, ROOT)
-        if name and soul.was_waiting(ROOT, name, soul.read(path).split("\n")):
-            sources = sources + ["a line someone else wrote, added on a yes"]
+        try:
+            soul = soul_page()
+            name = soul.owner(path, ROOT)
+            if name and soul.was_waiting(ROOT, name, soul.read(path).split("\n")):
+                sources = sources + ["a line someone else wrote, added on a yes"]
+        except Exception:
+            pass                       # the ordinary label below still goes on
     if not sources or not path.lower().endswith(".md") or not inside(path, os.path.join(ROOT, "vault")):
         return
     real = os.path.realpath(path)
@@ -307,52 +310,55 @@ def soul_gate(data, path, sources):
     What counts is where the LINE comes from, not what the session has read. A session's own days go in without
     asking, whatever INTENT.md says about the folder. A line reworded from outside text is the session's to ask
     about; these a program can see, and they are always asked: a new line with a link, an address or a command,
-    a line that was waiting for a yes, a line copied from outside text, a page that isn't the session's own, and
-    taking the page's `provenance: external` off. When it can't look, a session that has read outside text is asked."""
-    name, where = os.path.basename(path)[5:-3], "page about itself, which is read at every start"
+    a line that was waiting for a yes, a line copied from outside text, a page that isn't the session's own, a page
+    the person deleted, and taking the page's `provenance: external` off. When it can't look, a session that has
+    read outside text is asked. One question names every reason, so a yes never lets in a line it didn't show."""
+    name, why, shown = os.path.basename(path)[5:-3], [], set()
+
+    def line(l, reason):
+        shown.add(l)
+        why.append("\u00ab%s\u00bb %s." % (l.strip()[:300], reason))
     try:
         soul = soul_page()
         if soul.owner(path, ROOT) is None:
             return False
         before = soul.read(path)
         after, lines = soul.change(data, path)
-        for l in lines:
-            what = soul.flagged(l)
-            if what:
-                ask("This adds a line with %s to %s's %s: \u00ab%s\u00bb. The page holds no link, address or "
-                    "command. Allow it only if you want that line there." % (what, name, where, l.strip()[:400]))
-                return True
-        held = soul.was_waiting(ROOT, name, lines)
-        if held:
-            ask("This line comes from text someone else wrote, and it was waiting for your yes: \u00ab%s\u00bb. "
-                "Allow it only if you want it on %s's %s." % (held.strip()[:400], name, where))
-            return True
-        if stamp_of(before)[0] and not stamp_of(after)[0]:
-            ask("This takes `provenance: external` off %s's %s. It says that who wrote there had read text from "
-                "outside, and only you take it off. Allow it only if you asked for that." % (name, where))
-            return True
         if data.get("session_id"):
             os.environ["CLAUDE_CODE_SESSION_ID"] = str(data["session_id"])
+        on, started = soul.FLOOR.soul_setting(soul.read(os.path.join(ROOT, "USER.md")).split("\n"))
         own = soul.FLOOR.own_name(ROOT).casefold() == name.casefold()
+        if not on:
+            why.append("USER.md says `Soul: off`.")
         # A page nobody has started is written by setup, which has no name yet.
-        if not own and (sources or before or not soul.listed(ROOT, name)):
-            ask("This write goes to %s's %s. It isn't this session's own, and only that session writes it. Allow "
-                "it only if you asked for this change." % (name, where))
-            return True
+        elif not own and (sources or before or not soul.listed(ROOT, name)):
+            why.append("It isn't this session's own page, and only that session writes it.")
+        if not before and name.casefold() in [s.casefold() for s in started]:
+            why.append("That page was started before and it is gone: a deleted page comes back only if you asked for it.")
+        if stamp_of(before)[0] and not stamp_of(after)[0]:
+            why.append("It takes `provenance: external` off the page. That label says who wrote there had read text "
+                       "from outside, and only you take it off.")
+        for l in lines:
+            what = soul.flagged(l, ROOT)
+            if what:
+                line(l, "has %s, and the page holds none" % what)
+        for l in soul.was_waiting(ROOT, name, lines):
+            line(l, "comes from text someone else wrote, and was waiting for your yes")
         try:
-            copy = soul.copied(data.get("transcript_path"), lines, source_of, lambda t: stamp_of(t)[0])
+            import bus_log
+            for l in soul.copied(data.get("transcript_path"), lines, source_of, lambda t: stamp_of(t)[0],
+                                 bus_log.is_bus_prompt):
+                line(l, "shares %d words in a row with text someone else wrote" % soul.COPIED_WORDS)
         except Exception:
-            copy = None
-            if sources:
-                ask("This adds to %s's %s: \u00ab%s\u00bb. This session has read outside content (%s), and it "
-                    "could not be checked that the line isn't copied from it. Allow it only if it isn't."
-                    % (name, where, " / ".join(l.strip() for l in lines)[:400], ", ".join(sources)))
-        if copy:
-            ask("This line shares %d words in a row with text someone else wrote: \u00ab%s\u00bb. Allow it only if "
-                "you want it on %s's %s." % (soul.COPIED_WORDS, copy.strip()[:400], name, where))
+            for l in lines if sources else []:
+                if l not in shown:
+                    line(l, "could not be checked, and this session has read outside content (%s)" % ", ".join(sources))
     except Exception:
-        ask("This write goes to a page a session keeps about itself, and it could not be checked. Allow it only "
-            "if you know what it adds.")
+        why.append("It could not be checked, so read what it adds.")
+    if why:
+        more = "" if len(why) <= 12 else " And %d more: read the whole change." % (len(why) - 12)
+        ask("This write goes to %s's page about itself, which is read at every start. %s%s Allow it only if you want "
+            "all of it there." % (name, " ".join(why[:12]), more))
     return True
 
 
