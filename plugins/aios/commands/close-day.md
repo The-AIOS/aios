@@ -990,7 +990,7 @@ For primary sessions only (`observed/soul-{name}.md`). It comes after both commi
 
 - **A `note:` that your first line is missing → write it now,** in your own voice: this comes before the next point.
 - Ask yourself whether today belongs on the page. **Most days it doesn't: write nothing.** A session named long ago, with no page yet, starts it now from what the notes show.
-- A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. A line that takes anything from outside is asked first, word for word, with where it comes from. *(No questions: rule 18.)*
+- A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. With nobody there, the line itself goes in the day's note, as *added: '…'*. A line that takes anything from outside is asked first, word for word, with where it comes from. *(No questions: rule 18.)*
 - A `waiting:` line → show it word for word and add it only on a yes. No yes: drop it. Either way, strike it in its note. *(No questions: rule 18.)*
 - Snapshot first, set `updated:`, write with Write or Edit only, and do what each `note:` says. If a write isn't allowed, go on without it and say so. Another session's page is never yours to write.
 - Commit only what this step wrote (the page, its snapshot, `USER.md` or a struck note): `~/aios/hooks/vault/aios-commit -C ~/aios -m "session: {name}'s own page, {date}" -- {those paths}`

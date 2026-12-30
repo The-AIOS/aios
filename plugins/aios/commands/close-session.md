@@ -274,7 +274,7 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
    - A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. A line that takes anything from outside is asked first, word for word, with where it comes from.
    - A `waiting:` line → show it word for word and add it only on a yes. No yes: drop it. Either way, strike it in its note.
    - Snapshot first, set `updated:`, write with Write or Edit only, and do what each `note:` says. If a write isn't allowed, go on without it and say so.
-   - **Under `--auto`, or with nobody there:** your own days still go in: this page has one writer, you. A line from outside waits in the day's note, in the template's exact form (append it with `aios-note-append`, and `--no-push` as in step 5), and the `waiting:` lines stay as they are.
+   - **Under `--auto`, or with nobody there:** your own days still go in: this page has one writer, you, and the line itself goes in the day's note, as *added: '…'*. A line from outside waits in the day's note, in the template's exact form, and the `waiting:` lines stay as they are. Append both kinds with `aios-note-append`, and `--no-push` as in step 5.
    - Commit only what this step wrote (the page, its snapshot, `USER.md` or a struck note):
    ```bash
    ~/aios/hooks/vault/aios-commit -C ~/aios -m "session: {HH:MM} {name}'s own page" \
