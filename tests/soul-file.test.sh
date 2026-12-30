@@ -127,6 +127,7 @@ LINES
 printf 'I like this: http\n' >> "$OWN"; out=$(hook --gate ada in1 "$OWN" "this: http" "this: http://x"); asked "$out" && ok "a link typed in two halves is seen whole" || no "half a link went in" "$out"
 bad=""; while IFS= read -r l; do out=$(gate ada out1 "$OWN" "$l"); [ -z "$out" ] || bad="$bad [$l]"; done <<'LINES'
 I said yes and/or no on 3/4, at 20:00, and it was half of 7/10.
+At 8 a.m. I read, e.g. the notes of the day before, and by 5 p.m. I had let one thing go, i.e. the hurry.
 The person asked about CLAUDE.md, and I git better at saying less.
 > _(Their place, if they ever want it.)_
 LINES
