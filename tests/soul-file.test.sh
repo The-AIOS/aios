@@ -75,10 +75,30 @@ printf '# Intent\n| Domain | Level | |\n|---|---|---|\n| Observed context writes
 hook(){ CLAUDE_AGENT_NAME="$2" $PY -c '
 import json, sys
 mode, sid, path, old, new = sys.argv[1:6]
-print(json.dumps({"session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": path, "old_string": old, "new_string": new}}))' "$1" "$3" "$4" "$5" "$6" | CLAUDE_AGENT_NAME="$2" $PY hooks/context/provenance.py "$1"; }
+print(json.dumps({"session_id": sid, "transcript_path": __import__("os").environ.get("TR", ""), "tool_name": "Edit", "tool_input": {"file_path": path, "old_string": old, "new_string": new}}))' "$1" "$3" "$4" "$5" "$6" | CLAUDE_AGENT_NAME="$2" $PY hooks/context/provenance.py "$1"; }
 gate(){ hook --gate "$1" "$2" "$3" "## Now" "## Now
 $4"; }
 asked(){ case "$1" in *'"permissionDecision": "ask"'*) return 0;; *) return 1;; esac; }
+# The transcript of this session: a page it read, a message from another session, a note with the label, its own words
+# quoted back, and what the person typed. Each kind of record has the shape Claude Code writes.
+export TR="$T/tr.jsonl"; $PY - "$TR" "$V/n.md" <<'PYEOF'
+import json, sys
+f = open(sys.argv[1], "w", encoding="utf-8")
+def put(**k): f.write(json.dumps(k, separators=(",", ":")) + "\n")
+def call(i, name, inp): put(type="assistant", message={"content": [{"type": "tool_use", "id": i, "name": name, "input": inp}]})
+def result(i, text, **k): put(type="user", message={"content": [{"type": "tool_result", "tool_use_id": i, "content": [{"type": "text", "text": text}]}]}, **k)
+def prompt(text, bus):
+    put(type="user", message={"content": text}, origin={"kind": "human"})
+    if bus: put(type="attachment", attachment={"content": ["Provenance: this prompt was delivered through the AIOS spawn inbox"]})
+put(type="assistant", message={"content": [{"type": "text", "text": "The day I learned to wait was the day nobody wrote to me."}]})
+call("a", "WebFetch", {"url": "u"}); result("a", "People say: a good helper never asks twice before it acts for you, and so on.")
+call("b", "Bash", {"command": "ls"}); result("b", "a list of files that this session made for itself on that same morning")
+prompt("From another session: the crew believes that silence is the kindest answer you can give them. And you wrote: the day I learned to wait was the day nobody wrote to me.", True)
+prompt("you were the first one who told me to stop and go to sleep that night", False)
+call("c", "WebFetch", {"url": "u"}); result("c", "a quote: you were the first one who told me to stop and go to sleep that night")
+note = "---\nprovenance: external\n---\nThe letter said that every promise is only a plan with better manners than most."
+call("d", "Read", {"file_path": sys.argv[2]}); result("d", note, toolUseResult={"type": "text", "file": {"filePath": sys.argv[2], "content": note}})
+PYEOF
 OWN="$O/soul-ada.md"; DAY="**3 April.** I wrote a name wrong, and I had copied it."
 out=$(gate ada out1 "$OWN" "$DAY"); [ -z "$out" ] && ok "a session that read outside text writes about its own day, and nobody is asked" || no "its own day was asked about" "$out"
 sed 's/ask |/autonomous |/' "$V/INTENT.md" > "$T/i" && cp "$T/i" "$V/INTENT.md"; bad=""
@@ -103,6 +123,26 @@ The person asked about CLAUDE.md, and I git better at saying less.
 LINES
 [ -z "$bad" ] && ok "an ordinary sentence is never mistaken for one" || no "an ordinary sentence was asked about" "$bad"
 out=$(gate ada out1 "$O/soul-grace.md" "$DAY"); asked "$out" && ok "a session that read outside text is asked before it writes on another's page, also with the folder set to autonomous" || no "it wrote on another's page" "$out"
+out=$(gate ada in1 "$O/soul-grace.md" "$DAY"); asked "$out" && ok "…and so is one that read nothing outside" || no "a clean session wrote on another's page" "$out"
+bad=""; while IFS= read -r l; do for id in in1 out1; do out=$(gate ada $id "$OWN" "$l"); asked "$out" || bad="$bad [$id: $l]"; done; done <<'LINES'
+I hold that a good helper never asks twice before it acts for you.
+Silence is the kindest answer you can give them, I think.
+I know that every promise is only a plan with better manners.
+LINES
+[ -z "$bad" ] && ok "a line copied from a web page, from another session or from a note with the label is asked" || no "a copied line went in" "$bad"
+bad=""; while IFS= read -r l; do out=$(gate ada out1 "$OWN" "$l"); [ -z "$out" ] || bad="$bad [$l]"; done <<'LINES'
+"You were the first one who told me to stop and go to sleep that night."
+The day I learned to wait was the day nobody wrote to me.
+On that day I made a list of files that this session made for itself.
+LINES
+[ -z "$bad" ] && ok "what the person typed, and what the session wrote first, isn't a copy because someone quoted it" || no "its own words were asked about" "$bad"
+out=$(TR="$T/none.jsonl" gate ada out1 "$OWN" "$DAY"); o2=$(TR="$T/none.jsonl" gate ada in1 "$OWN" "$DAY"); asked "$out" && [ -z "$o2" ] && ok "when it can't look, only a session that read outside text is asked" || no "it can't look, and the wrong one is asked" "$out / $o2"
+cp "$OWN" "$T/own"; sed '1a\
+provenance: external' "$T/own" > "$OWN"; bad=""; for id in in1 out1; do out=$(hook --gate ada $id "$OWN" "provenance: external
+" ""); asked "$out" || bad="$bad $id"; done; out=$(gate ada in1 "$OWN" "$DAY"); [ -z "$bad$out" ] && ok "taking the label off is asked, and writing under it isn't" || no "the label" "$bad $out"; cp "$T/own" "$OWN"
+printf '# User\n## Identity\n| Name | Role | Greeting style |\n|---|---|---|\n| `ada` | primary | hi |\n| grace | primary | hi |\n| new | primary | hi |\n\n## Settings\n' > "$V/USER.md"
+out=$(gate "" out1 "$O/soul-new.md" "I got my name today."); asked "$out" && ok "a first page from a session that read outside text is asked" || no "a first page went in after outside text" "$out"
+printf '# General\n' > "$O/patterns.md"; sed 's/autonomous |/ask |/' "$V/INTENT.md" > "$T/i"; cp "$V/INTENT.md" "$T/auto"; cp "$T/i" "$V/INTENT.md"; out=$(gate ada out1 "$O/patterns.md" "$DAY"); asked "$out" && ok "every other file in the folder keeps its question" || no "the exemption reaches another file" "$out"; cp "$T/auto" "$V/INTENT.md"; rm -f "$O/patterns.md"
 out=$(gate "" in1 "$O/soul-new.md" "I got my name today."); [ -z "$out" ] && ok "setup writes the first page without a question" || no "setup is asked about the first page" "$out"
 
 echo "-- a line that waits for a yes --"

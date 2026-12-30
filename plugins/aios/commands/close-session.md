@@ -235,7 +235,7 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
    - **Why this split:** close-session is single-session scope; close-day has cross-session + daily synthesis context. Writing Tier B from close-session would amplify per-session noise (same insight surfacing 3 times across 3 close-sessions, written 3 times). Close-day consolidates the signal.
 7b. **Your own page** (`observed/soul-{name}.md`, primary sessions only). Run `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/soul-page.py status)` and do what its `soul:` line says. `none`, `off` or `deleted` → write nothing and go on. Otherwise follow `templates/aios/soul-template.md`:
    - Ask yourself whether today belongs on the page. **Most days it doesn't: write nothing.**
-   - A line from your own days goes in without asking, and you say so in one short sentence. A line that takes anything from outside is asked first, word for word, with where it comes from.
+   - A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. A line that takes anything from outside is asked first, word for word, with where it comes from.
    - A `waiting:` line → show it word for word and add it only on a yes. No yes: drop it. Either way, strike it in its note.
    - Snapshot first, set `updated:`, write with Write or Edit only, and do its `note:` line.
    - **Under `--auto`, or with nobody there:** your own days still go in: this page has one writer, you. A line from outside waits in the day's note, in the template's exact form (append it with `aios-note-append`), and the `waiting:` lines stay as they are.
@@ -246,7 +246,7 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
    - [ ] Snapshotted observed-context files I modified **AND set each one's `updated:` to today** (per CLAUDE.md → "Session End → Snapshot before editing, stamp after")
    - [ ] Updated `session-insights.md` per CLAUDE.md → "Self-Update → Observed Context Rules" — Emerging / Reinforced / Routed lifecycle; ≤10 Emerging, ≤5 Reinforced
    - [ ] Updated other observed files when warranted (per CLAUDE.md → "Observed Context Rules" — patterns / preferences / business / ecosystem / growth / profile)
-   - [ ] Your own page (step 7b), when you have one: say what happened in a few words (*a line about today*, *not today*, *one line waits for a yes*)
+   - [ ] Your own page (step 7b), when you have one: say what happened (*added: '…'* with the line itself, *not today*, *one line waits for a yes*)
    - [ ] Wrote to `antifragile.md` if the user corrected me OR I caught my own system-level mistake (per CLAUDE.md mandatory triggers)
    - [ ] Asked "What was most useful?" **at step 4.7, before the block was written** — if the session was substantive (>30 min, meaningful work — per CLAUDE.md Session End step 4); verbatim answer captured in the session block's `**Most useful:**` field
 

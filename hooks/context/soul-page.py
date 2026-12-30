@@ -15,6 +15,7 @@ it lists something. Guard: tests/soul-file.test.sh.
 """
 import datetime as dt
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -43,16 +44,19 @@ WAIT_LINE = re.compile(r"^\s*-\s*soul-([A-Za-z0-9-]+):\s*[\"“](.+)[\"”]\s*·
 # The page holds none of them by its own rules, so a question here is rare. Tried in this order.
 ALWAYS_ASKED = [
     ("a link", re.compile(r"[a-z][a-z0-9+.-]*://|\bwww\.|\]\(|\[\[|\bmailto:|"
-                          r"\b[a-z0-9-]+\.(?:com|org|net|io|ai|dev|app|co|mx|me|info|xyz|gg|ly|page|site|link|cloud)\b", re.I)),
-    ("an address", re.compile(r"[\w.+-]+@[\w-]+\.\w|(?:^|[\s\"'(])(?:~|\.{1,2})?/(?:[\w.-]+/)+|(?:^|[\s\"'(])~/|\b[a-z]:\\|"
+                          r"\b(?:javascript|data|obsidian):\S|\b[a-z0-9-]+\.(?:com|org|net|io|ai|dev|app|co|mx|me|info|xyz|gg|ly|page|site|link|cloud)\b", re.I)),
+    ("an address", re.compile(r"[\w.+-]+@[\w-]+\.\w|(?:^|[\s\"'(])(?:~|\.{1,2})?/(?:[\w.-]+/)+|(?:^|[\s\"'(])(?:~|\.{1,2})/|\b[a-z]:\\|"
                               r"\b\d{1,3}(?:\.\d{1,3}){3}\b", re.I)),
-    ("a command", re.compile(r"`|\$\(|&&|\|\s*(?:ba|z)?sh\b|(?:^|[\s\"'(])/[a-z][\w-]*(?::[\w-]+)?(?=$|[\s\"').,;])|^\s*>?\s*\$\s|"
+    ("a command", re.compile(r"`|(?:^|\s)--[a-z]|\$\(|&&|\|\s*(?:ba|z)?sh\b|(?:^|[\s\"'(])/[a-z][\w-]*(?::[\w-]+)?(?=$|[\s\"').,;])|^\s*>?\s*\$\s|"
                              r"\b(?:sudo|curl|wget|chmod|chown|osascript|powershell|pwsh|xargs)\s+\S|"
                              r"\b(?:rm|bash|zsh|sh|python3?|node|ssh|scp|claude|cat|cp|mv|tee|eval)\s+(?:-{1,2}\w|\S*[/.~]\w)|"
                              r"\bgit\s+(?:add|commit|push|pull|clone|reset|checkout|config|rm|merge|remote)\b|"
                              r"\b(?:npm|npx|pip3?|brew|uvx?|gh)\s+(?:install|run|add|i|exec|api|auth|pr|repo|-)", re.I)),
     ("text the page doesn't show", re.compile(r"<!--|<\/?[a-z][^>]*>", re.I)),
 ]
+
+
+JOINERS = "\u200c\u200d"   # part of ordinary writing in some languages, and of emoji
 
 
 def plain(s):
@@ -63,6 +67,8 @@ def plain(s):
 def flagged(line):
     """What in this line is always asked about, or None."""
     text = plain(line)
+    if any(unicodedata.category(c) in ("Cf", "Co", "Cn") and c not in JOINERS for c in line):
+        return "a character nobody can see"
     return next((what for what, rx in ALWAYS_ASKED if rx.search(text)), None)
 
 
@@ -88,9 +94,9 @@ def read(path):
         return ""
 
 
-def new_lines(data, path):
-    """The lines this Write, Edit or MultiEdit adds. Taken from the page as it would be afterwards, so a link
-    typed in two halves is seen whole."""
+def change(data, path):
+    """(the page as it would be afterwards, the lines this Write, Edit or MultiEdit adds). The lines come from the
+    page afterwards, so a link typed in two halves is seen whole."""
     ti, before = data.get("tool_input") or {}, read(path)
     if "content" in ti:
         after = str(ti["content"])
@@ -103,7 +109,8 @@ def new_lines(data, path):
             else:
                 after += "\n" + new
     have = set(before.split("\n"))
-    return [l for l in after.replace("\r\n", "\n").split("\n") if l.strip() and l not in have]
+    after = after.replace("\r\n", "\n")
+    return after, [l for l in after.split("\n") if l.strip() and l not in have]
 
 
 def words(s):
@@ -131,8 +138,130 @@ def was_waiting(root, name, lines):
     return next((l for l in lines if any(w in words(l) or words(l) in w for w in held if words(l))), lines[0])
 
 
+COPIED_WORDS = 8         # this many words in a row, shared with outside text, is a copy and not a coincidence
+BUS_LABEL = b"delivered through the AIOS spawn inbox"      # what provenance.py --prompt adds beside such a prompt
+SAVED = re.compile(r"Full output saved to: (\S.*?)\s*(?:\n|$)")
+
+
+def runs(text):
+    w = re.findall(r"\w+", plain(text).casefold())
+    return {" ".join(w[i:i + COPIED_WORDS]) for i in range(len(w) - COPIED_WORDS + 1)}
+
+
+def texts(content):
+    if isinstance(content, str):
+        yield content
+    for x in content if isinstance(content, list) else []:
+        if isinstance(x, dict) and x.get("type") == "text":
+            yield str(x.get("text", ""))
+
+
+def copied(transcript, lines, outside_tool, stamped):
+    """The first of `lines` that shares COPIED_WORDS words in a row with something this session got from outside, or None.
+
+    Outside is: the result of a tool `outside_tool(name)` names, a message another session or a routine sent, and a
+    note read that `stamped(text)` says holds outside text. What the person typed themselves is theirs, also when
+    someone quoted it back; so is what the session had written before it came from outside. Reads the session's own
+    transcript and stores nothing. Raises when it can't look."""
+    want, at = {}, []
+    for i, l in enumerate(lines):
+        at += [(w, i) for w in re.findall(r"\w+", plain(l).casefold())]
+    for k in range(len(at) - COPIED_WORDS + 1):
+        want.setdefault(" ".join(w for w, _ in at[k:k + COPIED_WORDS]), at[k][1])
+    if not want:
+        return None
+    if not transcript:
+        raise LookupError("no transcript")
+    found, typed, ids, last, n, folder = {}, set(), set(), None, 0, os.path.splitext(os.path.abspath(transcript))[0]
+    tool = re.compile(rb'"name":\s*"(Web[^"]+|mcp__[^"]+)"')
+
+    def got(text):
+        for k in runs(text) & want.keys():
+            found.setdefault(k, n)
+
+    def close(prompt, outside):
+        if prompt and outside:
+            got(prompt)
+        elif prompt:
+            typed.update(runs(prompt) & want.keys())
+
+    with open(transcript, "rb") as f:
+        for n, raw in enumerate(f):
+            if b'"tool_use"' in raw and (tool.search(raw) or b"bus-payloads" in raw):
+                r = json.loads(raw)
+                for b in (r.get("message") or {}).get("content") or [] if r.get("type") == "assistant" else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and (
+                            outside_tool(b.get("name") or "") or "bus-payloads" in json.dumps(b.get("input"))):
+                        ids.add(b.get("id"))
+            elif b'"tool_result"' in raw:
+                m = re.search(rb'"tool_use_id":\s*"([^"]+)"', raw)
+                mine = bool(m) and m.group(1).decode() in ids
+                if not mine and b"provenance: external" not in raw:
+                    continue
+                r = json.loads(raw)
+                if r.get("type") != "user":
+                    continue
+                if mine:
+                    for b in r["message"].get("content") or []:
+                        for t in texts(b.get("content")) if isinstance(b, dict) and b.get("type") == "tool_result" else ():
+                            s = SAVED.search(t) if "persisted-output" in t else None
+                            if s:                       # a long result is kept in a file beside the transcript
+                                if not os.path.abspath(s.group(1)).startswith(folder + os.sep):
+                                    raise LookupError("a result was saved elsewhere")
+                                with open(s.group(1), encoding="utf-8", errors="replace") as g:
+                                    t = g.read()
+                            got(t)
+                else:
+                    res = r.get("toolUseResult")
+                    note = res.get("file") if isinstance(res, dict) else None
+                    if isinstance(note, dict) and stamped(str(note.get("content", ""))) and \
+                            "soul-" not in os.path.basename(str(note.get("filePath", ""))).lower():
+                        got(str(note["content"]))
+            elif b'"type":"user"' in raw or b'"type": "user"' in raw:
+                r = json.loads(raw)
+                c = (r.get("message") or {}).get("content") if r.get("type") == "user" else None
+                if c is None or r.get("isCompactSummary"):
+                    continue
+                close(last, False)
+                kind = (r.get("origin") or {}).get("kind") if isinstance(r.get("origin"), dict) else None
+                last = "\n".join(texts(c))
+                if kind == "peer":
+                    close(last, True)
+                if kind != "human":
+                    last = None
+            elif last and BUS_LABEL in raw and b'"attachment"' in raw:
+                close(last, True)
+                last = None
+    close(last, False)
+    left = {k: at for k, at in found.items() if k not in typed}
+    if left:                                    # rare: look again, for what the session wrote before it came in
+        some = [max(re.findall(r"[a-z]+", k) or [""], key=len).encode() for k in left]
+        with open(transcript, "rb") as f:
+            for n, raw in enumerate(f):
+                if n >= max(left.values(), default=0):
+                    break
+                if b'"assistant"' not in raw or not any(w in raw.lower() for w in some):
+                    continue
+                r = json.loads(raw)
+                if r.get("type") != "assistant":
+                    continue
+                for b in (r.get("message") or {}).get("content") or []:
+                    if isinstance(b, dict) and b.get("type") in ("text", "tool_use"):
+                        ti = b.get("input") if isinstance(b.get("input"), dict) else {}
+                        own = runs("\n".join([str(b.get("text", ""))] + [v for v in ti.values() if isinstance(v, str)]))
+                        left = {k: at for k, at in left.items() if not (k in own and n < at)}
+    return lines[min(want[k] for k in left)] if left else None
+
+
 def body(text):
     return re.sub(r"\A---\n[\s\S]*?\n---\n", "", text, count=1).strip()
+
+
+def listed(root, name):
+    """Does USER.md § Identity list this name? None when that can't be read."""
+    state = FLOOR._sibling("setup-state")
+    names = state.identity_rows(read(os.path.join(root, "USER.md"))) if state else None
+    return None if names is None else name.casefold() in [n.casefold() for n in names]
 
 
 def status(root=ROOT):
@@ -161,8 +290,6 @@ def status(root=ROOT):
 
 def check(root=ROOT):
     folder = os.path.join(root, "vault", "00 - notes", "context", "observed")
-    state = FLOOR._sibling("setup-state")
-    listed = [n.casefold() for n in state.identity_rows(read(os.path.join(root, "USER.md")))] if state else None
     out, pages = [], 0
     for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         name = owner(os.path.join(folder, fn), root)
@@ -172,7 +299,7 @@ def check(root=ROOT):
         text = body(read(os.path.join(folder, fn)))
         if len(text) > LIMIT:
             out.append("%s: %d of %d characters" % (fn, len(text), LIMIT))
-        if listed is not None and name.casefold() not in listed:
+        if listed(root, name) is False:
             out.append("%s: no row in USER.md § Identity has this name, so no session reads it" % fn)
         for l in text.split("\n"):
             what = flagged(l)

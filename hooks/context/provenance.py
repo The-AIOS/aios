@@ -305,40 +305,54 @@ def soul_gate(data, path, sources):
     """The question for observed/soul-{name}.md (#393). True when it is settled here, asked or not.
 
     What counts is where the LINE comes from, not what the session has read. A session's own days go in without
-    asking, whatever INTENT.md says about the folder. A program can't tell where a sentence comes from, so the
-    session asks about those itself; three things it can tell, and they are always asked: a new line with a
-    link, an address or a command; a line that was waiting for a yes; and, from a session that has read outside
-    content, a page that isn't its own."""
+    asking, whatever INTENT.md says about the folder. A line reworded from outside text is the session's to ask
+    about; these a program can see, and they are always asked: a new line with a link, an address or a command,
+    a line that was waiting for a yes, a line copied from outside text, a page that isn't the session's own, and
+    taking the page's `provenance: external` off. When it can't look, a session that has read outside text is asked."""
+    name, where = os.path.basename(path)[5:-3], "page about itself, which is read at every start"
     try:
         soul = soul_page()
-        name = soul.owner(path, ROOT)
-        if name is None:
+        if soul.owner(path, ROOT) is None:
             return False
-        lines = soul.new_lines(data, path)
+        before = soul.read(path)
+        after, lines = soul.change(data, path)
         for l in lines:
             what = soul.flagged(l)
             if what:
-                ask("This adds a line with %s to %s's page about itself, which is read at every start: \u00ab%s\u00bb. "
-                    "The page holds no link, address or command. Allow it only if you want that line there."
-                    % (what, name, l.strip()[:400]))
+                ask("This adds a line with %s to %s's %s: \u00ab%s\u00bb. The page holds no link, address or "
+                    "command. Allow it only if you want that line there." % (what, name, where, l.strip()[:400]))
                 return True
         held = soul.was_waiting(ROOT, name, lines)
         if held:
             ask("This line comes from text someone else wrote, and it was waiting for your yes: \u00ab%s\u00bb. "
-                "Allow it only if you want it on %s's page, which is read at every start." % (held.strip()[:400], name))
+                "Allow it only if you want it on %s's %s." % (held.strip()[:400], name, where))
+            return True
+        if stamp_of(before)[0] and not stamp_of(after)[0]:
+            ask("This takes `provenance: external` off %s's %s. It says that who wrote there had read text from "
+                "outside, and only you take it off. Allow it only if you asked for that." % (name, where))
             return True
         if data.get("session_id"):
             os.environ["CLAUDE_CODE_SESSION_ID"] = str(data["session_id"])
-        if soul.FLOOR.own_name(ROOT).casefold() == name.casefold():
+        own = soul.FLOOR.own_name(ROOT).casefold() == name.casefold()
+        # A page nobody has started is written by setup, which has no name yet.
+        if not own and (sources or before or not soul.listed(ROOT, name)):
+            ask("This write goes to %s's %s. It isn't this session's own, and only that session writes it. Allow "
+                "it only if you asked for this change." % (name, where))
             return True
+        try:
+            copy = soul.copied(data.get("transcript_path"), lines, source_of, lambda t: stamp_of(t)[0])
+        except Exception:
+            copy = None
+            if sources:
+                ask("This adds to %s's %s: \u00ab%s\u00bb. This session has read outside content (%s), and it "
+                    "could not be checked that the line isn't copied from it. Allow it only if it isn't."
+                    % (name, where, " / ".join(l.strip() for l in lines)[:400], ", ".join(sources)))
+        if copy:
+            ask("This line shares %d words in a row with text someone else wrote: \u00ab%s\u00bb. Allow it only if "
+                "you want it on %s's %s." % (soul.COPIED_WORDS, copy.strip()[:400], name, where))
     except Exception:
         ask("This write goes to a page a session keeps about itself, and it could not be checked. Allow it only "
             "if you know what it adds.")
-        return True
-    if sources:
-        ask("This session has read outside content (%s), and this write goes to %s's page about itself, which "
-            "isn't this session's own. Only that session writes it. Allow it only if you asked for this change."
-            % (", ".join(sources), name))
     return True
 
 

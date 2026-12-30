@@ -796,7 +796,7 @@ Candidates:
 **Your own page (`soul-{name}.md`, primary sessions only).** Run `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/soul-page.py status)` and do what its `soul:` line says. `none`, `off` or `deleted` → write nothing and go on. Otherwise follow `templates/aios/soul-template.md`:
 
 - Ask yourself whether today belongs on the page. **Most days it doesn't: write nothing.** A session named long ago, with no page yet, starts it now from what the notes show.
-- A line from your own days goes in without asking, and you say so in one short sentence. A line that takes anything from outside is asked first, word for word, with where it comes from. *(No questions: rule 18.)*
+- A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. A line that takes anything from outside is asked first, word for word, with where it comes from. *(No questions: rule 18.)*
 - A `waiting:` line → show it word for word and add it only on a yes. No yes: drop it. Either way, strike it in its note. *(No questions: rule 18.)*
 - Snapshot first, set `updated:`, write with Write or Edit only, and do its `note:` line. Another session's page is never yours to write.
 
@@ -958,7 +958,7 @@ Before commit, walk the CLAUDE.md Session End rules to confirm the observed-cont
 - [ ] **Checked the observed-context staleness alarm** — ran `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/observed-staleness.py`; flagged any file past its threshold (21d aggregate Tier B, 30d others; `restated: true` and `status: historical-snapshot` have no clock and are skipped by the hook), *independent of any digest streak*. For a stale aggregate file, ran the full-map re-derivation (step 4b) or logged an explicit "map current, verified {date}" line.
 - [ ] **Routine health:** ran `uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/pipeline/aios-health.py report` and copied any line it printed into the close-of-day (a failed or overdue scheduled job); silent means nothing to report.
 - [ ] Updated other observed files when warranted (per CLAUDE.md → "Observed Context Rules" — patterns / preferences / business / ecosystem / growth / profile)
-- [ ] **Your own page, when you have one:** `### Observed` says what happened in a few words (*a line about today*, *not today*, *one line waits for a yes*)
+- [ ] **Your own page, when you have one:** `### Observed` says what happened (*added: '…'* with the line itself, *not today*, *one line waits for a yes*)
 - [ ] **Role log, when `declared/role-expectations.md` exists:** written today (§ Role log), or the close-of-day says in one line why not (no role-relevant work). The staleness hook above also prints the days since the last role log, so a skipped run shows up the next morning in `/today`.
 - [ ] Wrote to `antifragile.md` if the user corrected me OR I caught my own system-level mistake (per CLAUDE.md mandatory triggers)
 - [ ] **Each mandatory step has its line** in `### Required steps` (§ A complete close), and under `questions: none` everything left unsettled is under `### Questions for the morning`
