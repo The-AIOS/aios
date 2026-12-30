@@ -31,7 +31,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 # The ratchet. Raise it DELIBERATELY, in the PR that needs the room, never to get green.
-CEILING=48700
+CEILING=49500
+# +800 (v0.8.29, #365 #392): § Named sources, the rule that a claim names its source and an absence names its
+# window. Every session makes claims, in every folder, so no command or skill can carry it; its reasons are in
+# docs/why-these-rules.md. The file stays under the 50,000 B at which /aios:housekeeping flags any CLAUDE.md.
 # -44699 (v0.8.28, #639): every rule kept with its reason in one line; the stories and measurements moved to
 # docs/why-these-rules.md, which a session reads before changing a rule. The ceiling is the file plus a stated
 # margin of about 1,000 B, and stays under the 50,000 B at which /aios:housekeeping flags any CLAUDE.md.

@@ -144,6 +144,7 @@ Route per the File Placement Router (CLAUDE.md § IV): an explainer is made *for
 - **Never narrate through a cloud voice service** unless `INTENT.md` grants it.
 - **Never build under `--auto`** or any unattended run — leave the one-line pointer instead.
 - Model tier: `judgment` for the build; the fresh-reader subagent runs `fast`. The hard part is fidelity to the diff, which is reading, not reasoning — `frontier` is not needed.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Offered (never auto-run) by `/close-session` 4.7 b2 and `/aios:ingest` step 6.

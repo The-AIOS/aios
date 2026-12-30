@@ -133,7 +133,7 @@ agents/    skills/    plugins/    hooks/    mcps/    templates/
 
 Equally true for [`/aios:collaborate`](./plugins/aios/commands/collaborate.md) — collaborative spaces (Drive folders, GitHub repos, local sync folders) get scaffolded with the same `space-<collaborator>` project-note pattern and mirror into your daily ritual. Different scope, same extensibility principle.
 
-> **Want to onboard your team in one prompt?** See [The-AIOS/company-template](https://github.com/The-AIOS/company-template) — the canonical scaffold for a venture-context repo. Includes 10 context files (positioning, personas, primitives, gtm, offerings, pricing, culture, design, brand, about-venture) plus 6 optional infra folders (agents/ · plugins/ · hooks/ · mcps/ · skills/ · templates/) ready to receive your team's contributions. One mount, one prompt, every teammate's Claude session inherits the full context layer.
+> **Want to onboard your team in one prompt?** See [The-AIOS/company-template](https://github.com/The-AIOS/company-template) — the canonical scaffold for a company's context repo. Includes 13 context files (about the venture, origin story, positioning, personas, primitives, go-to-market, offerings, pricing, culture, market, voice, brand, design) plus 6 optional infra folders (agents/ · plugins/ · hooks/ · mcps/ · skills/ · templates/) ready to receive your team's contributions. One mount, one prompt, every teammate's Claude session inherits the full context layer.
 
 ---
 

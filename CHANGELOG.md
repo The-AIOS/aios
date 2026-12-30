@@ -59,15 +59,17 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-30 — Close your year with your AIOS
+## 2026-12-29 — The first week
 
-`hash: `
+`hash: ` · [#675](https://github.com/The-AIOS/aios/issues/675)
 
-> **What you can now do.** Say *"close my year"*. Your AIOS asks you one question at a time, helps your memory with what your notes hold, and leaves you one page in your own words.
+> **What you can now do.** Let a spawned session measure how much of your vault it should read, with the Bash sandbox on.
 
-**A year review that starts with your memory.** The new `close-the-year` skill walks through five steps, the 5Rs: Review, Release, Retain, Repeat, Renew. You answer first; only then does it show dated facts from your notes for that month, if you want them. It never tells you what your year was, leaves out what others told you in confidence, and turns nothing into a task without your yes. It takes about 50 minutes, and you can stop and go on another day. Say *"do it with me"* and your AI does its own year alongside: neither of you looks before both have answered.
+**A spawned session can measure your vault inside the sandbox** (#675). Every session `spawn` opens is told how to check what reading your whole vault would cost before it decides how much to read. In a sandboxed session that command could stop without an answer, and now it runs.
 
-**Action required:** none. Start a new Claude session, so the skill loads.
+**Action required** — check first; do only what applies.
+1. **The spawn wrapper, only if the installed one is older.** Check: `grep -c 'uv-cache" ~/aios/hooks/context/context-rungs.py' ~/.zshrc` (`~/.bashrc` for bash; on Windows `Select-String -Path $PROFILE -SimpleMatch 'uv-cache" ~/aios/hooks/context/context-rungs.py'`) finds nothing. Then `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) is a modified installer the operator has run before. It writes the same shell file as before, backing it up first, and no new path. Show its diff and run it as `/aios:update` does. **Recommended: yes**, so your installation does not drift from the framework. **Nobody present:** leave it for `/today`.
+2. **Only if item 1 ran:** in a terminal opened before the update, reload the shell before using `spawn` there (`source ~/.zshrc`, `source ~/.bashrc` or, in PowerShell, `. $PROFILE`).
 
 ## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 

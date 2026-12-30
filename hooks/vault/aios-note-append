@@ -58,6 +58,22 @@ SELF="$(cd "$(dirname "$0")" && pwd)"
 AC="$SELF/aios-commit"
 [ -x "$AC" ] || die "aios-commit not found next to this script"
 
+# A close block that leaves out a mandatory step is refused BEFORE it is written (#353). aios-commit
+# checks the same thing at the commit, but by then the block would be in the note, and running this
+# again would append a second one. Same rule there: only exit 3 refuses.
+case "$MSG" in
+  [Cc]"lose day "[0-9]*)
+    ROOT="$(git -C "$(dirname "$NOTE")" rev-parse --show-toplevel 2>/dev/null)"
+    if [ -n "$ROOT" ] && [ -f "$ROOT/USER.md" ] && [ -f "$SELF/close-check.py" ]; then
+      if command -v uv >/dev/null 2>&1; then
+        uv run -q --cache-dir "$ROOT/.aios-run/uv-cache" "$SELF/close-check.py" --root "$ROOT" --message "$MSG" --block "$BLOCKFILE" >&2
+      else
+        python3 "$SELF/close-check.py" --root "$ROOT" --message "$MSG" --block "$BLOCKFILE" >&2
+      fi
+      [ $? = 3 ] && die "nothing was written. Finish the steps above, add their lines to the block file, then run this again."
+    fi ;;
+esac
+
 # --create-if-missing: the lock lives in the note's directory, so that directory must exist
 # before acquire(). Created only now, after every argument check, so a refused run leaves
 # nothing behind. mkdir -p is idempotent and safe to race.

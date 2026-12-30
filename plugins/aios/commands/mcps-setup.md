@@ -136,9 +136,9 @@ registered connector can still fail to start. The operator can run the same chec
 
 ### Nano Banana (Gemini image gen)
 
-- **Ask first:** "Want image generation (Gemini 2.5 Flash Image — cover art, content visuals, mockups)? Needs a Gemini API key and paid Cloud Billing (~$0.04/image, free tier has 0 image quota). (y/skip)"
+- **Ask first:** "Want image generation (Google's Gemini image models — cover art, content visuals, mockups)? Needs a Gemini API key and paid Cloud Billing (about $0.034 a picture, free tier has 0 image quota). (y/skip)"
 - **Token URL:** `https://aistudio.google.com/apikey`
-- **Guidance:** "Click 'Create API key'. Pick a Google Cloud project (or let Google create one). Copy the `AIza...` key. **Important:** image generation requires billing enabled on that Cloud project — go to console.cloud.google.com → your project → Billing → link a billing account. Free tier has 0 image quota. Cost is ~$0.04/image."
+- **Guidance:** "Click 'Create API key'. Pick a Google Cloud project (or let Google create one). Copy the `AIza...` key. **Important:** image generation requires billing enabled on that Cloud project — go to console.cloud.google.com → your project → Billing → link a billing account. Free tier has 0 image quota. Cost is about $0.034 a picture."
 - **Env var:** `GEMINI_API_KEY`
 - **Validation:** `curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=<token>" | jq '.models[0].name'` — should return a model name, not an error.
 - **Register:** `claude mcp add nano-banana -- ~/aios/mcps/nano-banana-mcp/.venv/bin/python ~/aios/mcps/nano-banana-mcp/server.py`

@@ -5,3 +5,6 @@
 # reports success and then fails at import.
 mcp==1.28.1
 google-genai==2.8.0
+# Turns the model's picture into the kind its file name says (the default model answers in JPEG).
+# It needs Python 3.11. On 3.10 it is left out, and a picture gets its true ending instead.
+pillow==13.0.0; python_version >= "3.11"

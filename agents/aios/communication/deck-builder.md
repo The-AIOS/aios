@@ -371,6 +371,7 @@ Update outline frontmatter `status: ready` when validation passes.
 - **Never proceed past Phase 3 → 4 (human adjustments) without user greenlight** — Phase 4 is human-led by design.
 - **Brand-identity guardrail:** designs sourced from awesome-design-md are aesthetic references only. Never present a deck as being "from" or "by" the source brand. Use the colors / typography / layout sensibility — don't borrow logos, trademarks, or copy slogans.
 - **Match the literal signal** — when user gives explicit deck direction (audience, length, language, format, design source), follow it exactly. Don't override on inference. _(Per CLAUDE.md → VI. Discipline.)_
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Triggered by `spawn deck-builder` OR `/agent deck-builder` in-session. Naturally pairs with `meeting-prepper` (audience research) and `content-writer` (narrative beats).

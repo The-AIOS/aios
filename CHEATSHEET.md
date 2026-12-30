@@ -244,7 +244,7 @@ daily, which left `7plan` and `compact` with no home and no signal that a longer
 | Cadence | Command | What it is for |
 |---|---|---|
 | **Weekly** | `/aios:7plan` | The week's strategy — what actually matters over the next seven days, not a list of tasks. |
-| **Weekly** | `/aios:drift` | The avoidance detector: what you keep carrying without doing, and why. |
+| **Weekly** | `/aios:drift` | Asks about the gaps in your notes: what you keep carrying without doing, and why. |
 | **Weekly** | `/aios:weekly-learnings` | Consolidates the week's captures into something you would actually re-read. |
 | **Bi-weekly** | `/aios:graduate` | Promotes daily ideas that survived into permanent notes. |
 | **Bi-weekly** | `/aios:emerge` | Surfaces patterns you have not named yet — the ones implied across notes rather than written down. |

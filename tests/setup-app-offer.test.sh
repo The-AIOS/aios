@@ -19,7 +19,7 @@ PASS=0; FAIL=0
 ok(){ PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 no(){ FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
 BR=$(awk '/\*\*Arrived through a terminal\*\*/{f=1} f&&/What the App does NOT do/{exit} f' SETUP.md)
-printf '%s' "$BR" | head -1 | grep 'before any prerequisite check, make one offer' >/dev/null && ok "the terminal branch opens with the offer" || no "the terminal branch opens with the offer"
+head -1 <<<"$BR" | grep 'before any prerequisite check, make one offer' >/dev/null && ok "the terminal branch opens with the offer" || no "the terminal branch opens with the offer"
 printf '%s' "$BR" | grep 'aios-app/releases/latest' >/dev/null && ok "choosing the App gives the latest release" || no "choosing the App gives the latest release"
 printf '%s' "$BR" | grep 'stop here, before cloning' >/dev/null && ok "choosing the App stops before cloning" || no "choosing the App stops before cloning"
 printf '%s' "$BR" | grep 'It is one offer' >/dev/null && ok "it is asked once" || no "it is asked once"
@@ -31,9 +31,9 @@ printf '%s' "$CA" | grep 'the same one offer, before any prerequisite check' >/d
 [ -n "$CA" ] && ! printf '%s' "$CA" | grep -i 'here in the terminal' >/dev/null && ok "and is never told they are in a terminal" || no "the Claude app branch says terminal"
 printf '%s' "$CA" | grep 'restart the Claude app instead' >/dev/null && ok "restarting the app stands in for a new terminal" || no "the Claude app branch does not say restart the app"
 grep -q 'choose \*\*Add folder\*\*' SETUP.md && ok "the app's Add folder button is given beside /add-dir" || no "no Add folder beside /add-dir"
-awk '/^5\. \*\*Register the AIOS plugin/{f=1;next} f&&/^6\. /{exit} f' SETUP.md | head -1 | grep 'First check that the `claude` command answers' >/dev/null && ok "the plugin step first checks that claude answers" || no "the plugin step does not check for claude"
-# The check itself, taken from SETUP.md and run in a scratch HOME: claude on the PATH, only in ~/.local/bin, nowhere.
 STEP=$(awk '/^5\. \*\*Register the AIOS plugin/{f=1;next} f&&/^6\. /{exit} f' SETUP.md | head -1)
+printf '%s' "$STEP" | grep 'First check that the `claude` command answers' >/dev/null && ok "the plugin step first checks that claude answers" || no "the plugin step does not check for claude"
+# The check itself, taken from SETUP.md and run in a scratch HOME: claude on the PATH, only in ~/.local/bin, nowhere.
 CHECK=$(printf '%s' "$STEP" | sed -n 's/.*silently: `\([^`]*\)`.*/\1/p')
 T=$(mktemp -d "${TMPDIR:-/tmp}/offer.XXXXXX") || { echo "cannot create a temp folder" >&2; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/none" "$T/only/.local/bin" "$T/bin"

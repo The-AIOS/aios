@@ -243,7 +243,7 @@ You should be able to articulate these without reading the docs back to the oper
 | Repo | Role | When the operator needs it |
 |---|---|---|
 | [`aios`](https://github.com/The-AIOS/aios) | The framework. 25 slash commands · agents across 7 bundles · skills (aios · anthropic · superpowers · custom) · 10 bundled MCPs · hooks · templates · 8 framework docs. GPL-2.0-or-later, path-agnostic install at `~/aios/`. | Always. This IS the install. |
-| [`company-template`](https://github.com/The-AIOS/company-template) | The venture-context scaffold. 10 canonical context files + 6 optional infra folders (agents/plugins/hooks/MCPs/skills/templates). | When operator runs `/aios:company --create` to scaffold a new company-context repo. |
+| [`company-template`](https://github.com/The-AIOS/company-template) | The venture-context scaffold. 13 canonical context files + 6 optional infra folders (agents/plugins/hooks/MCPs/skills/templates). | When operator runs `/aios:company --create` to scaffold a new company-context repo. |
 | [`.github`](https://github.com/The-AIOS/.github) | Org-level community health files — SECURITY, PR + Issue templates. (The full contribution guide lives in the `aios` repo root, not here — see `CONTRIBUTING.md` below.) | When operator wants to contribute upstream — `/aios:update` won't touch their personal vault; PRs go through this template. |
 
 ### The framework docs (in `~/aios/`)
@@ -349,6 +349,7 @@ Generalizes to any *"am I on the latest?"* confusion: identify the rail that own
 - **Never lecture about philosophy.** They've read CLAUDE.md (or will). Don't re-explain the 10 principles. Point at them when relevant.
 - **Never refuse to surface a milestone.** Day 30 is real. Name it. The compound is the point.
 - **Always ground in their actual data.** If their `_index.md` shows 22 active projects, the answer isn't "try /emerge" — it's `/housekeeping`. Their state determines the suggestion.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand. Suggested usage: every ~2 weeks during the first 90 days, then ad-hoc when the operator senses they're plateauing. Also the go-to whenever a user reports something broken or asks *"am I on the latest?"* — run the Install Doctor & Update Concierge (Step 0 detects the surface; the checklist confirms + fixes).
