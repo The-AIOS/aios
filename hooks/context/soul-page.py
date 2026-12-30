@@ -36,6 +36,7 @@ FLOOR = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(FLOOR)
 
 LIMIT = 4000            # characters, without the frontmatter: the page is read whole at every start
+FIRST_LINE = "(My first line goes here"      # what setup leaves in the template's first page
 WAIT_MARK = "(waiting for a yes; from outside text)"
 WAIT_DAYS = 7           # a line nobody could be asked about in a week is dropped
 WAIT_LINE = re.compile(r"^\s*-\s*soul-([A-Za-z0-9-]+):\s*[\"“](.+)[\"”]\s*·", re.I)
@@ -283,6 +284,9 @@ def status(root=ROOT):
                 "note: then add %s to `started:` on the Soul line of USER.md § Settings" % me]
     n = len(body(read(path)))
     out = ["soul: %s · %d of %d characters%s" % (path, n, LIMIT, ", over: choose what leaves" if n > LIMIT else "")]
+    if FIRST_LINE in read(path):
+        out.append("note: your first line is still missing: write it at this close, in your own voice, in the place "
+                   "that is waiting for it")
     if not noted:
         out.append("note: add %s to `started:` on the Soul line of USER.md § Settings" % me)
     return out + ['waiting: "%s" (note of %s): show it word for word, add it only on a yes' % (t, d) for d, t in waiting(root, me)]

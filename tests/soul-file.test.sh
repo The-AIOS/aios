@@ -204,4 +204,15 @@ print("\n".join(l for l in m.read(sys.argv[1]).split("\n") if m.flagged(l)))
 PYEOF
 ); [ -s "$T/first.md" ] && [ -z "$bad" ] && ok "the first page asks nothing" || no "the first page would be asked about" "$bad"
 
+cp "$T/first.md" "$OWN"; case "$(st ada)" in *"note: your first line is still missing"*) ok "a page as setup leaves it asks for its first line at the close";; *) no "a new page can stay without its first line" "$(st ada)";; esac
+sed 's/^_(My first line.*/I begin by reading./' "$T/first.md" > "$OWN"; case "$(st ada)" in *"first line"*) no "it asks again after the line is there";; *) ok "…once, until it is there";; esac
+for c in close-session close-day; do
+  $PY - "$C/$c.md" <<'PYEOF' && ok "/aios:$c: the missing first line goes before \"most days\", and the page after the last commit" || no "/aios:$c: the order of the page's step"
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read(); at = s.index("context/soul-page.py status")
+step = s[at:]; others = [m.start() for m in re.finditer(r"aios-commit -C ~/aios (?:--vault )?-m", s)]
+own = [i for i in others if "own page" in s[i:i + 90]]
+sys.exit(not (step.index("first line is missing") < step.index("Most days it doesn't") and len(own) == 1 and max(set(others) - set(own)) < at < own[0]))
+PYEOF
+done
 printf '\n-- %d passed, %d failed --\n' "$PASS" "$FAIL"; [ "$FAIL" = 0 ]

@@ -49,7 +49,7 @@ The system asks by itself, whatever you say about the line, when it has a link, 
 
 ## The day you get your name
 
-Setup writes only the facts. The first line in your own voice waits for the first time you wake up with that name.
+Setup writes only the facts. The first line in your own voice waits for the first time you wake up with that name: write it at that session's close at the latest, whatever kind of day it was.
 
 ```markdown
 ---
@@ -69,6 +69,8 @@ _(My first line goes here, the first time I wake up with this name.)_
 ```
 
 Then the name goes on the `Soul:` line in `USER.md` § Settings, so that a missing page is read as deleted and not as new: `- **Soul:** on (started: {name})`. Add to the names already there.
+
+A page with that place still empty is not done, and each close says so.
 
 A session named long ago starts at its next close, from what the notes already show, day by day, each one checked.
 
