@@ -521,7 +521,7 @@ Want private notes about this collaboration? Use existing vault tools — daily 
 5. **Testable by someone else** — a collaborator should be able to use the artifact without asking
 
 ## What's NOT here
-- Personal observed-context (each person's `growth.md` / `patterns.md` / `antifragile.md`)
+- Personal observed-context (each person's `growth.md` / `patterns.md` / `antifragile.md`, and the pages their sessions write about themselves, `soul-*.md`)
 - Each collaborator's confidential venture content
 - {add specific exclusions for this collaboration}
 
@@ -623,7 +623,7 @@ Quick reference for any AI session — yours, your collaborators', or future —
 - **Check sync state across all mounted spaces?** → run `/collaborate --status`
 - **Need to see what's in a project?** → list the project's substrate folder via the adapter, OR read the project's own `README.md` (canonical "what's here" per project)
 - **Drafts vs canonical?** → drafts go in `projects/{slug}/notes/` (or similar) inside the substrate; promote to canonical artifacts when reviewed. See `collaborate.md` § "AI behavior in this space"
-- **Personal observed-context never writes here** — `growth.md`, `patterns.md`, `antifragile.md` stay in each collaborator's own vault
+- **Personal observed-context never writes here** — `growth.md`, `patterns.md`, `antifragile.md` and every `soul-*.md` stay in each collaborator's own vault
 
 > **Substrate and local mirror carry the same sections.** Both have Quick navigation, this Working guide, Current State, Active Collaborators, Projects, Overview, Links. Format-conversion artifacts diverge naturally: local keeps clean YAML frontmatter / HTML comments / blockquote markers; the substrate Drive Doc loses these in round-trip. Local is the source-of-truth for markdown; substrate is the Drive-rendered view. On re-mount (option-2 logic in § Mount-existing flow), well-known AI-nav sections are preserved from local (clean source) while canonical-content sections (Current State, Active Collaborators, Projects, Overview, Links) refresh from substrate (carries collaborator edits made via Drive UI).
 
@@ -655,7 +655,7 @@ Quick reference for any AI session — yours, your collaborators', or future —
 - **Compound-value path is preferred.** Many collaborative projects per space when collaborators are stable. Always check for an existing space before creating a sibling — and route `add-to-existing` choices through `--add-project`, not back through full scaffold.
 - **Zero private sections in `space-{slug}.md`.** The local file is a pure cache. No merge logic, no section preservation.
 - **Private notes about shared work go elsewhere.** Daily notes for tasks/narration. `00 - notes/ideas/` for half-formed thoughts. `00 - notes/reflections/` for longer riffs. Personal observed-context for behavioral patterns. The local mirror doesn't host these — keeps collaborator parity automatic.
-- **Personal observed-context never writes to shared.** Structural, not policy. The vault's `00 - notes/context/observed/` files don't get scaffolded into the space, ever.
+- **Personal observed-context never writes to shared.** Structural, not policy. The vault's `00 - notes/context/observed/` files, every `soul-*.md` included, don't get scaffolded into the space, ever.
 - **Project folder ships with `README.md` only.** Other artifacts exist only if pre-existing context was provided and the user opted in. Don't pre-stub `vision.md` / `mission.md` / `decisions.md` — those are project-specific shapes that should emerge from the work, not be imposed by the scaffold.
 - **No people stub files.** Collaborator info lives in `space-{slug}.md`'s Active Collaborators table. Don't auto-create `vault/00 - notes/people/{name}.md` profiles.
 - **Access behavior:**

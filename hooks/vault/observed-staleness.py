@@ -145,8 +145,26 @@ def exemption(fm):
     return None
 
 
+SOUL = re.compile(r"^soul-(.+)\.md$", re.I)     # a primary session's page about itself (#393)
+SOUL_OFF = re.compile(r"^\W*soul\W+off\b", re.I | re.M)
+
+
+def soul_is_off(directory):
+    """`Soul: off` in USER.md § Settings: nobody writes those pages, so they have no clock."""
+    root = os.path.normpath(os.path.join(os.path.abspath(directory), "..", "..", "..", ".."))
+    try:
+        with open(os.path.join(root, "USER.md"), encoding="utf-8", errors="replace") as f:
+            return bool(SOUL_OFF.search(f.read()))
+    except OSError:
+        return False
+
+
 def todo(name, age):
     """What a stale file needs, in words that can be said back to Claude."""
+    m = SOUL.match(name)
+    if m:
+        return (f"only {m.group(1)}'s own session: read the month's corrections first, then the page; change what "
+                "they contradict, or mark it `verified:` today")
     if name == "ecosystem.md":
         return "redraw the map from the project notes"
     return "reread it against the notes since then: write what changed, or mark it `verified:` today"
@@ -158,6 +176,7 @@ def measure(directory, today):
     if not names:
         raise ValueError(f"no .md files in {directory}")
 
+    soul_off = soul_is_off(directory)
     for name in names:
         if name in SKIP_NAMES:
             continue
@@ -169,7 +188,7 @@ def measure(directory, today):
             continue
 
         fm = frontmatter(text)
-        shape = exemption(fm)
+        shape = exemption(fm) or ("off" if SOUL.match(name) and soul_off else None)
         if shape:
             rows.append({"file": name, "exempt": shape, "updated": fm.get("updated"),
                          "age_days": None, "threshold": None, "stale": False})
@@ -248,7 +267,11 @@ def main():
             for r in sorted(stale, key=lambda r: -r["age_days"]):
                 print(f"   {r['file']:<28} {r['age_days']:>4}d  (threshold {r['threshold']}d, updated {r['updated']})")
                 print(f"      Claude, at /close-day: {r['do']}")
-                if r["who"] == "operator":
+                soul = SOUL.match(r["file"])
+                if r["who"] == "operator" and soul:
+                    print(f"      for the operator: Say \"reread your page\" to {soul.group(1)}: it hasn't checked what it "
+                          f"wrote about itself in {r['age_days']} days.")
+                elif r["who"] == "operator":
                     name, about = r["file"][:-3], SUBJECT.get(r["file"])
                     what = (f"what I know about {about}: it hasn't" if about else f"my notes in {name}: they haven't")
                     print(f"      for the operator: Say \"refresh {name}\" and I'll reread {what} been checked in "

@@ -83,6 +83,9 @@ def measure(folder):
     if not os.path.isdir(folder):
         return None
     out = {}
+    in_observed = os.path.basename(folder) == "observed"
+    # <root>/vault/00 - notes/context/observed -> <root>, where USER.md lists the names
+    me = FLOOR.own_name(os.path.normpath(os.path.join(folder, "..", "..", "..", ".."))) if in_observed else ""
     for name in sorted(os.listdir(folder)):
         if not name.endswith(".md"):
             continue
@@ -97,6 +100,10 @@ def measure(folder):
         # Price the recency slice as the floor emits it: a rule library's index, or the
         # newest entries by the date they carry (never simply the file's tail).
         entries, is_lib, recent = FLOOR.recent_slice(lines, RECENT_PER_FILE)
+        # A session's page about itself: whole for that session, only its name for the others (#393).
+        soul = FLOOR.soul_role(name, me) if in_observed else None
+        if soul:
+            heads, recent = [], ["\n".join(lines)] if soul == "own" else []
         out[name] = {
             "words": words,
             "headings": len(heads),
