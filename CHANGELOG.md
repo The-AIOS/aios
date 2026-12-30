@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2026-12-30 — Close your year with your AIOS
+
+`hash: `
+
+> **What you can now do.** Say *"close my year"*. Your AIOS asks you one question at a time, helps your memory with what your notes hold, and leaves you one page in your own words.
+
+**A year review that starts with your memory.** The new `close-the-year` skill walks through five steps, the 5Rs: Review, Release, Retain, Repeat, Renew. You answer first; only then does it show dated facts from your notes for that month, if you want them. It never tells you what your year was, leaves out what others told you in confidence, and turns nothing into a task without your yes. It takes about 50 minutes, and you can stop and go on another day. Say *"do it with me"* and your AI does its own year alongside: neither of you looks before both have answered.
+
+**Action required:** none. Start a new Claude session, so the skill loads.
+
 ## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
 `hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · [#672](https://github.com/The-AIOS/aios/issues/672) · AIOS App 0.22.0 · AIOS Glass 0.7.1
