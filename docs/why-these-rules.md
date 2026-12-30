@@ -82,6 +82,8 @@ The sections carry the same names as in `CLAUDE.md`. A section that isn't here h
 
 **Why restated files have no clock.** A specification that hasn't changed is the system working. On a clock, it raises an alarm every month exactly when things are stable, and people learn to ignore alarms. It is declared and never inferred, because a guess that silences a warning is one nobody can audit.
 
+**Why a session's own page asks about the line and not about the session.** Nearly every primary session reads mail, chats or web pages. A question for each of those would come almost every time, and people stop reading a question they always get. The page is the session's own, so its own days need no permission. What someone else wrote does, because the page is read at every start and one planted sentence would come back every day.
+
 **Why a map is redrawn.** `ecosystem.md` holds relationships. Adding one fact at a time never revises the ones already there, and a map that is slowly going wrong looks fine until someone relies on it. That is also why its threshold is shorter.
 
 ## Vault Map

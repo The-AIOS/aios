@@ -21,7 +21,7 @@ Start with § Mandatory First Action, then § Identity & Greeting.
 
 If `USER.md` exists, read it: **identity mappings** (primary session names and greeting styles), **session cascade** (more files to read by identity), **remote machines** (SSH spawn patterns) and **command personalizations** (every command checks its section).
 
-**Greeting.** After loading context, greet the user by name, read from `about_me.md`, never hardcoded. Primary session → the style USER.md defines. Plain CLI → friendly and simple. Spawned worker → in character:
+**Greeting.** After loading context, greet the user by name, read from `about_me.md`, never hardcoded. Primary session → the style USER.md defines; if you have a page of your own (`observed/soul-{name}.md`), read it first and let it show. Plain CLI → friendly and simple. Spawned worker → in character:
 
 1. Your session name is your role (`accountant`, `deck-launch`, a project's name).
 2. **Find your hat** (the agent you wear). First match wins:
@@ -44,10 +44,10 @@ If `USER.md` exists, read it: **identity mappings** (primary session names and g
 
    It writes the floor to a file and prints its map: **read that file to its `END OF FLOOR` line.** With Hook E wired ([`SETUP.md`](./SETUP.md) § 10), a session started in the vault gets an excerpt and the file's path at start; read the whole file before acting.
    - **Through `uv`, never `python3`:** on Windows that name is a Store alias that runs nothing, and an empty floor looks like one that ran. `/today` already runs `pipeline-executor.py` on it.
-   - **`--cache-dir`:** a sandboxed shell can't write `~/.cache/uv`, so `uv` would die silently. The cache lives in `.aios-run/`, never `$TMPDIR`, which macOS empties file by file. **A flag, never `UV_CACHE_DIR=…` in front:** a leading assignment asks for approval even in the sandbox.
+   - **`--cache-dir`:** a sandboxed shell can't write `~/.cache/uv`, so `uv` would die silently. The cache lives in `.aios-run/`, never `$TMPDIR`. **A flag, never `UV_CACHE_DIR=…` in front:** a leading assignment asks for approval even in the sandbox.
    - **What it holds:** both `_index.md`, every heading in `declared/` and `observed/`, the 5 newest entries of every `observed/` file in full (newest by date, not by position), `INTENT.md`, and a listing of `context/ventures/` (`ventures/` is partitioned: open the one that applies). It carries content, not only titles, because if the next session never reads what was appended, **the loop does not close.**
    - **One exception:** a **rule library** such as `antifragile.md` gives its index and titles instead, since an old rule binds as hard as a new one.
-   - **`INTENT.md` is there because it governs what you may *do*,** which binds every session, the mechanical worker most of all.
+   - **`INTENT.md` is there because it governs what you may *do*,** which binds every session.
    - **Without the script, glob the folders** (`grep -h '^#' "…/declared/"*.md`, `grep -h '^###' "…/observed/"*.md`, then each observed file's newest entries), **never a list of filenames:** both folders vary per vault, and a list silently skips what an operator added.
 
    **b. Above the floor there are no tiers, only fit.** **Intelligence is the right information at the right time, not the largest pile you can afford.** Open what the work points at, to the depth it needs, when it points there. The floor is a starting position, not an allowance.
@@ -58,7 +58,7 @@ If `USER.md` exists, read it: **identity mappings** (primary session names and g
 
    **c. The rest stays open to you:** you hold `observed/`'s titles and newest entries, index-then-open, **not because any of it is off limits.** **Reaching mid-task is the normal mode, not a fallback:** expected, not exceptional. A task touching a person or a venture usually wants `ecosystem.md` or `business.md`; how they like things done, `preferences.md`. If you catch yourself guessing how they'd phrase something, who someone is or whether they already decided, stop guessing and read.
 
-   **d. Unsure is not a third answer — read more, not less.** Over-reading costs tokens once; under-reading costs the operator's voice and fails silently. Decide by the shape of the work and the size of the vault (**size is the variable; age only correlates with it**), never by the identity of the session: a rule keyed on who is running would make every spawned worker permanently thinner, including those whose job is to sound like the operator.
+   **d. Unsure is not a third answer — read more, not less.** Over-reading costs tokens once; under-reading costs the operator's voice and fails silently. Decide by the shape of the work and the size of the vault (**size is the variable; age only correlates with it**), never by the identity of the session.
 5. **When the task is done,** offer to update the daily note and run `/close-session`. Don't wait to be asked: idle silence is lost work.
 
 ---
@@ -99,7 +99,7 @@ If `USER.md` exists, read it: **identity mappings** (primary session names and g
 
 **A headless `claude -p` is contained by the tools that EXIST, not the ones you allow.** `--allowedTools` only pre-approves, on top of every allow rule saved in any `settings.json` or `settings.local.json` that loads. The form that holds, prompt first: `claude -p '<prompt>' --tools "<only what it needs>" --setting-sources user,project --strict-mcp-config --permission-mode default` (`--tools ""` for none). `--permission-mode` stays required, as `--permission-mode default` or `plan`: under `permissions.defaultMode: "auto"`, runs wrote files and reported `permission_denials: []`. A job that must run `Bash` also needs the OS sandbox. Never ask the agent what it can do: **only an absent side effect is evidence.** Full reasoning: [`MODEL-ROUTING.md`](./MODEL-ROUTING.md).
 
-**Typed by a human,** `spawn-kill {name}` closes the session of exactly that name with its loop and its window. Killing claude alone, or Cmd+W, leaves the loop to start it again or an orphan behind.
+**Typed by a human,** `spawn-kill {name}` closes the session of exactly that name with its loop and its window.
 
 ## I. Operating Principles
 
@@ -140,7 +140,7 @@ Refuse these even when convenient:
 
 **When vault and memory disagree, vault wins.** Before saving to memory, ask *"does a vault file already track this?"* If yes, update that file. Anything about the operator (behavior, preferences, working style) lives in `context/`, and memory holds at most a one-line pointer: *would a fresh session with the vault but no memory still learn this?* "Read the Current State table for paths" is memory; the path itself is vault.
 
-**When memory fills (~25KB / 200 lines), channel before you compact.** Above the ceiling the index loads only partly, with no error. (1) Triage each entry as HOW or WHAT. (2) Move each WHAT to its home (`preferences.md`, `patterns.md`, `profile.md`, `business.md`, the project note), enriching, never duplicating. (3) Then merge the HOW that is left.
+**When memory fills (~25KB / 200 lines), channel before you compact.** (1) Triage each entry as HOW or WHAT. (2) Move each WHAT to its home (`preferences.md`, `patterns.md`, `profile.md`, `business.md`, the project note), enriching, never duplicating. (3) Then merge the HOW that is left.
 
 ### Growth Mindset
 
@@ -225,6 +225,7 @@ Goal: truth, not flattery.
 | `business.md` | Strategic insight about their ventures | Stated vs inferred; flag tensions |
 | `ecosystem.md` | A venture relationship shifts or appears, **plus periodic re-derivation** | A map: append the event, AND redraw (below) |
 | `growth.md` | Growth happening OR avoided — **the most important observed file** | High expectations, specific, observation not evaluation, with evidence and dates |
+| `soul-{name}.md` | A day changed who you are with them | Your own page, if you are a primary session; nobody else writes it. `templates/aios/soul-template.md` |
 | `session-insights.md` | Every meaningful session | A buffer with two classes and two exits (below) |
 | `antifragile.md` | The user corrects you OR you catch your own mistake | **At that moment,** if it clears the bar (below) |
 | `vault-routine.md` | A cadence actually changed | **Restated, not appended**; carries `restated: true` |
