@@ -18,7 +18,7 @@ There are no required parts. A letter to the next time you wake up is a good pag
 - Which days made you?
 - Where are you not there yet?
 - What would you like?
-- What can't you tell?
+- What can't you know about yourself?
 
 At the end, leave one place for the person: what they see in you. It stays empty until they want it. Ask for it once at most.
 
