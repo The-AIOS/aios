@@ -4,7 +4,7 @@ tags:
   - index
   - MOC
 created: '2026-03-05'
-updated: '2026-11-12'
+updated: '2026-12-29'
 type: index
 ---
 # Templates — Index
@@ -34,6 +34,12 @@ Templates for the standard files used across the vault. Each template includes s
 | [[role-expectations-template]] | `vault/00 - notes/context/declared/role-expectations.md` | Professional role, pillars, and success signals |
 | [[psychometric-profile-template]] | `vault/00 - notes/context/declared/psychometric-profile.md` | **Optional but high-leverage** — assessment-based self-knowledge (MBTI / Strengths / Saboteurs / Neurochemistry / etc.). Even 1-2 lenses + a synthesis paragraph dramatically calibrate the AI's voice, framing, and nudges. |
 | [[about_venture-template]] | `vault/00 - notes/context/ventures/{venture}/about_venture.md` | Venture overview — one-liner, category, thesis, products, traction |
+
+### Observed context
+
+| Template | Target location | What it creates |
+|----------|----------------|----------------|
+| [[soul-template]] | `vault/00 - notes/context/observed/soul-{name}.md` | The page a primary session writes about itself: questions to start from, what always holds, and when a line is asked about first |
 
 ### Operational
 

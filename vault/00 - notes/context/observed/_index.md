@@ -22,6 +22,7 @@ type: claude-context
 | [[business]]         | Each venture — what's active, what's moving, strategic positioning       |
 | [[ecosystem]]        | How they connect — the flywheel, role tensions, leverage points          |
 | [[growth]]           | Where you grow — honest observations, strengths, open questions          |
+| `soul-{name}`        | Who your primary session is becoming with you — its own page, in its words |
 | [[session-insights]] | Running log — raw observations distilled into the files above            |
 
 ---

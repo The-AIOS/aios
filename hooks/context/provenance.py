@@ -31,7 +31,8 @@ anything; it adds one short line of context the model reads beside the text.
     --read    PostToolUse (Read)   reading a note with that stamp labels it again, naming its sources
     --gate    PreToolUse (Write|Edit|MultiEdit)    a write into context/observed/ by such a session asks
                             the operator first, unless INTENT.md's "Observed context writes" is autonomous;
-                            a write to INTENT.md itself, which holds that switch, always asks
+                            a write to INTENT.md itself, which holds that switch, always asks. A session's own
+                            page, observed/soul-{name}.md, has its own question (soul_gate)
 
 LIMITS, stated plainly. Only Write, Edit and MultiEdit are stamped and gated. A shell command that
 writes into the vault (a redirection, `cp`, `sed -i`) is neither, and neither is a session that
@@ -215,9 +216,32 @@ def stamped_text(text, add):
     return nl.join(["---", "provenance: external", src_line, "---"]) + nl + text
 
 
+def soul_page():
+    """hooks/context/soul-page.py, loaded only when a write goes to a session's own page (#393)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("aios_soul_page", os.path.join(HERE, "soul-page.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def is_soul(path):
+    return os.path.basename(path).lower().startswith("soul-") and path.lower().endswith(".md")
+
+
 def stamp(data):
     sources = session_sources(data.get("session_id"))
     path = target_of(data)
+    if is_soul(path):
+        # A line that waited for its yes was taken from outside text by an earlier session: the page says so,
+        # also when this session has read nothing outside.
+        try:
+            soul = soul_page()
+            name = soul.owner(path, ROOT)
+            if name and soul.was_waiting(ROOT, name, soul.read(path).split("\n")):
+                sources = sources + ["a line someone else wrote, added on a yes"]
+        except Exception:
+            pass                       # the ordinary label below still goes on
     if not sources or not path.lower().endswith(".md") or not inside(path, os.path.join(ROOT, "vault")):
         return
     real = os.path.realpath(path)
@@ -253,22 +277,96 @@ def label_read(data):
              % (", ".join(sources) or "outside content"))
 
 
+# A cell in italics is an example, as in USER.md (hooks/claude-identity/install-wrappers.sh reads it the same
+# way): *x*, _x_, or bold italics. Bold alone is emphasis on a real setting.
+ITALIC = re.compile(r"^(\*(?:\*\*)?|_(?:__)?)(?![*_\s]).*[^*_\s]\1$")
+
+
 def observed_level():
-    """INTENT.md's level for "Observed context writes", lowercased; "" when there is no such row."""
+    """INTENT.md's level for "Observed context writes", lowercased; "" when there is no such row.
+    A row in italics is an example and is passed over."""
     try:
         with open(os.path.join(ROOT, "INTENT.md"), encoding="utf-8") as f:
             for ln in f:
-                cells = [c.strip().strip("*_ ").lower() for c in ln.strip().strip("|").split("|")]
+                raw = [c.strip() for c in ln.strip().strip("|").split("|")]
+                cells = [c.strip("*_ ").lower() for c in raw]
                 if len(cells) >= 2 and cells[0] == "observed context writes":
+                    if ITALIC.match(raw[0]) or ITALIC.match(raw[1]):
+                        continue
                     return cells[1]
     except OSError:
         pass
     return ""
 
 
+def ask(reason):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}}))
+
+
+def soul_gate(data, path, sources):
+    """The question for observed/soul-{name}.md (#393). True when it is settled here, asked or not.
+
+    What counts is where the LINE comes from, not what the session has read. A session's own days go in without
+    asking, whatever INTENT.md says about the folder. A line reworded from outside text is the session's to ask
+    about; these a program can see, and they are always asked: a new line with a link, an address or a command,
+    a line that was waiting for a yes, a line copied from outside text, a page that isn't the session's own, a page
+    the person deleted, and taking the page's `provenance: external` off. When it can't look, a session that has
+    read outside text is asked. One question names every reason, so a yes never lets in a line it didn't show."""
+    name, why, shown = os.path.basename(path)[5:-3], [], set()
+
+    def line(l, reason):
+        shown.add(l)
+        why.append("\u00ab%s\u00bb %s." % (l.strip()[:300], reason))
+    try:
+        soul = soul_page()
+        if soul.owner(path, ROOT) is None:
+            return False
+        before = soul.read(path)
+        after, lines = soul.change(data, path)
+        if data.get("session_id"):
+            os.environ["CLAUDE_CODE_SESSION_ID"] = str(data["session_id"])
+        on, started = soul.FLOOR.soul_setting(soul.read(os.path.join(ROOT, "USER.md")).split("\n"))
+        own = soul.FLOOR.own_name(ROOT).casefold() == name.casefold()
+        if not on:
+            why.append("USER.md says `Soul: off`.")
+        # A page nobody has started is written by setup, which has no name yet.
+        elif not own and (sources or before or not soul.listed(ROOT, name)):
+            why.append("It isn't this session's own page, and only that session writes it.")
+        if not before and name.casefold() in [s.casefold() for s in started]:
+            why.append("That page was started before and it is gone: a deleted page comes back only if you asked for it.")
+        if stamp_of(before)[0] and not stamp_of(after)[0]:
+            why.append("It takes `provenance: external` off the page. That label says who wrote there had read text "
+                       "from outside, and only you take it off.")
+        for l in lines:
+            what = soul.flagged(l, ROOT)
+            if what:
+                line(l, "has %s, and the page holds none" % what)
+        for l in soul.was_waiting(ROOT, name, lines):
+            line(l, "comes from text someone else wrote, and was waiting for your yes")
+        try:
+            import bus_log
+            for l in soul.copied(data.get("transcript_path"), lines, source_of, lambda t: stamp_of(t)[0],
+                                 bus_log.is_bus_prompt):
+                line(l, "shares %d words in a row with text someone else wrote" % soul.COPIED_WORDS)
+        except Exception:
+            for l in lines if sources else []:
+                if l not in shown:
+                    line(l, "could not be checked, and this session has read outside content (%s)" % ", ".join(sources))
+    except Exception:
+        why.append("It could not be checked, so read what it adds.")
+    if why:
+        more = "" if len(why) <= 12 else " And %d more: read the whole change." % (len(why) - 12)
+        ask("This write goes to %s's page about itself, which is read at every start. %s%s Allow it only if you want "
+            "all of it there." % (name, " ".join(why[:12]), more))
+    return True
+
+
 def gate(data):
     sources = session_sources(data.get("session_id"))
     path = target_of(data)
+    if path and is_soul(path) and soul_gate(data, path, sources):
+        return
     if not sources or not path:
         return
     # INTENT.md holds this gate's own off switch ("Observed context writes"), and setting it to

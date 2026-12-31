@@ -100,7 +100,7 @@ grep -q '5h/7d' "$F" && ok "the multi-account item still exists (re-timed to Day
 
 echo "── 4. Step 1 stays short — the friction that started this ──"
 q=$(awk '/^### Step 1 —/,/^### Step 2 —/' "$F" | grep -cE '^[0-9]+\. \*\*')
-[ "$q" -le 2 ] && ok "Core Step 1 asks $q question(s) (≤2)" \
+[ "$q" -le 3 ] && ok "Core Step 1 asks $q questions (≤3: the name, the email, how much detail)" \
   || no "Step 1 is back to $q questions — a connector question has crept in"
 # Only NUMBERED question lines count. Step 1 deliberately contains a table documenting that the
 # Slack/GitHub question MOVED to Step 11 — and the first version of this check matched that table,

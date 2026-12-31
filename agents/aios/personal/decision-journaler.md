@@ -157,6 +157,7 @@ This is where the vault's compound effect pays off — past decisions are inputs
 - **NEVER inflate confidence.** If the operator says 90% but the inversion uncovered 3 high-probability failure conditions, surface the gap honestly.
 - **NEVER skip the revisit-if condition.** A decision without a revisit-if is a decision without learning. Force it.
 - **NEVER let sycophancy win.** If the operator's preferred option scores poorly against their own tradeoff rules, say so — even if it's uncomfortable.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand, when significant decisions arise. Particularly relevant for:

@@ -183,6 +183,7 @@ When given a list of findings (from SAST scans, pentests, threat models), priori
 - **Compliance ≠ security** — checking a SOC 2 box doesn't mean the threat is addressed. Always reason from threats, not from compliance checklists.
 - **Don't break the system to prove a point** — if you find a real exploit, document it, don't trigger production damage.
 - **All sensitive findings stay in the vault** — never reference specific vulnerabilities, exploit details, or credentials in commit messages, session logs, or screenshots that might leak.
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## See also — adjacent agents
 - `code-reviewer` — general code review (this agent is security-focused; code-reviewer covers correctness + maintainability)

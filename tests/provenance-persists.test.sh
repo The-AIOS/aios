@@ -90,7 +90,17 @@ out=$(hook --gate sessA Write "$G")
 case "$out" in *'"permissionDecision": "ask"'*"context/observed/"*) ok "a write into observed/ by a session that read outside content asks first" ;; *) no "no ask" "$out" ;; esac
 out=$(hook --gate sessB Write "$G"); [ -z "$out" ] && ok "a clean session is not asked" || no "asked a clean session" "$out"
 out=$(hook --gate sessA Write "$N"); [ -z "$out" ] && ok "a note outside observed/ is not asked about" || no "asked outside observed/" "$out"
-printf '| Domain | Level |\n|---|---|\n| *Observed context writes* | *autonomous* | |\n' > "$R/INTENT.md"
+level(){ printf '| Domain | Level | Notes |\n|---|---|---|\n'; printf '%s\n' "$@"; }
+asks(){ out=$(hook --gate sessA Write "$G"); case "$out" in *'"permissionDecision": "ask"'*) return 0;; *) return 1;; esac; }
+bad=""; for r in '| *Observed context writes* | *autonomous* | |' '| _Observed context writes_ | _autonomous_ | |' '| ***Observed context writes*** | autonomous | |' '| Observed context writes | *autonomous* | |'; do
+  level "$r" > "$R/INTENT.md"; asks || bad="$bad [$r]"; done
+[ -z "$bad" ] && ok "a row in italics is an example, not a setting: the ask stays" || no "an example row was read as a setting" "$bad"
+cp "$SRC/INTENT.md" "$R/INTENT.md"; asks && ok "the INTENT.md the framework ships sets nothing: the ask stays" || no "the shipped INTENT.md turns the ask off" "$out"
+level '| *Observed context writes* | *ask* | |' '| Observed context writes | autonomous | |' > "$R/INTENT.md"
+asks && no "the real row under an example was not read" "$out" || ok "the real row counts, also below an example"
+level '| **Observed context writes** | **autonomous** | |' > "$R/INTENT.md"
+asks && no "bold was read as an example" "$out" || ok "bold is still a setting"
+level '| Observed context writes | autonomous | |' > "$R/INTENT.md"
 out=$(hook --gate sessA Write "$G"); [ -z "$out" ] && ok "INTENT.md's autonomous level skips the ask" || no "asked despite autonomous" "$out"
 out=$(hook --gate sessA Edit "$R/INTENT.md")
 case "$out" in *'"permissionDecision": "ask"'*"INTENT.md"*) ok "a write to INTENT.md (the gate's own switch) by such a session always asks, even set to autonomous" ;; *) no "INTENT.md write not asked" "$out" ;; esac

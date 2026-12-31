@@ -8,7 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sent = {}
+answer = {}
 PNG = b"\x89PNG\r\n\x1a\n"
+
+answer["data"] = PNG + b"fake"
 
 class FakePart:
     def __init__(self, data, mime_type): self.data, self.mime_type = data, mime_type
@@ -19,7 +22,7 @@ class FakeModels:
     def generate_content(self, model, contents, config):
         sent["contents"] = contents
         sent["model"] = model
-        img = types.SimpleNamespace(inline_data=types.SimpleNamespace(data=PNG + b"fake"))
+        img = types.SimpleNamespace(inline_data=types.SimpleNamespace(data=answer["data"]))
         return types.SimpleNamespace(candidates=[types.SimpleNamespace(content=types.SimpleNamespace(parts=[img]))])
 
 genai = types.ModuleType("google.genai")
@@ -72,7 +75,7 @@ with tempfile.TemporaryDirectory() as d:
 
     # model: default when unset, per-call argument wins, reported in the result
     r = server.generate_image("x", output_path=str(out))
-    check(sent["model"] == "gemini-2.5-flash-image" and r["model"] == sent["model"], "without NANO_BANANA_MODEL the default model is sent")
+    check(sent["model"] == "gemini-3.1-flash-lite-image" and r["model"] == sent["model"], "without NANO_BANANA_MODEL the default model is sent")
     r = server.generate_image("x", output_path=str(out), model="gemini-test-image")
     check(sent["model"] == "gemini-test-image" and r["model"] == "gemini-test-image", "a per-call model is sent and reported")
 
@@ -115,5 +118,29 @@ with tempfile.TemporaryDirectory() as d:
         except ValueError:
             check(not sent, f"refuses to save over {why}, before the call")
     check((Path(d) / "notes.txt").read_text() == "hello" and (Path(d) / "named.png").read_text() == "hello", "and those files are as they were")
+
+    # the default model answers in JPEG: a .png name gets a PNG, or, with no Pillow yet, an honest name
+    jpeg = answer["data"] = b"\xff\xd8\xff\xe0 a jpeg"
+    pil = types.ModuleType("PIL")
+    class Image:
+        def convert(self, mode): return self
+        def save(self, buf, kind, **k): buf.write({"PNG": PNG, "JPEG": b"\xff\xd8\xff", "WEBP": b"RIFF0000WEBP"}[kind] + b"made")
+    pil.Image = types.SimpleNamespace(open=lambda f: Image())
+    sys.modules["PIL"] = pil
+    r = server.generate_image("x", output_path=str(Path(d) / "hero2.png"))
+    check(r["path"].endswith("hero2.png") and Path(r["path"]).read_bytes() == PNG + b"made", "a JPEG answer saved as .png becomes a PNG")
+    r = server.generate_image("x", output_path=str(Path(d) / "hero3.jpg"))
+    check(Path(r["path"]).read_bytes() == jpeg, "saved as .jpg it is kept as it came")
+    def unreadable(f): raise OSError("cannot identify image file")
+    pil.Image = types.SimpleNamespace(open=unreadable)
+    r = server.generate_image("x", output_path=str(Path(d) / "hero6.png"))
+    check(r["path"].endswith("hero6.jpg") and Path(r["path"]).read_bytes() == jpeg, "a picture Pillow can't read is kept as it came: it was paid for")
+    sys.modules["PIL"] = None                          # an install from before Pillow was listed
+    r = server.generate_image("x", output_path=str(Path(d) / "hero4.png"))
+    check(r["path"].endswith("hero4.jpg") and Path(r["path"]).read_bytes() == jpeg and not (Path(d) / "hero4.png").exists(),
+          "without Pillow the file gets its true ending, and the path says so")
+    (Path(d) / "hero5.jpg").write_text("notes")
+    r = server.generate_image("x", output_path=str(Path(d) / "hero5.png"))
+    check((Path(d) / "hero5.jpg").read_text() == "notes" and Path(r["path"]).read_bytes() == jpeg, "a name already taken is left alone, and the picture is still saved")
 
 sys.exit(1 if fails else 0)

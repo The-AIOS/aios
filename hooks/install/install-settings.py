@@ -31,6 +31,8 @@ USAGE
                                    and R is left to the global file, because retention is machine-wide.
                                    Without --scope, USER.md's "Where AIOS runs" setting decides.
   --avatar on|off                  only V: add its four hooks, or take them out, and touch nothing else
+  --view focus|default             only the view sessions start in (#373): focus hides the steps between a
+                                   question and its answer. A view already set is left alone.
 
 Merge rules: a hook already present (matched by its script, however it is spelled) is left alone;
 an existing statusLine is kept (the summary says so, because hook B feeds the usage cache), except the
@@ -534,6 +536,39 @@ def avatar_only(turn_on, apply, platform, paths):
     return 0
 
 
+def view_only(view, apply, path):
+    """The transcript view sessions start in, and nothing else: `focus` hides the work between a question and
+    its answer, for someone who chose plain words at setup (#373). `default` takes back only what this wrote.
+    A view the person set themselves is theirs, and stays."""
+    real = os.path.realpath(path)
+    settings, problem = load(real)
+    if problem or not isinstance(settings, dict):
+        print("%s: %s. Nothing was changed." % (path, problem or "is not a settings object"))
+        return 1
+    now = settings.get("viewMode")
+    if view == "focus" and now is not None or view == "default" and now != "focus":
+        print("The view is already %s. Nothing to change." % (json.dumps(now) if now is not None else "Claude Code's own"))
+        return 0
+    print("Claude Code settings: %s\n  %s viewMode: focus" % (path, "+ add   " if view == "focus" else "- remove"))
+    if not apply:
+        print("Nothing written yet. To make this change: %s --view %s --apply" % (os.path.basename(sys.argv[0]), view))
+        return 0
+    if view == "focus":
+        settings["viewMode"] = "focus"
+    else:
+        del settings["viewMode"]
+    try:
+        backup = write_json(real, settings)
+    except OSError as e:
+        print("%s could not be written (%s). Nothing in it was changed." % (path, e.strerror or e))
+        return 1
+    if load(real)[0] != settings:
+        print("Written, but the read-back was different. Your previous file is at: %s" % (backup or "(none)"))
+        return 2
+    print("Done. New sessions start this way." + ((" Your previous file is saved as %s." % backup) if backup else ""))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="install-settings.py")
     ap.add_argument("--apply", action="store_true")
@@ -541,6 +576,7 @@ def main():
     ap.add_argument("--settings")
     ap.add_argument("--scope", choices=["global", "project"])
     ap.add_argument("--avatar", choices=["on", "off"])
+    ap.add_argument("--view", choices=["focus", "default"])
     a = ap.parse_args()
     platform = a.platform or ("windows" if sys.platform == "win32" else "posix")
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
@@ -550,6 +586,8 @@ def main():
     # Absolute before anything else (a relative --settings used to fail after the backup existed),
     # and the link resolved: writing over a symlink would replace it with a plain file.
     path = os.path.abspath(os.path.expanduser(a.settings or default))
+    if a.view:
+        return view_only(a.view, a.apply, path)
     if a.avatar:
         others = [] if a.settings else [global_path, os.path.join(ROOT, ".claude", "settings.json")]
         return avatar_only(a.avatar == "on", a.apply, platform, [path] + [p for p in others if p != path])

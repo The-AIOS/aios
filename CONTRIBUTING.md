@@ -222,7 +222,7 @@ The mechanical "how" for a technical contribution. Each layer has a personal hom
 1. Copy `templates/agent-template.md`.
 2. **Personal** → `agents/custom/<name>.md` (overrides a bundled agent of the same name; the spawn wrapper warns on collisions).
 3. **Company** → `agents/<company>/<bundle>/<name>.md`, shipped via `/aios:company`.
-4. **Canonical (PR)** → the right bundle under `agents/aios/{sales,strategy,finance-legal,engineering,communication,personal}/`. Update `agents/_index.md`.
+4. **Canonical (PR)** → the right bundle under `agents/aios/{sales,strategy,finance-legal,engineering,communication,personal,commerce}/`. Update `agents/_index.md`.
 5. Frontmatter must include `name`, `description` (with semantic trigger phrases), `keywords`, `tools`, `tags`, `created`/`updated`, `status`.
 
 ### A skill

@@ -79,5 +79,5 @@ After generating the report, write it to `00 - notes/logs/command-logs/trace-{to
 ## Rules
 - Only meaningful mentions, not every passing reference
 - Inflection points are the most valuable output
-- If thinking hasn't evolved, say so — stasis is worth naming
+- If the notes you read show no change, say so and name them — stasis is worth naming, and *no change in these notes* is all they can show
 - Use [[wiki-links]] for all project names, context files, and ventures mentioned.

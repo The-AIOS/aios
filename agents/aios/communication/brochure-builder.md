@@ -38,6 +38,8 @@ Fill every field from what the operator supplied or from the vault. **Never inve
 
 When a field has no source: **leave it out and say so in your report.** Do not write a plausible placeholder into a document destined for a client. If the layout needs the slot filled to hold together, say that too and let the operator supply it — an honest gap in your report is cheap, a confident invention in their PDF is not.
 
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
+
 ## Build
 
 **1. Structure before style.** Decide the page count and what each page must do — a one-pager that wants to be three pages reads as cramped, and three pages of one page's content reads as padding. Write the copy first, in the operator's register.

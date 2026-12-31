@@ -14,7 +14,7 @@ This is the **canonical list** referenced by `CLAUDE.md` → MCP Policy. When yo
 | Stitch | `stitch-mcp/` | AI-native design → code pipeline (Stitch 2.0) | `STITCH_API_KEY` — the MCP key from Stitch Settings → API Key (the proxy ignores the `gcloud` login) |
 | NotebookLM | `notebooklm-mcp/` | Google NotebookLM — notebooks, audio/podcasts, quizzes | `notebooklm login` |
 | Playwright¹ | `playwright-mcp/` | Browser automation — auto-publish, testing, screenshots | Browser storage state (Chrome cookie import) |
-| Nano Banana | `nano-banana-mcp/` | Gemini 2.5 Flash Image generation (cover images, visuals) | `GEMINI_API_KEY` |
+| Nano Banana | `nano-banana-mcp/` | Gemini image generation (cover images, visuals) | `GEMINI_API_KEY` |
 | PDF Generator | `pdf-generator-mcp/` | pandoc (md → HTML) + Chrome (HTML → PDF) | None (local binaries) |
 | Spotify DJ | `spotify-dj-mcp/` | Playback control (play, pause, next, volume, search) | Spotify Dev app + OAuth |
 

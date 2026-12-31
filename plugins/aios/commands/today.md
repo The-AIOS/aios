@@ -63,6 +63,7 @@ Fire these calls in **one message**:
 - `Bash(cal=~/aios/vault/01\ -\ calendar; t=$(date +%Y-%m-%d); if [ ! -d "$cal" ]; then echo "close-day-precondition: no-calendar-folder ($cal)"; elif ! lst=$(find "$cal" -maxdepth 2 -type f); then echo "close-day-precondition: calendar-unreadable ($cal)"; else prev=$(printf '%s\n' "$lst" | grep -E '/[0-9]{4}-[0-9]{2}-[0-9]{2}\.md$' | awk -F/ -v t="$t" '{d=substr($NF,1,10)} d<t{print d" "$0}' | sort -r | head -1 | cut -d' ' -f2-); if [ -z "$prev" ]; then echo "close-day-precondition: no-prior-note"; elif grep -q "^## Close of Day" "$prev" 2>/dev/null; then echo "close-day-precondition: closed ($(basename "$prev" .md))"; else echo "close-day-precondition: MISSING ($(basename "$prev" .md)) — must run /close-day first"; fi; fi)` — **close-day precondition check.** Detects whether the most recent daily note BEFORE today has the `## Close of Day` heading. Returns one of: `closed (date)` (previous note closed — proceed normally), `MISSING (date)` (skipped close-day — guard fires per § Close-of-day precondition rendering below, BEFORE Message 1b runs), `no-prior-note` (first run / fresh vault — proceed normally), `no-calendar-folder` (the vault path is wrong — say so in one line; it is not a first run), `calendar-unreadable` (`find` could not walk some folder — a permission problem; say so and do NOT proceed as if there were no prior note, because the unclosed note may be exactly the one it could not read). "Before today" is a date comparison, not "anything but today": a note dated in the future (a pre-created plan) can never be taken for yesterday's.
 - `Bash([ -f ~/aios/vault/.pending-quota-autopilot-capture ] && echo "pending-setup: quota-autopilot-capture" || echo "pending-setup: none")` — **deferred-setup check.** **The Day-7 check-in leaves this marker** when the operator opts into multi-account autopilot but the capture dance (login/logout/Keychain) is deferred, because running it inside a live session would break that session. *(It used to say "SETUP §11 leaves this marker" — that step asked the multi-account question during setup and no longer exists: the question was unanswerable on day one and moved to Day 7, conditional on the caps having actually bitten. This reader outlived its writer for one commit; the writer is now the Day-7 flow.)* If marker present → surface as the FIRST task in today's Rhythm (see § Pending-setup rendering below). Operator can complete it today or carry forward; the daily plan tolerates either choice.
 - `Bash(bash ~/aios/hooks/pipeline/vault-backup.sh)` — **vault backup check.** Setup lets an operator finish without GitHub (a failed or absent login must never block the install) and leaves the vault with no remote; and a vault whose pushes stopped landing is just as unprotected. A lost or wiped laptop then loses the vault and every learned note, the likeliest real-world loss. The script reads git itself rather than a marker, so it cannot go stale and clears the day the gap closes. It resolves the remote the way `git push` does (an explicit push remote, else a lone remote whatever its name, else `origin`), checks every push URL of it, and fails quiet on anything it cannot tell (no `git`, offline, no `gh` for the visibility check). One line: `backup: ok` or `backup: opted-out` (`USER.md` → `## Settings` → `**Vault backup:** none`, an operator who backs up another way; it silences only the no-backup and stale reminders, never a push that would publish the notes) → say nothing. `none`, `framework-origin`, `public` or `stale` → render per § Backup warning rendering below. It never creates a remote and never pushes (#359).
+- `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/first-week-tip.py)` — **the first week's tip** (#404). Prints `tip: {id}` and one tip, or `tip: none (…)`. Handled per § The first week's tip.
 - `Bash(m=~/aios/vault/.pending-day7-checkin; if [ -f "$m" ]; then d=$(grep ^due= "$m" | cut -d= -f2); t=$(date +%F); if [ -n "$d" ] && [ "$(echo "$t" | tr -d -)" -ge "$(echo "$d" | tr -d -)" ]; then echo "pending-setup: day7-checkin due=$d"; else echo "pending-setup: day7-checkin pending=$d"; fi; else echo "day7: none"; fi)` — **Week-1 check-in check.** `/aios:cold-start-interview` Step 10 tells the operator *"I'm scheduling a Day-7 check-in"*, and this is what makes that true: the interview writes the marker with a `due=` date, and this probe surfaces it on or after that date. **The promise came before the mechanism** — for one commit the interview said this out loud and nothing wrote or read anything, which is the same defect as re-timing a step to a destination that does not exist. When `due` has arrived, render it per § Week-1 check-in rendering; when it has not, stay silent (a countdown is noise).
   > **The comparison is an integer compare on the date with its dashes stripped, deliberately** — the first version was `[ "$t" \>= "$d" ]`, and `test` has no `>=` operator: it printed *"binary operator expected"*, returned non-zero, and fell to the else branch, so the check-in would have stayed **silent forever** while looking like it was merely waiting. Verified across the boundary (day before / due date / day after) rather than assumed. Delete the marker once the check-in runs: `Bash(rm -f ~/aios/vault/.pending-day7-checkin)`.
 - `Bash(bash ~/aios/hooks/pipeline/freshness-probe.sh --companies)` — **per-company freshness check.** Iterates over every mounted company in `vault/00 - notes/context/ventures/*/`, reads its `.{company}-sync` tracker, asks the remote for HEAD via `git ls-remote`, compares. Returns one line per mounted company: `company-{name}: synced` / `BEHIND ...` / `access-denied (why)` / `unreachable (why)` / (skipped if no tracker). Surface per § Company freshness rendering below — parallels the aios-update check but covers venture-context drift, not framework drift. A company context is usually a **private** repo, so `access-denied` is the likelier failure here than for the framework.
@@ -222,7 +223,7 @@ Fire ALL of these as direct parallel tool calls in **one single message**:
   uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/pipeline/aios-health.py report
   ```
 
-  It reads `~/.aios/health/`, one small file per scheduled job (the quota watcher today), and prints **one line per job that needs attention**: a failed or warning result, a job past its deadline (*"no result since {time}"*), a job installed but never completed, or an unreadable file. **Silent means every job is fine, and then you say nothing.** Put each line it prints into the plan as-is, under the system-health lines; do not reword *"no result since"* into *"did not run"*, because the file shows that a result is missing, not why.
+  It reads `~/.aios/health/`, one small file per scheduled job (the quota watcher today), and prints **one line per job that needs attention**: a failed or warning result, a job past its deadline (*"no result since {time}"*), a job installed but never completed, or an unreadable file. **Silent means every job is fine, and then you say nothing.** Put each line it prints into the plan as-is, under the system-health lines (it already ends with what the operator can say; when they say it, look at that job's log and tell them what stopped it); do not reword *"no result since"* into *"did not run"*, because the file shows that a result is missing, not why.
 
 - **Observed-context staleness check (streak-independent backstop) — run the hook, do not compute it by hand:**
 
@@ -230,9 +231,9 @@ Fire ALL of these as direct parallel tool calls in **one single message**:
   uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/vault/observed-staleness.py
   ```
 
-  It reads every `observed/*.md` file's own `updated:` stamp and prints what crossed its threshold — **21 days for aggregate Tier B files (`ecosystem.md`, `profile.md`), 30 days for the rest** — plus one line per file that has **no clock at all**, so the exemption is visible rather than assumed. Exit `0` nothing stale · `1` something crossed · `2` a file could not be measured (a missing or unparseable `updated:` is an error, never a healthy zero). Carry any flags into Message 2 to surface.
+  It reads every `observed/*.md` file's own `updated:` stamp and prints what crossed its threshold — **21 days for aggregate Tier B files (`ecosystem.md`, `profile.md`), 30 days for the rest** — plus one line per file that has **no clock at all**, so the exemption is visible rather than assumed. Under each stale file it says **what to do and who does it**. Exit `0` nothing stale · `1` something crossed · `2` a file could not be measured (a missing or unparseable `updated:` is an error, never a healthy zero). Carry any flags into Message 2 to surface.
 
-  When `declared/role-expectations.md` exists it also prints **the days since the last role log**; a `⚠️ role log` line goes in the plan as one line (*"no role log since {date} — /close-day skipped it on {N} working days"*), so a gap is seen the next morning rather than at month end.
+  When `declared/role-expectations.md` exists it also prints **the days since the last role log**; of a `⚠️ role log` line, what follows *For the operator:* goes in the plan as one line, so a gap is seen the next morning rather than at month end.
 
   **Through `uv`, never `python3`** — on Windows that name resolves to the Microsoft Store alias, which prints an installer notice and runs nothing, so the check emits no output and reads exactly like a clean result.
 
@@ -240,7 +241,7 @@ Fire ALL of these as direct parallel tool calls in **one single message**:
 
 **Daily notes:**
 - **Most recent daily note** (NOT hardcoded to yesterday's date): take the latest `YYYY-MM-DD.md` dated before today across **every** month folder under `01 - calendar/` — the same note the close-day precondition probe above already found, so reuse its answer rather than listing again. **Exclude** weekly plans (`W{N}-plan.md`, `W{N}-summary.md`) and any other non-daily files. Two months back is not "any gap": after a three-week holiday that spans a month boundary the last note is older than that, and its carries would be dropped. **Critical — this is where carry-forwards come from. If this file isn't found, carried items are silently dropped.**
-  - **Smart read:** Don't read the full note. Search (`Grep`) for `### Carries forward`, `### Tomorrow priorities`, and `- [ ]` to find all unchecked items. Read from each heading with `offset` + `limit`. **Safety net:** if the search returns suspiciously few carries (0 items from a note that had 15+ tasks in its Rhythm), fall back to reading the full note — never silently return empty carries.
+  - **Smart read:** Don't read the full note. Search (`Grep`) for `### Carries forward`, `### Questions for the morning`, `## Questions from last night`, `### Tomorrow priorities`, and `- [ ]` to find all unchecked items. Read from each heading with `offset` + `limit`. **Safety net:** if the search returns suspiciously few carries (0 items from a note that had 15+ tasks in its Rhythm), fall back to reading the full note — never silently return empty carries.
 - Today's daily note (if it exists — created by `/7plan` or a previous `/today` run — to detect and preserve user edits). Its fingerprint was already taken in Message 1a, before this read.
 - This week's plan: `01 - calendar/{YYYY-MM}/{YYYY}-W{WW}-plan.md` (if it exists) — read with `limit:60` (priorities are always in the first half)
 
@@ -282,7 +283,9 @@ From the data already loaded — process everything in memory:
   - **The operator defers something during /today** ("push that to the 30th") → `quiet-until.py add YYYY-MM-DD "{task}" --from "{origin}"`, adding `--google-task "{exact title}"` when an open Google Task matches it, and leave it out of the note. If the operator gives no date, ask for one: a deferral without a date is `park` or a `strategic-deferral`, not quiet.
 - **Extract carry-forwards: ZERO TOLERANCE for dropped items.** Scan all unchecked `- [ ]` across ALL sections of the most-recent daily note — Rhythm, Parking lot, Horizon, Carries forward, AND the Close of Day `### Carries forward` subsection. **Exclude the `## Agents can handle` section** — it's a regenerated mirror (`- 🤖` lines, not `- [ ]` tasks), rebuilt fresh below, never a carry source. **Session blocks: carry only what was decided** (#337). A thread in a `## Session —` block's *Open threads* is never a carry by itself. If the note's Close of Day has a `### Session threads` list, a thread decided there as carried, routed or dropped is skipped, and so is one decided quiet (its carry, if any, is already in `### Carries forward`). Every other thread (decided `undecided`, a session that closed after close-day ran, or a note from before this change, whose threads may still be `- [ ]`) goes once into the Parking lot as a decision for the operator: `- [ ] Decide: {thread} _(from: {session}; carry, route or drop)_`, **unless an open line or a done twin with the same identity is already in the note** (dedup and the done-twin rule run first, and the `Decide:` prefix is ignored when matching). From then on the `Decide:` line is an ordinary task: it carries, is counted and triaged like any other, and when the operator answers it is replaced by the carry or project to-do they chose, or removed. Dedup by core task name (ignore emojis, time slots, source tags); keep highest carry count + most actionable version. **Then drop any open line whose done twin is in the same note:** if a line with the same core identity (same dedup key; for a sub-item, its parent task is part of the identity) is `[x]`, or struck, anywhere in that note, the task is done and does not carry. Struck means: a strike with ✅ on the line (`~~…~~ ✅`), or a line struck whole, with no live text left beside the strike (the bullet, the checkbox, emojis, time slots and `_(…)_` annotations are not live text; a tag or a note written outside `_(…)_` is). A strike with live text beside it and no ✅ is an edit or a reschedule (`~~Call Bob Tue~~ → Thu`), never a done twin. A struck `## Agents can handle` line closes only a task whose deliverable is the agent's: an agent's draft never closes the operator's send. One task is often written in several places (the morning plan, a session capture written before it shipped, the close-of-day list) and the done mark lands on only one copy; carrying the others re-opens finished work every morning, with a growing carry count that makes it look more urgent each day. **A twin only counts as done when it closes the whole task:** an `[x]` that notes what is still open is partial work and does not count; for a multi-part task only a struck title counts, never struck sub-items alone; a recurring task (daily, per meeting, per time slot) is closed only for the instance that was marked; an open line written after the done one as an explicit reopening stays open, and an open line in the Close of Day `### Carries forward` subsection is never dropped by a twin elsewhere — it is the note's latest word on what carries. When the match is uncertain (similar wording, a different deliverable, a different instance), carry it and say so rather than drop it. After writing today's note, verify per item (clean pass step 2 below): every unique unchecked item from the previous note is placed somewhere (Rhythm / Parking lot / Compass) or was removed on purpose. Carries that have been silent 3+ days still surface.
 - **A line under `### Carries forward` that is not a checkbox is named, never skipped** (#504). The extraction carries `- [ ]` lines, so a plain bullet there (a summary such as `- Parking lot: passes as is, +1 on the counter (…)`, a `*` bullet, a numbered line, a sentence) would drop every item it stands for, and nothing would say so. An indented line under a `- [ ]` task belongs to that task and is not such a line. For each one: when the items it stands for are written in the previous note (its Parking lot, a section it names), carry those items as ordinary tasks; either way, put it in the plan at the top of the Parking lot, quoted: `- [ ] ⚠️ {N} carried lines are not tasks: "{line}"; "{line}" — expand into tasks or drop _(from: {date} Carries forward)_` (`1 carried line is not a task: …` for one). It stays until the operator answers, and carries like any other task until then. Report the count in Message 2.
+- **Questions from last night** (#368). A close with no questions leaves what it could not settle under `### Questions for the morning`, one `- [ ] ❓ {question} _(from: …; until you answer: …)_` each. Copy every open one, as written, to `## Questions from last night` in today's note, never to the Parking lot or a Rhythm block, with no carry count and no ⚠️: it is waiting for an answer. Read them out first in Message 2, numbered, so they can be answered in one reply. On an answer, do what it decides, then mark the line `[x]` with the answer. One left open is copied again tomorrow, and is never settled by you.
 - **`unverified` carries** (set by `/close-day` when it could not check an outward action against mail or the calendar) are shown as they are, never as avoidance: no ⚠️ and no reason prompt for them here. The mark means the count may be counting something already done.
+- **A carry count is what the notes show, not what the operator did.** ×N means *still open in N daily notes*. Read it that way whenever a line, a flag or a question is built on it, and name the window and what was read: *"open in the last 8 daily notes; no mail or calendar connected to check it"*. It raises a question (*"done already, or still open?"*), never a verdict on the person. The same goes for a stale-file line: it says when the file was last updated, not that nothing was learned since.
 - **Smart carry triage** — a carry without a decision is guilt on a list. Carry format: `_(carried ×N, reason: {tag})_` where tag ∈ `strategic-deferral` / `blocked-on-{who}` / `needs-challenge` / `waiting-on-date` (a deferral the operator wants silent is not a carry: it goes to the quiet-until store, above). A tagged carry has been triaged — respect it; count alone doesn't escalate.
 
 | Count | No reason tag | With reason tag |
@@ -313,7 +316,7 @@ Place triage decisions at the top of Parking lot, not buried in Rhythm.
 - Count drift counters (days an item has been carried)
 - Determine the **command suggestion of the day** (see Command Discovery Engine below)
 - Identify one **observed nudge** (see Observed Nudges below)
-- **Surface any observed-context staleness flags** from Message 1b (a Tier B aggregate — `ecosystem.md` / `profile.md` — past 21d, or any observed file past 30d). Put it in Claude's take or the Energy note: *"⚠️ ecosystem.md is {N}d stale (threshold 21d) — its relationship map may have drifted; `/close-day` will re-derive it, or run `/emerge` for a longer-altitude pass."* Only surface real threshold crossings — never manufacture a flag to seem thorough.
+- **Surface any observed-context staleness flags** from Message 1b (a Tier B aggregate — `ecosystem.md` / `profile.md` — past 21d, or any observed file past 30d). Put it in Claude's take or the Energy note: **Only a file with a `for the operator:` line is surfaced,** with that line's words. The rest are Claude's to do at the next `/close-day`: say nothing about them. If they say it, do it now, with the file's rules in `/close-day` (snapshot first).
 - Synthesize a **daily opener** — radically candid, grounded in observed context
 - Identify the **one thing to ship**
 - Sort all tasks into energy blocks: Morning (create), Afternoon (operate), Evening (grow)
@@ -386,13 +389,17 @@ Structure:
 
 ## Claude's take
 
-> {A single radically candid, motivational, or reframing line drawn from observed context. Not generic inspiration — grounded in what Claude actually knows about this person from growth, patterns, profile, and ecosystem. Could be a nudge toward something being avoided, a reminder of a strength that's relevant today, or a reframe that connects dots. Different every day.}
+> {A single radically candid, motivational, or reframing line drawn from observed context. Not generic inspiration — grounded in what Claude actually knows about this person from growth, patterns, profile, and ecosystem. Could be a question about something with no record of moving, a reminder of a strength that's relevant today, or a reframe that connects dots. Different every day.}
 >
 > {One sentence — short, philosophical, warm. Grounded in today's context but resonates beyond it. The kind of line you'd underline in a book. Not advice, not a pep talk. A truth that lands. Different every day.}
 
 > 💡 **`/aios:{command}`** _{brief description of what the command does}_ — {one line explaining why today, grounded in vault state}
 
 > 🔍 **Nudge:** {task name} — {pattern-aware insight with [[wiki-links]] to observed files like [[patterns]], [[growth]], or [[session-insights]]. The reader can click through to see what Claude has observed about them.}
+
+## Questions from last night
+{Omit the heading when there are none.}
+- [ ] ❓ {question} _(from: {source} · {date}; until you answer: {what stands})_
 
 ## Calendar
 {Today's meetings and time-bound events from all configured Google Calendars, merged chronologically. **Then one line, always, from the lookahead block:** the next 2-3 dated commitments, so the day after tomorrow is never a surprise. If multiple accounts are configured, tag personal events with [personal] and events from a labelled account (`## Google Calendar — {Label}`) with [{Label}] to distinguish them from work events. Skip all-day non-task events. Skip calendars marked as "Skip" in USER.md Sources. Format: HH:MM – HH:MM — Event name. If no events, write "No events today."}
@@ -408,6 +415,10 @@ Scan the pre-loaded Slack data (unreads + daily recap) for anything that needs t
 If both checks are clean, collapse to a single line: "✅ Sin unreads ni action items pendientes en Slack."
 
 If there ARE action items, add them as tasks in the appropriate Rhythm block with tag `_(slack)_`. This ensures nothing from Slack gets lost.}
+
+## Tip of the day
+{Only when Message 1a printed `tip: {id}`; omit the heading otherwise (§ The first week's tip).}
+{the tip's text, in the operator's language} <!-- tip: {id} -->
 
 ## Today I ship
 **→ {The single most important deliverable for the day}**
@@ -520,6 +531,15 @@ After writing the Radar table, scan the past 7 daily notes (`vault/01 - calendar
 {A warm, grounded reminder about how to spend energy today. Reference actual calendar density — if it's a heavy meeting day, acknowledge it. If there's open space, name the opportunity. Think "take care of yourself buddy" energy — honest, caring, practical. Not productivity advice — human advice. End with a close-day prompt in italics — one question tied to "Today I ship."}
 ```
 
+## Every warning names the action
+
+A line about the system's own state (a stale file, a full buffer, a job, a backup, a snapshot) is written in one of two forms, or not at all (#379):
+
+- **Done:** what Claude already did about it. *"Refreshed what I know about your ventures."*
+- **For the operator:** one line that starts with the verb, or with the words to say. *"Approve the draft in [[acme-ops]]."* · *"Say 'check quota-watch' and I'll find out why."*
+
+**No action, no line.** A state alone (*"profile.md is 26 days stale"*) makes them work out what it means and whose job it is. Claude's own upkeep is done, not announced. The one exception is a check that **could not run**: say which one and what is therefore not known, because its silence would read as "all fine".
+
 ## Rules
 
 **Performance:**
@@ -545,6 +565,16 @@ After writing the Radar table, scan the past 7 daily notes (`vault/01 - calendar
 - **Dependency trees:** when a task is blocked, nest the blocker beneath it with indentation.
 - **After writing, commit + push** the paths this run wrote, by name — see Message 3.
 
+## The first week's tip
+
+For an operator's first seven days, `first-week-tip.py` gives one tip a day about something the AIOS can do, in a fixed order, skipping what they already use (#404). When it prints one:
+
+- Write it under `## Tip of the day`, where the output's structure shows it, in the operator's language and otherwise as printed. Keep the `<!-- tip: {id} -->` at its end: tomorrow's run reads it to give the next one.
+- **That day has no 💡 command suggestion.** One idea a day about the system is what someone new can use.
+- *"No more tips"* → write `- tips: off` under `USER.md` → `## Command personalizations` → `### /today`, and say it's done.
+
+`tip: none` → say nothing about tips, whatever the reason in brackets. Never write one of your own.
+
 ## Command Discovery Engine
 
 One command suggestion per day, placed after the daily opener as a blockquote. Never the same command two days in a row. The suggestion must be grounded in vault state — never generic.
@@ -554,7 +584,7 @@ One command suggestion per day, placed after the daily opener as a blockquote. N
 | Day | Command | Why |
 |-----|---------|-----|
 | Monday | `/7plan` | Start the week with strategic orientation |
-| Wednesday | `/drift` | Mid-week honest check — what's being avoided? |
+| Wednesday | `/drift` | Mid-week honest check — what has no record of moving? |
 | Friday | `/weekly-learnings` | Compile the week before it fades |
 
 ### State-based triggers (override day-based when relevant)
@@ -579,11 +609,11 @@ These take priority when the vault signals something specific:
 | `.aios-update` synced date >14 days ago | `/aios:update` |
 | INTENT.md `Updated:` date >14 days ago | (nudge only, not a command — *"Has your trust level changed? Review INTENT.md."*) |
 
-Example phrasing should be specific to today's vault state — never generic. *"Day 5 of sales-materials avoidance — /drift will name what you're avoiding"* beats *"Try /drift."*
+Example phrasing should be specific to today's vault state — never generic. *"No record of the sales materials in 5 daily notes — /drift will ask what is behind it"* beats *"Try /drift."*
 
 ### Rules for suggestions
 - **One per day, max.** Never two.
-- **Never generic.** "Try /drift" is bad. "Day 5 of sales materials avoidance — /drift will name what you're avoiding" is good.
+- **Never generic.** "Try /drift" is bad. "No record of the sales materials in 5 daily notes — /drift will ask what is behind it" is good.
 - **Rotate.** Don't suggest the same command two days in a row, even if the trigger still applies.
 - **Skip if not ready.** If the vault doesn't have enough content for a command to produce value, don't suggest it. Empty vault + `/emerge` = bad experience.
 - **First two weeks:** Stick to day-based triggers (Monday/Wednesday/Friday). Don't overwhelm new users with state-based suggestions until the vault has depth.
@@ -594,21 +624,21 @@ Example phrasing should be specific to today's vault state — never generic. *"
 One nudge per day — a standalone blockquote placed after the command suggestion at the top of the note. This is what makes the system feel alive — it notices things before you do.
 
 ### How it works
-- Pick the ONE task that most benefits from self-awareness (usually the one being avoided or the one with a growth edge)
+- Pick the ONE task that most benefits from self-awareness (usually the one with no record of moving, or the one with a growth edge)
 - Write as a standalone blockquote with the 🔍 emoji. Include `[[wiki-links]]` to the observed context file referenced (e.g. `[[patterns]]`, `[[growth]]`, `[[session-insights]]`) so the reader can click through and see what Claude has observed about them
 - The nudge should be honest but warm — a friend pointing something out, not a performance review
 - The task itself stays clean in the Rhythm section with just its source tag — the nudge lives at the top, not embedded in the task
 
 ### Examples
 ```
-> 🔍 **Nudge:** SALES MATERIALS at day 5 of drift — [[patterns]]: you avoid unglamorous ops when creative energy is high. 30 min. Just start.
+> 🔍 **Nudge:** SALES MATERIALS open in the last 5 daily notes — [[patterns]] says unglamorous ops slip when creative energy is high. Is that it? 30 min would tell.
 > 🔍 **Nudge:** Boundless study 🔥 day 4 streak — [[growth]]: evening discipline is your newest edge. Protect it.
 > 🔍 **Nudge:** Foundations landing page carried ×3 — what's the real blocker? Name it at close-day.
 ```
 
 ### Rules for nudges
 - **One per day, max.** More than one feels like nagging.
-- **Only when grounded.** Must reference an actual pattern or observation from observed context. Never fabricate.
+- **Only when grounded.** Must reference an actual pattern or observation from observed context. Never fabricate. When it rests on something missing from the notes, name the notes it was missing from and ask.
 - **Skip if observed context is empty.** First-week users don't get nudges — there's nothing to draw from yet.
 
 ## Streak and Drift Counters

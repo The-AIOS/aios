@@ -46,6 +46,7 @@ status: active
 
 ## Constraints
 <!-- What this agent should NOT do -->
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 <!-- Optional: recurring schedule if this agent runs on a cadence -->

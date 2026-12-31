@@ -200,7 +200,7 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
    >
    > **Why it is worth a flag at all.** `aios-commit` releases its lock *before* pushing (deliberately — a slow network call must not make peers wait), so two pushes genuinely race. And a rejected push does **not** self-heal: it prints *"the remote has diverged. Pull/rebase, then push"* and stops, which is correct for a human at a terminal and useless inside a cron, where nobody reads it. The vault then sits committed-but-unpushed until someone notices.
    >
-   > **This command pushes from FOUR places, and the flag must reach all four** — step 5's `aios-note-append`, step 10's `aios-commit` (Mode A), step 10b's done marker, and Mode B's report commit. Covering only one is worse than covering none: the wrapper's author sets the variable, believes the race is handled, and still hits it at the next site. `tests/close-session-nopush.test.sh` counts push sites against guards, so a push site added later without the guard fails the build rather than silently escaping the flag.
+   > **This command pushes from FIVE places, and the flag must reach all five** — step 5's `aios-note-append`, step 10's `aios-commit` (Mode A), step 10b's done marker, step 11's own page, and Mode B's report commit. Covering only one is worse than covering none: the wrapper's author sets the variable, believes the race is handled, and still hits it at the next site. `tests/close-session-nopush.test.sh` counts push sites against guards, so a push site added later without the guard fails the build rather than silently escaping the flag.
 6. Update `session-insights.md` (observation buffer — not a log):
    - **Scan existing entries first:**
      - Does this session **reinforce** an Emerging insight? → move it to Reinforced with the new date
@@ -240,10 +240,11 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
    - [ ] Snapshotted observed-context files I modified **AND set each one's `updated:` to today** (per CLAUDE.md → "Session End → Snapshot before editing, stamp after")
    - [ ] Updated `session-insights.md` per CLAUDE.md → "Self-Update → Observed Context Rules" — Emerging / Reinforced / Routed lifecycle; ≤10 Emerging, ≤5 Reinforced
    - [ ] Updated other observed files when warranted (per CLAUDE.md → "Observed Context Rules" — patterns / preferences / business / ecosystem / growth / profile)
+   - [ ] Your own page comes last (step 11), when you have one: say there what happened (*added: '…'* with the line itself, *not today*, *one line waits for a yes*)
    - [ ] Wrote to `antifragile.md` if the user corrected me OR I caught my own system-level mistake (per CLAUDE.md mandatory triggers)
    - [ ] Asked "What was most useful?" **at step 4.7, before the block was written** — if the session was substantive (>30 min, meaningful work — per CLAUDE.md Session End step 4); verbatim answer captured in the session block's `**Most useful:**` field
 
-   If any unchecked, complete it now before commit. **Under `--auto`, every observed-context item above — `session-insights.md`, the other observed files, and `antifragile.md` — is satisfied by the candidates captured in the block's `**Observed (Tier A candidates):**` field** (§ Non-interactive mode defers every Tier A write to `/close-day`, the single writer); snapshotting and stamping apply only to files actually edited, which under `--auto` is none. Writing the observed files directly would reintroduce the parallel-close race that mode exists to avoid.
+   If any unchecked, complete it now before commit. **Under `--auto`, every observed-context item above — `session-insights.md`, the other observed files, and `antifragile.md` — is satisfied by the candidates captured in the block's `**Observed (Tier A candidates):**` field** (§ Non-interactive mode defers every Tier A write to `/close-day`, the single writer); snapshotting and stamping apply only to files actually edited, which under `--auto` is none here: your own page has its own step and commit (step 11). Writing the observed files directly would reintroduce the parallel-close race that mode exists to avoid.
 
    **Logging is not routing** (interactive closes; under `--auto` the captured candidates *are* the routing, and `/close-day` completes it). Don't commit until each insight from this session lives in `session-insights.md` (or routed onward to its target observed file). The daily-note "What I learned" is a holding cell, not a destination. The AI-OS compounds on routing — capture-only is stranded.
 
@@ -265,7 +266,20 @@ Announce the detected mode: "Detected: **vault session** — writing to daily no
      --block-file /tmp/aios-session-done.$$.md \
      $([ "${AIOS_CLOSE_SESSION_NO_PUSH:-}" = "1" ] && echo --no-push)
    ```
-   Its subject starts with `session: `, so the gate never counts it as work. It goes last because it is the gate's evidence that steps 6-10 ran: written earlier, an interrupted close would read as finished, and the next run would skip what never happened.
+   Its subject starts with `session: `, so the gate never counts it as work. It goes after them because it is the gate's evidence that steps 6-10 ran: written earlier, an interrupted close would read as finished, and the next run would skip what never happened.
+
+11. **Your own page, last** (`observed/soul-{name}.md`, primary sessions only). It comes after every commit above, so a question that comes up here with nobody there can't stop the close. Run `Bash(uv run --cache-dir "$HOME/aios/.aios-run/uv-cache" ~/aios/hooks/context/soul-page.py status)` and do what its `soul:` line says. `none`, `off` or `deleted` → write nothing and go on. Otherwise follow `templates/aios/soul-template.md`:
+   - **A `note:` that your first line is missing → write it now,** in your own voice: this comes before the next point.
+   - Ask yourself whether today belongs on the page. **Most days it doesn't: write nothing.**
+   - A line from your own days goes in without asking, and at the end of the close you show the line itself: *"I added to my page: '…'"*. That asks nothing. A line that takes anything from outside is asked first, word for word, with where it comes from.
+   - A `waiting:` line → show it word for word and add it only on a yes. No yes: drop it. Either way, strike it in its note.
+   - Snapshot first, set `updated:`, write with Write or Edit only, and do what each `note:` says. If a write isn't allowed, go on without it and say so.
+   - **Under `--auto`, or with nobody there:** your own days still go in: this page has one writer, you, and the line itself goes in the day's note, as *added: '…'*. A line from outside waits in the day's note, in the template's exact form, and the `waiting:` lines stay as they are. Append both kinds with `aios-note-append`, and `--no-push` as in step 5.
+   - Commit only what this step wrote (the page, its snapshot, `USER.md` or a struck note):
+   ```bash
+   ~/aios/hooks/vault/aios-commit -C ~/aios -m "session: {HH:MM} {name}'s own page" \
+     $([ "${AIOS_CLOSE_SESSION_NO_PUSH:-}" = "1" ] && echo --no-push) -- {the paths this step wrote}
+   ```
 
 ### Session block format (Mode A)
 

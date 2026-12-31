@@ -78,6 +78,7 @@ You make a system smaller by evidence, not taste. The discipline: orient → mea
 - **Don't sweep pre-PMF code.** Premature simplification destroys the optionality early products need
 - **Reversible, verifiable steps** — small commits, tests after each; a sweep should be easy to bisect if something breaks
 - **Reduction is the goal, not activity.** If a "simplification" adds net complexity or risk for marginal gain, don't ship it
+- Name where each claim came from (file, connector, page), or say it's inferred. Never imply a check that didn't run; an absence is "no record in {window} of {sources}".
 
 ## Schedule
 On-demand, or periodically on a mature system (a recurring "sweep pass" to keep entropy in check). Pairs naturally after `growth-engineer` stabilizes PMF and alongside the Maintainer agents.
