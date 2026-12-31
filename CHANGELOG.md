@@ -59,17 +59,49 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
-## 2026-12-29 — The first week
+## {ship date} — Close 2026 in your own words, read the page your primary session writes about itself, and have your close of day count your code
 
-`hash: ` · [#675](https://github.com/The-AIOS/aios/issues/675)
+`hash: dc8abcd · 669d9f9` · [#705](https://github.com/The-AIOS/aios/pull/705) · [#675](https://github.com/The-AIOS/aios/issues/675) · [#393](https://github.com/The-AIOS/aios/issues/393) · [#404](https://github.com/The-AIOS/aios/issues/404) · [#366](https://github.com/The-AIOS/aios/issues/366) · [#381](https://github.com/The-AIOS/aios/issues/381) · [#353](https://github.com/The-AIOS/aios/issues/353) · [#368](https://github.com/The-AIOS/aios/issues/368) · [#373](https://github.com/The-AIOS/aios/issues/373) · [#679](https://github.com/The-AIOS/aios/issues/679) · [#678](https://github.com/The-AIOS/aios/issues/678) · [#677](https://github.com/The-AIOS/aios/issues/677) · [#365](https://github.com/The-AIOS/aios/issues/365) · [#392](https://github.com/The-AIOS/aios/issues/392) · [#379](https://github.com/The-AIOS/aios/issues/379) · [#662](https://github.com/The-AIOS/aios/issues/662) · [#672](https://github.com/The-AIOS/aios/issues/672)
+`pairs: aios-app ≥ 0.23.0 · aios-glass ≥ 0.7.2`
 
-> **What you can now do.** Let a spawned session measure how much of your vault it should read, with the Bash sandbox on.
+> **What you can now do.** Say *"close my year"*: your AIOS asks you about 2026, one question at a time, and leaves you one page in your own words. Read what your primary session writes about who it is becoming with you, on a page of its own that you can correct or delete. Close a day that counts the work every session committed and waits for the steps you never want skipped, and have it ask you nothing if you prefer. Ask for plain words, without paths or commands. Set up your company from its first repo to each person's computer, with a page to follow for the day you do it with your team. If you're new, get a short tip a day in your first week.
+
+**Close your year, in your own words** (#705). Say *"close my year"*: in January, that's the year that just ended. Claude asks one question at a time, in five steps: Review, Release, Retain, Repeat and Renew. You answer from memory first; then, if you want, it adds a few dated facts from your notes. You end with one page, in `vault/00 - notes/reflections/`, and nothing on it becomes a task without your yes. It takes about 50 minutes, and you can stop and go on another day. Say *"do it with me"* and your AI closes its own year alongside. Contributed by the author of the practice.
+
+**Your primary session has a page of its own** (#393). It writes there who it is becoming with you, reads it every time it starts, and shows you each line it adds when you close a session or the day. If a line takes something from a web page, an email or another session, it has to ask you first. A session you named before this update starts its page at its next close. The page is `vault/00 - notes/context/observed/soul-{name}.md`: open it, correct it or delete it whenever you want. A deleted page stays deleted. If you'd rather have none, write `Soul: off` in `USER.md` § Settings.
+
+**A tip a day in your first week** (#404). If you're new, your morning plan brings one short tip a day about something the AIOS can do, and skips the ones it can see you already use. Say *"no more tips"* to stop them. If you've had your AIOS longer than a week, you won't see any.
+
+**`/aios:close-day` sees your code** (#366, #381). It reads git in the projects your notes name, so work another session committed counts in the day's review, and it tells you which code exists only on this computer, with the command that saves it.
+
+**Your close, complete, and without questions if you prefer** (#353, #368). In `USER.md`, under `### /close-day`, write `- mandatory: {step}` for anything a close may never skip: the day isn't saved as closed until that step is done or says what stopped it. Write `- questions: none` and the close asks you nothing: what it couldn't settle waits at the top of your next morning plan. You can also ask Claude to write either line for you.
+
+**Plain words, if you prefer them** (#373). With `Detail: simple` in `USER.md` § Settings, Claude explains without paths, commands or code, and offers the details instead. New setups are asked once, and whoever chooses plain words also sees answers without the steps before them. **Do, if you want it:** say *"use simple detail"*.
+
+**Your company in the AIOS, from start to finish** (#679). `/aios:company --create` now makes the repo for you, private unless you say otherwise, and stops safely if the download fails. `--mount` shows what will arrive, starts the company's welcome right there, and leaves its hooks and connectors off until you decide. The template new companies start from is up to date too.
+
+**Setting it up with your team** (#678). [`docs/team-setup.md`](./docs/team-setup.md) is one page to follow, from before the day to the first week, with what to check on each person's computer.
+
+**Two computers, one vault: an update is done once** (#677). Before it starts, `/aios:update` checks whether your other computer already saved something newer. If so, it brings this vault up to date first. If both have new work, it stops before changing anything and tells you what to say. It works from the update after this one. **Do, if you use two computers:** update one, and on the other run `git -C ~/aios pull --ff-only` before you update it.
+
+**Claude says where it looked** (#365, #392). A new rule for every session: when Claude tells you something is so, it names the note, the file or the page. When it finds nothing, it says what it searched and for which days, and doesn't conclude that it didn't happen. `/aios:drift` asks about the gaps it sees and no longer calls them avoidance. The bundled agents follow the same rule.
+
+**Warnings you can act on** (#379). Every warning in your morning plan says what to do and who does it, with the words to say when it's you. What Claude can fix by itself, it fixes at the next close of day, without a warning in your plan.
+
+**Pictures: a newer model, a little cheaper** (#662). Google will retire the one the image tool used, on 15 March 2027 at the earliest. **Do:** if you use the image tool, run `bash ~/aios/mcps/setup.sh nano-banana` once, then restart Claude Code. If you set `NANO_BANANA_MODEL` to `gemini-2.5-flash-image` yourself, change it or remove it.
+
+**`/aios:defenses` can make your settings file yours alone again** (#672). On macOS and Linux, if other accounts on your computer can open Claude Code's settings file and an older copy beside it was only yours, it says so and asks once. With your yes, that file and its saved copies are readable only by you.
+
+**Example rows in `INTENT.md` are only examples.** A row in italics shows what you could write there, and it sets nothing. Without a row of your own for *Observed context writes*, Claude asks before it writes to what it knows about you, but only in a session that has read an email, a web page or something else from outside. If you'd rather not be asked, write that row without italics, with `autonomous` as its level.
 
 **A spawned session can measure your vault inside the sandbox** (#675). Every session `spawn` opens is told how to check what reading your whole vault would cost before it decides how much to read. In a sandboxed session that command could stop without an answer, and now it runs.
 
 **Action required** — check first; do only what applies.
 1. **The spawn wrapper, only if the installed one is older.** Check: `grep -c 'uv-cache" ~/aios/hooks/context/context-rungs.py' ~/.zshrc` (`~/.bashrc` for bash; on Windows `Select-String -Path $PROFILE -SimpleMatch 'uv-cache" ~/aios/hooks/context/context-rungs.py'`) finds nothing. Then `hooks/claude-identity/install-wrappers.sh` (Windows: `install-wrappers.ps1`) is a modified installer the operator has run before. It writes the same shell file as before, backing it up first, and no new path. Show its diff and run it as `/aios:update` does. **Recommended: yes**, so your installation does not drift from the framework. **Nobody present:** leave it for `/today`.
 2. **Only if item 1 ran:** in a terminal opened before the update, reload the shell before using `spawn` there (`source ~/.zshrc`, `source ~/.bashrc` or, in PowerShell, `. $PROFILE`).
+3. **The image tool, only if it's set up here.** Check: the folder `~/aios/mcps/nano-banana-mcp/.venv` exists. Then run `bash ~/aios/mcps/setup.sh nano-banana` once: it renews the tool's own packages for the newer model and keeps the key. If `NANO_BANANA_MODEL` is set to `gemini-2.5-flash-image`, say so and ask whether to change it or remove it. **Recommended: yes.** **Nobody present:** leave it for `/today`.
+4. **Only if this vault is used on two computers:** tell the operator that on the other one they run `git -C ~/aios pull --ff-only` before `/aios:update`. Change nothing on this one.
+5. **Start a new Claude session**, last, so the new rules, the new skill and the image tool load.
 
 ## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
