@@ -59,6 +59,16 @@
 >
 > Three version numbers exist and are **not** the same: the framework (`plugins/aios/.claude-plugin/plugin.json`), **AIOS Glass** and the **AIOS App**, each versioned independently. Where an entry says "Glass" or "App" it means that surface. Their current numbers are deliberately not written here — read each from its own manifest, because a version in prose goes stale silently.
 
+## 2027-01-01 — Report PDFs render with a private Chrome profile and never report a stale file as new
+
+`hash: ` · [#363](https://github.com/The-AIOS/aios/issues/363)
+
+> **What you can now do.** Ask for the PDF of `/learned`, `/weekly-learnings` or `/role-report` while your own Chrome is open: the export either writes a new PDF or tells you it failed — an old PDF is no longer passed off as freshly rendered.
+
+**PDF export uses a private Chrome profile** (#363). Headless Chrome could not start while the operator's Chrome was open, and exited as if it had worked, so the previous PDF stayed in place. The three commands now call one helper that renders with its own profile, checks the new file is non-empty and written during this run, and only then replaces the destination.
+
+**Nothing for you to do.**
+
 ## 2026-12-28 — Give your AIOS a face, make a card of your own, and see your team's plan, launch and reports as cards
 
 `hash: 3965c3e · da9fae9` · [#403](https://github.com/The-AIOS/aios/issues/403) · [#653](https://github.com/The-AIOS/aios/issues/653) · [#333](https://github.com/The-AIOS/aios/issues/333) · [#410](https://github.com/The-AIOS/aios/pull/410) · [#639](https://github.com/The-AIOS/aios/issues/639) · [#614](https://github.com/The-AIOS/aios/issues/614) · [#590](https://github.com/The-AIOS/aios/issues/590) · [#646](https://github.com/The-AIOS/aios/issues/646) · [#583](https://github.com/The-AIOS/aios/issues/583) · [#644](https://github.com/The-AIOS/aios/issues/644) · [#633](https://github.com/The-AIOS/aios/issues/633) · [#656](https://github.com/The-AIOS/aios/pull/656) · [#658](https://github.com/The-AIOS/aios/pull/658) · [#667](https://github.com/The-AIOS/aios/pull/667) · [#672](https://github.com/The-AIOS/aios/issues/672) · AIOS App 0.22.0 · AIOS Glass 0.7.1
