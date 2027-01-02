@@ -4,7 +4,7 @@ tags:
   - command
   - weekly
 description: Compile the week's insights from daily notes into a single writing-ready summary
-allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls:*), Bash(cat:*), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*), Bash(uv run ~/aios/hooks/media/page-fit.py:*)
+allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls:*), Bash(cat:*), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*), Bash(uv run ~/aios/hooks/media/page-fit.py:*), Bash(uv run ~/aios/hooks/media/pdf-export.py:*)
 ---
 
 # /weekly-learnings — Weekly Summary
@@ -430,12 +430,9 @@ uv run ~/aios/hooks/media/page-fit.py --expect 3 "$HOME/aios/vault/03 - export/r
 
 4. **Ask: "Want the PDF version too?"** If yes:
 ```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --headless \
-  --no-pdf-header-footer \
-  --print-to-pdf="$HOME/aios/vault/03 - export/reports/weekly/Week{N}-AI-OS.pdf" \
-  /tmp/weekly-stats-W{N}.html
+uv run ~/aios/hooks/media/pdf-export.py /tmp/weekly-stats-W{N}.html "$HOME/aios/vault/03 - export/reports/weekly/Week{N}-AI-OS.pdf"
 ```
+   The helper finds Chrome on this OS, renders with a private profile, writes a fresh temp file, verifies it is non-empty and newer than the start, then moves it into place. Exit `0` → PDF written. Any other exit → export failed: say so, and never report the old PDF as a new render.
 
 For additional period reports, render each separately with its own filename. **Output path by period:**
 - Weekly (`Week{N}-AI-OS.{html,pdf}`) → `vault/03 - export/reports/weekly/`

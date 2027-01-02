@@ -4,7 +4,7 @@ tags:
   - command
   - quarterly
 description: Draft a structured role report with optional branded PDF export — per the pillars defined in role-expectations.md
-allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls *), Bash(cat *), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*)
+allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls *), Bash(cat *), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*), Bash(uv run ~/aios/hooks/media/pdf-export.py:*)
 argument-hint: "period (e.g. 'month', 'Q1 2026', 'March', '2026-03-01 to 2026-03-28')"
 ---
 
@@ -278,12 +278,9 @@ cp /tmp/role-report-{period}.html "$HOME/aios/vault/03 - export/reports/role/{pe
 
 2. **Ask: "Want the PDF version too?"** If yes:
 ```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --headless \
-  --no-pdf-header-footer \
-  --print-to-pdf="$HOME/aios/vault/03 - export/reports/role/{period}-role-report.pdf" \
-  /tmp/role-report-{period}.html
+uv run ~/aios/hooks/media/pdf-export.py /tmp/role-report-{period}.html "$HOME/aios/vault/03 - export/reports/role/{period}-role-report.pdf"
 ```
+   The helper finds Chrome on this OS, renders with a private profile, writes a fresh temp file, verifies it is non-empty and newer than the start, then moves it into place. Exit `0` → PDF written. Any other exit → export failed: say so, and never report the old PDF as a new render.
 
 HTML is mandatory. PDF is optional. Check `USER.md` → `### /role-report` for author/footer overrides.
 

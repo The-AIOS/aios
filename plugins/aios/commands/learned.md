@@ -4,7 +4,7 @@ tags:
   - command
   - on-demand
 description: Distill the period's learnings into a reflective report with optional branded PDF — from observed context, daily notes, and growth edges
-allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls *), Bash(cat *), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*), Bash(uv run ~/aios/hooks/media/page-fit.py:*)
+allowed-tools: mcp__obsidian__*, Read, Write, Bash(cd ~/aios && git:*), Bash(ls *), Bash(cat *), Bash("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":*), Bash(uv run ~/aios/hooks/media/page-fit.py:*), Bash(uv run ~/aios/hooks/media/pdf-export.py:*)
 argument-hint: "period (e.g. 'month', 'March', 'Q1 2026', 'this week', '2026-03-01 to 2026-03-28')"
 ---
 
@@ -292,12 +292,9 @@ uv run ~/aios/hooks/media/page-fit.py "$HOME/aios/vault/03 - export/reports/lear
 
 2. **Ask: "Want the PDF version too?"** If yes:
 ```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --headless \
-  --no-pdf-header-footer \
-  --print-to-pdf="$HOME/aios/vault/03 - export/reports/learned/{period}-learned.pdf" \
-  /tmp/learned-{period}.html
+uv run ~/aios/hooks/media/pdf-export.py /tmp/learned-{period}.html "$HOME/aios/vault/03 - export/reports/learned/{period}-learned.pdf"
 ```
+   The helper finds Chrome on this OS, renders with a private profile, writes a fresh temp file, verifies it is non-empty and newer than the start, then moves it into place. Exit `0` → PDF written. Any other exit → export failed: say so, and never report the old PDF as a new render.
 
 HTML is mandatory. PDF is optional. Check `USER.md` → `### /learned` for author/footer overrides.
 
